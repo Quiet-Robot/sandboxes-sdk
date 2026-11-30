@@ -1,0 +1,32 @@
+{
+  "name": "@quietrobot/sandboxes",
+  "version": "0.1.0",
+  "description": "TypeScript client for Quiet Robot Sandboxes: governed sandboxes for AI agents",
+  "keywords": ["sandbox", "ai-agents", "microvm", "code-execution", "quietrobot"],
+  "homepage": "https://quietrobot.ai/sandboxes",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Quiet-Robot/sandboxes-sdk.git",
+    "directory": "typescript"
+  },
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p .",
+    "prepack": "tsc -p ."
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "Apache-2.0",
+  "engines": { "node": ">=18" }
+}

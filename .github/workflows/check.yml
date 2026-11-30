@@ -1,0 +1,43 @@
+# Builds the TypeScript SDK, the Python SDK and the qr CLI on every pull
+# request and every push to main, the same way a release does, so a release
+# never finds a broken build. Publishes nothing.
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versions and default address agree
+        run: scripts/check-sdk-release.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: TypeScript SDK builds and packs
+        working-directory: typescript
+        run: |
+          npm install --no-save --no-package-lock typescript@5.9
+          npx tsc -p .
+          npm pack --dry-run
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python SDK builds, installs and runs
+        run: |
+          python -m pip install --quiet build twine
+          python -m build python --outdir dist-py
+          python -m twine check --strict dist-py/*
+          python -m venv /tmp/qr-venv
+          /tmp/qr-venv/bin/pip install --quiet dist-py/*.whl
+          /tmp/qr-venv/bin/qr --version
+          /tmp/qr-venv/bin/python -c "import quietrobot_sandboxes as q; print(q.__version__)"
