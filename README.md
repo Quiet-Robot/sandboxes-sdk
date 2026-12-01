@@ -19,10 +19,26 @@ export QR_API_KEY=qr_live_...
 Both SDKs read `QR_API_KEY`, and `QR_BASE_URL` if you need to point them
 somewhere else. The full API is described at `/api/v1/openapi.json`.
 
+## Repository layout
+
+| Path | What |
+| --- | --- |
+| `typescript/` | The `@quietrobot/sandboxes` package |
+| `python/` | The `quietrobot-sandboxes` package and the `qr` command line |
+| `scripts/` | Version, default address and release checks |
+| `.github/workflows/` | `check.yml` (every pull request) and `release.yml` (tags) |
+
 ## Contributing
 
-Bug reports and pull requests are welcome. Run the checks in
-`.github/workflows/check.yml` before opening a pull request. How releases are
+Bug reports and pull requests are welcome. Before opening a pull request, run
+the same checks as `.github/workflows/check.yml`:
+
+```sh
+scripts/check-sdk-release.sh
+cd typescript && npx tsc -p . && npm pack --dry-run && cd ..
+python -m build python --outdir dist-py && python -m twine check --strict dist-py/*
+```
+ How releases are
 made is in [RELEASING.md](RELEASING.md).
 
 ## License
