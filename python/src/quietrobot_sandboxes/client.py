@@ -366,10 +366,14 @@ class Sandbox:
         e = self._client.request(
             "POST", f"/sandboxes/{_q(self.id)}/exec", {"cmd": cmd, "cwd": cwd, "env": env, "timeoutMs": timeout_ms}
         )
-        if e["status"] != "pending_approval" or not wait_for_approval:
+        # "running" means the API answered before a long command finished; always wait for it.
+        if e["status"] == "pending_approval":
+            if not wait_for_approval:
+                return e
+            if on_pending:
+                on_pending(e)
+        elif e["status"] != "running":
             return e
-        if on_pending:
-            on_pending(e)
         until = time.monotonic() + approval_timeout
         delay = 1.0
         while e["status"] in ("pending_approval", "running"):

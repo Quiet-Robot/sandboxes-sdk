@@ -281,8 +281,9 @@ export class Sandbox {
       env: opts.env,
       timeoutMs: opts.timeoutMs,
     });
-    if (e.status !== "pending_approval" || opts.waitForApproval === false) return e;
-    opts.onPending?.(e);
+    // "running" means the API answered before a long command finished; always wait for it.
+    if (e.status === "pending_approval" ? opts.waitForApproval === false : e.status !== "running") return e;
+    if (e.status === "pending_approval") opts.onPending?.(e);
     const until = Date.now() + (opts.approvalTimeoutMs ?? 30 * 60_000);
     let delay = 1000;
     while (e.status === "pending_approval" || e.status === "running") {
