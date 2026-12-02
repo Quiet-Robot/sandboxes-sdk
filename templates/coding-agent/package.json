@@ -1,0 +1,19 @@
+{
+  "name": "quietrobot-coding-agent",
+  "private": true,
+  "type": "module",
+  "description": "A coding agent: Claude works on your repository inside a Quiet Robot sandbox and hands back a patch",
+  "scripts": {
+    "start": "tsx agent.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
+    "@quietrobot/sandboxes": "^0.2.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.20.0",
+    "typescript": "~5.9.0",
+    "@types/node": "^22.0.0"
+  }
+}

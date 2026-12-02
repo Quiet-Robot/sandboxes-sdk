@@ -1,11 +1,12 @@
 # quietrobot-sandboxes (Python)
 
-Python client and `qr` command-line tool for Quiet Robot Sandboxes. It needs
-Python 3.9 or newer and has no dependencies beyond the standard library.
+Python client and `qr` command-line tool for Quiet Robot Sandboxes: governed
+sandboxes for AI agents. It needs Python 3.9 or newer and has no dependencies
+beyond the standard library.
 
 ```sh
 pip install quietrobot-sandboxes   # or: pipx install quietrobot-sandboxes, for just the qr command
-export QR_API_KEY=qr_live_...      # create one under Dashboard → API keys
+export QR_API_KEY=qr_live_...      # create one at quietrobot.ai/app → API keys
 ```
 
 ## Library
@@ -16,8 +17,8 @@ from quietrobot_sandboxes import Sandboxes, CommandDeniedError
 qr = Sandboxes()  # reads QR_API_KEY, and QR_BASE_URL if set
 
 with qr.create(egress={"mode": "allowlist", "allow": ["pypi.org"]}, timeout_sec=600) as sbx:
-    sbx.files.write("/home/user/hello.py", "print('hello')")
-    run = sbx.exec("python3 /home/user/hello.py")
+    sbx.files.write("hello.py", "print('hello')")  # paths are relative to /home/sandbox
+    run = sbx.exec("python3 hello.py")
     print(run["exitCode"], run["stdout"])
 
     try:
@@ -27,10 +28,76 @@ with qr.create(egress={"mode": "allowlist", "allow": ["pypi.org"]}, timeout_sec=
 # leaving the block destroys the sandbox
 ```
 
-Other calls: `qr.get(id)`, `qr.list()`, `sbx.pause()`, `sbx.resume()`,
-`sbx.snapshot(name)`, `qr.create(snapshot_id=...)`, `sbx.set_timeout(sec)`,
-`sbx.files.read/list/remove`, `sbx.executions()`, `sbx.audit()`, `qr.audit()`,
-`qr.usage()`, `qr.snapshots()`, `qr.reservations()`.
+### Commands
+
+```python
+sbx.exec("make test", cwd="work", env={"CI": "1"}, timeout_ms=120_000)
+
+# Stream output while it runs (up to an hour)
+sbx.exec("pip install -r requirements.txt", on_stdout=print, timeout_ms=600_000)
+
+# Background: read output later, write to stdin, stop it
+p = sbx.spawn("python3 -i", interactive=True)
+p.send_stdin("print(1 + 1)\n")
+for stream, data in p:
+    print(stream, data)
+    break
+p.kill()
+p.wait()
+
+# An interactive shell on a pseudo-terminal
+t = sbx.terminal(cols=120, rows=40)
+t.send_stdin("ls\n")
+t.resize(100, 30)
+```
+
+When a policy rule holds a command, the SDK waits for a person's decision.
+Pass `wait_for_approval=False` to return at once, `approval_timeout` (seconds)
+to cap the wait, or `on_pending` to be told when a command starts waiting.
+
+### Code
+
+A notebook-style Python kernel: variables persist between calls, the value of
+the last line comes back, and matplotlib figures come back as base64 PNG. The
+code is part of the command, so policy rules and the audit log see every cell.
+
+```python
+sbx.run_code("import pandas as pd\ndf = pd.DataFrame({'a': [1, 2, 3]})")
+cell = sbx.run_code("df.a.sum()")
+print(cell["results"][0]["text"])  # 6
+if cell["error"]:
+    print(cell["error"]["traceback"])
+sbx.restart_code()  # clears variables
+```
+
+### Files, ports and state
+
+```python
+sbx.files.write("data/in.csv", csv_text)
+text = sbx.files.read_text("data/out.txt")
+sbx.files.list("data")
+
+sbx.spawn("python3 -m http.server 8000")
+port = sbx.ports.expose(8000)           # private: port["shareUrl"] signs a browser in
+sbx.ports.expose(3000, "public")        # anyone with the URL
+print(sbx.host(8000))                   # 8000-sbx-....quietrobot.dev
+
+sbx.pause()                             # memory and processes kept, not billed
+sbx.resume()
+snap = sbx.snapshot("with-deps")
+copies = sbx.fork(count=3)              # three copies of this machine, as it is now
+sbx.rewind(snapshot_id=snap["id"])      # files back as they were in the snapshot
+fresh = qr.create(snapshot_id=snap["id"])
+```
+
+Other calls: `qr.get(id)` / `qr.connect(id)`, `qr.list(status)`,
+`sbx.set_timeout(sec)`, `sbx.set_egress(...)`, `sbx.metrics(hours)`,
+`sbx.sync_volumes()`, `sbx.executions()`, `sbx.audit()`, `qr.audit()`,
+`qr.usage(days)`, `qr.snapshots()`, `qr.reservations()`, secrets
+(`qr.secrets()`, `qr.set_secret()`), volumes (`qr.volumes()`,
+`qr.create_volume()`), webhooks (`qr.webhooks()`, `qr.create_webhook()` and
+the rest), and `verify_webhook(secret, headers, body)` to check a webhook's
+signature.
 
 Each client keeps one connection open per thread and reuses it, so only the
 first call pays for connecting. `qr.close()` closes it. Requests honor
@@ -39,25 +106,68 @@ first call pays for connecting. `qr.close()` closes it. Requests honor
 Errors raise `SandboxesError` with `.status`, `.code` and `.message`. A 429
 from the rate limit also sets `.retry_after` in seconds.
 
+## E2B-compatible mode
+
+```python
+from quietrobot_sandboxes.e2b import Sandbox   # instead of: from e2b_code_interpreter import Sandbox
+
+with Sandbox() as sbx:
+    print(sbx.commands.run("echo hi").stdout)
+    print(sbx.run_code("1 + 1").text)
+```
+
+## Agent frameworks
+
+`SandboxTools` gives an agent six tools on one sandbox, started on first use:
+`run_command`, `run_code`, `read_file`, `write_file`, `list_files` and
+`expose_port`.
+
+```python
+# OpenAI Agents SDK (pip install openai-agents)
+from agents import Agent
+from quietrobot_sandboxes.integrations.openai_agents import openai_agents_tools
+agent = Agent(name="coder", tools=openai_agents_tools())
+
+# LangChain (pip install langchain-core)
+from quietrobot_sandboxes.integrations.langchain import langchain_tools
+tools = langchain_tools()
+
+# Anything else: plain functions with docstrings
+from quietrobot_sandboxes.integrations import SandboxTools
+with SandboxTools(create={"egress": {"mode": "allowlist", "allow": ["pypi.org"]}}) as box:
+    fns = box.functions()
+```
+
+Pass your own `SandboxTools(...)` as the first argument to choose the
+sandbox's settings, and call `.close()` (or use `with`) to destroy it.
+
 ## Command line
 
 ```sh
+qr run --upload . --download out -- pytest -q            # start, copy in, run, copy out, destroy
 qr create --egress allowlist --allow pypi.org --timeout 600   # prints the id
-qr exec sbx_123 python3 -c "'print(42)'"
-qr put sbx_123 ./data.csv /home/user/data.csv
-qr cat sbx_123 /home/user/out.txt
-qr files sbx_123 /home/user
+qr exec sbx_123 python3 -c "print(42)"
+qr exec --background sbx_123 -- npm run dev              # prints the execution id
+qr logs -f exe_456                                       # follow its output
+qr shell sbx_123                                          # an interactive terminal
+echo "1 + 1" | qr code sbx_123                            # the notebook kernel (or a .py file)
+qr cp ./src sbx_123:app && qr cp sbx_123:app/dist ./dist # files or whole folders
+qr expose sbx_123 8000                                    # prints the preview URL
 qr pause sbx_123 && qr resume sbx_123
 qr snapshot sbx_123 --name with-deps
+qr fork sbx_123 --count 3
+qr rewind sbx_123
 qr ls --status running
+qr metrics sbx_123
 qr audit sbx_123
-qr usage
+qr usage --days 7
 qr rm sbx_123
 ```
 
-`qr exec` exits with the command's exit code and waits when a command needs
-approval (`--no-wait` returns at once). Add `--json` after any command for
-machine-readable output. The full API is described at `/api/v1/openapi.json`.
+`qr exec` and `qr run` exit with the command's exit code and wait when a
+command needs approval (`--no-wait` returns at once). Add `--json` after any
+command for machine-readable output, and `qr <command> --help` for its
+options.
 
 Standalone `qr` binaries for Linux, macOS and Windows, which need no Python,
 are attached to each release.

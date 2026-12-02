@@ -1,0 +1,124 @@
+/**
+ * A ComputeSDK provider, so code written for ComputeSDK runs on Quiet Robot
+ * Sandboxes.
+ *
+ *   import { createCompute } from "computesdk";
+ *   import { quietrobot } from "@quietrobot/sandboxes-ai/computesdk";
+ *   const compute = createCompute({ provider: quietrobot({ apiKey: process.env.QR_API_KEY }) });
+ *   const sbx = await compute.sandbox.create();
+ *   const r = await sbx.runCommand("echo hi");
+ */
+import { defineProvider } from "computesdk";
+import { type CreateOptions, Sandbox, Sandboxes } from "@quietrobot/sandboxes";
+
+export interface QuietRobotConfig {
+  apiKey?: string;
+  baseUrl?: string;
+  /** Defaults for every sandbox: egress, region, secrets... */
+  create?: CreateOptions;
+}
+
+const clients = new WeakMap<object, Sandboxes>();
+const client = (c: QuietRobotConfig) => {
+  let x = clients.get(c);
+  if (!x) clients.set(c, (x = new Sandboxes({ apiKey: c.apiKey, baseUrl: c.baseUrl })));
+  return x;
+};
+
+const STATUS: Record<string, "running" | "stopped" | "error"> = { running: "running", starting: "running", error: "error" };
+
+type RunOpts = { cwd?: string; env?: Record<string, string>; timeout?: number; background?: boolean; onStdout?: (d: string) => void; onStderr?: (d: string) => void };
+
+async function runCommand(s: Sandbox, command: string, o: RunOpts = {}) {
+  const t = Date.now();
+  if (o.background) {
+    await s.spawn(command, { cwd: o.cwd, env: o.env, timeoutMs: o.timeout ?? 0 });
+    return { stdout: "", stderr: "", exitCode: 0, durationMs: Date.now() - t };
+  }
+  const e = await s.exec(command, { cwd: o.cwd, env: o.env, timeoutMs: o.timeout, onStdout: o.onStdout, onStderr: o.onStderr });
+  return { stdout: e.stdout ?? "", stderr: e.stderr ?? "", exitCode: e.exitCode ?? (e.status === "completed" ? 0 : 1), durationMs: e.durationMs ?? Date.now() - t };
+}
+
+export const quietrobot = defineProvider<Sandbox, QuietRobotConfig>({
+  name: "quietrobot",
+  methods: {
+    instances: {
+      create: async (config, options = {}) => {
+        const o = options as Record<string, any>;
+        const s = await client(config).create({
+          ...config.create,
+          name: o.name,
+          timeoutSec: o.timeout ? Math.max(10, Math.round(o.timeout / 1000)) : config.create?.timeoutSec,
+          snapshotId: o.snapshotId ?? config.create?.snapshotId,
+          template: o.templateId === "minimal" || o.templateId === "base" ? o.templateId : config.create?.template,
+          env: { ...config.create?.env, ...o.envs },
+          metadata: { ...config.create?.metadata, ...o.metadata },
+          cpus: o.cpus ?? o.cpu ?? o.vcpus ?? config.create?.cpus,
+          memoryMb: o.memoryMb ?? o.memoryMiB ?? o.memory ?? config.create?.memoryMb,
+        });
+        return { instance: s, instanceId: s.id };
+      },
+      getById: async (config, id) => {
+        try {
+          const s = await client(config).get(id);
+          return { instance: s, instanceId: s.id };
+        } catch {
+          return null;
+        }
+      },
+      list: async (config) => {
+        const rows = await client(config).list("running");
+        return Promise.all(rows.map(async (r) => ({ instance: await client(config).get(r.id), instanceId: r.id })));
+      },
+      destroy: async (config, id) => {
+        await (await client(config).get(id)).destroy();
+      },
+      runCommand: (s, command, options) => runCommand(s, command, options),
+      streamCommand: (s, command, options) => runCommand(s, command, options),
+      getInfo: async (s) => {
+        const i = await s.refresh();
+        return {
+          id: i.id,
+          provider: "quietrobot",
+          status: STATUS[i.status] ?? "stopped",
+          createdAt: new Date(i.createdAt),
+          timeout: Math.max(0, new Date(i.deadlineAt).getTime() - Date.now()),
+          metadata: i.metadata,
+        };
+      },
+      getUrl: async (s, { port, public: isPublic }) => (await s.ports.expose(port, isPublic === false ? "private" : "public")).url,
+      pause: async (s) => {
+        await s.pause();
+      },
+      resume: async (s) => {
+        await s.resume();
+      },
+      pauseCapabilities: { memory: true },
+      extendLifetime: async (s, ms) => {
+        const left = new Date(s.info.deadlineAt).getTime() - Date.now();
+        await s.setTimeout(Math.max(10, Math.round((left + ms) / 1000)));
+      },
+      getInstance: (s) => s,
+      filesystem: {
+        readFile: async (s, path) => s.files.readText(path),
+        writeFile: async (s, path, content) => {
+          await s.files.write(path, content);
+        },
+        mkdir: async (s, path) => {
+          await s.exec(`mkdir -p '${path.replace(/'/g, `'\\''`)}'`);
+        },
+        readdir: async (s, path) =>
+          (await s.files.list(path)).entries.map((e) => ({
+            name: e.name,
+            type: e.type === "dir" || e.type === "directory" ? ("directory" as const) : ("file" as const),
+            size: e.size,
+            modified: e.modified ? new Date(e.modified) : undefined,
+          })),
+        exists: async (s, path) => (await s.exec(`test -e '${path.replace(/'/g, `'\\''`)}'`)).exitCode === 0,
+        remove: async (s, path) => {
+          await s.files.remove(path);
+        },
+      },
+    },
+  },
+});

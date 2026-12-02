@@ -14,6 +14,8 @@ Uses only the standard library.
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import http.client
 import json
 import os
@@ -26,7 +28,12 @@ from typing import Any, Callable, Dict, List, Optional, Union
 
 # The hosted service. Change it with scripts/set-sdk-base-url.sh so both SDKs
 # stay in step.
-DEFAULT_BASE_URL = "https://sandboxes.quietrobot.ai"
+DEFAULT_BASE_URL = "https://api.quietrobot.ai"
+
+# Where preview URLs live until an API answer says otherwise.
+DEFAULT_PREVIEW_DOMAIN = "quietrobot.dev"
+
+_KERNEL = "~/.qr/kernel1.py"
 
 # A kept-alive connection idle for longer than this is replaced rather than
 # reused, so a request is not sent on a socket the server may already have
@@ -38,6 +45,20 @@ _STALE = (http.client.RemoteDisconnected, http.client.CannotSendRequest, BrokenP
 
 Json = Dict[str, Any]
 
+
+
+HOME = "/home/sandbox"
+
+
+def _home_path(p: Optional[str]) -> Optional[str]:
+    """A cwd as the API needs it: absolute, with relative paths and ~ taken from the home folder."""
+    if not p:
+        return p
+    if p == "~":
+        return HOME
+    if p.startswith("~/"):
+        return HOME + "/" + p[2:]
+    return p if p.startswith("/") else HOME + "/" + p
 
 class SandboxesError(Exception):
     """An error response from the API. `status` is the HTTP status and `code` the error code."""
@@ -85,6 +106,7 @@ class Sandboxes:
         self._port = u.port or (443 if self._https else 80)
         self._prefix = u.path
         self._local = threading.local()
+        self.preview_domain = DEFAULT_PREVIEW_DOMAIN
 
     # -- transport -------------------------------------------------------
     # One connection per thread, kept alive between calls, so only the first
@@ -165,7 +187,9 @@ class Sandboxes:
         raise AssertionError("unreachable")
 
     def request(self, method: str, path: str, body: Any = None, raw: bool = False) -> Any:
-        headers = {"Authorization": f"Bearer {self.api_key}", "User-Agent": "quietrobot-sandboxes-python/0.1.0"}
+        from . import __version__
+
+        headers = {"Authorization": f"Bearer {self.api_key}", "User-Agent": f"quietrobot-sandboxes-python/{__version__}"}
         data: Optional[bytes] = None
         if isinstance(body, (bytes, bytearray)):
             data = bytes(body)
@@ -215,6 +239,9 @@ class Sandboxes:
         secrets: Optional[List[str]] = None,
         identity_hosts: Optional[List[str]] = None,
         auto_pause_sec: Optional[int] = None,
+        durable: Optional[bool] = None,
+        if_exists: Optional[str] = None,
+        volumes: Optional[List[Json]] = None,
     ) -> "Sandbox":
         """Starts a sandbox. egress is {"mode": "deny"|"allowlist"|"open", "allow": [...], "deny": [...],
         "maxMode": ...}. Rules are domains, IP addresses or CIDR ranges with an optional port.
@@ -231,6 +258,12 @@ class Sandboxes:
         swaps for a signed five-minute token those hosts can check.
         auto_pause_sec pauses the sandbox after that many idle seconds; any
         command or file call wakes it again.
+
+        durable keeps the files through pauses, the time limit and a lost
+        host; it ends only when destroyed, and its name works as its id.
+        if_exists ("error" or "return") says what happens when that name is
+        taken. volumes attaches folders kept between sandboxes:
+        [{"name": "cache", "path": "cache"}].
         """
         body = {
             "name": name,
@@ -250,11 +283,17 @@ class Sandboxes:
             "secrets": secrets,
             "identity": {"hosts": identity_hosts} if identity_hosts else None,
             "autoPauseSec": auto_pause_sec,
+            "durable": durable,
+            "ifExists": if_exists,
+            "volumes": volumes,
         }
         return Sandbox(self, self.request("POST", "/sandboxes", body))
 
     def get(self, sandbox_id: str) -> "Sandbox":
+        """A sandbox by id, or by name for a durable one."""
         return Sandbox(self, self.request("GET", f"/sandboxes/{_q(sandbox_id)}"))
+
+    connect = get
 
     def list(self, status: Optional[str] = None) -> List[Json]:
         q = f"?status={_q(status)}" if status else ""
@@ -285,8 +324,210 @@ class Sandboxes:
     def reservations(self) -> List[Json]:
         return self.request("GET", "/reservations")["reservations"]
 
-    def usage(self) -> Json:
-        return self.request("GET", "/usage")
+    def usage(self, days: Optional[int] = None) -> Json:
+        """This month's usage and limits, or the last `days` days."""
+        return self.request("GET", "/usage" + (f"?days={int(days)}" if days else ""))
+
+    # -- volumes ---------------------------------------------------------
+
+    def volumes(self) -> List[Json]:
+        """Folders kept between sandboxes. Attach one with create(volumes=[{"name": ..., "path": ...}])."""
+        return self.request("GET", "/volumes")["volumes"]
+
+    def create_volume(self, name: str) -> Json:
+        return self.request("POST", "/volumes", {"name": name})
+
+    def get_volume(self, volume_id: str) -> Json:
+        return self.request("GET", f"/volumes/{_q(volume_id)}")
+
+    def delete_volume(self, volume_id: str) -> Json:
+        return self.request("DELETE", f"/volumes/{_q(volume_id)}")
+
+    # -- webhooks --------------------------------------------------------
+
+    def webhooks(self) -> Json:
+        """{"webhooks": [...], "events": [every event name]}."""
+        return self.request("GET", "/webhooks")
+
+    def create_webhook(self, url: str, events: Optional[List[str]] = None, description: Optional[str] = None) -> Json:
+        """Adds an endpoint. The answer carries its signing secret, shown this once.
+        events defaults to sandbox.*, approval.* and volume.save_failed."""
+        return self.request("POST", "/webhooks", {"url": url, "events": events, "description": description})
+
+    def update_webhook(self, webhook_id: str, **fields: Any) -> Json:
+        """Changes url, events, description or enabled."""
+        return self.request("PATCH", f"/webhooks/{_q(webhook_id)}", fields)
+
+    def delete_webhook(self, webhook_id: str) -> Json:
+        return self.request("DELETE", f"/webhooks/{_q(webhook_id)}")
+
+    def test_webhook(self, webhook_id: str) -> Json:
+        return self.request("POST", f"/webhooks/{_q(webhook_id)}/test")
+
+    def rotate_webhook_secret(self, webhook_id: str) -> Json:
+        return self.request("POST", f"/webhooks/{_q(webhook_id)}/rotate-secret")
+
+    def webhook_deliveries(self, webhook_id: str) -> Json:
+        return self.request("GET", f"/webhooks/{_q(webhook_id)}/deliveries")
+
+    def redeliver_webhook(self, webhook_id: str, delivery_id: str) -> Json:
+        return self.request("POST", f"/webhooks/{_q(webhook_id)}/deliveries/{_q(delivery_id)}/redeliver")
+
+    # -- approvals -------------------------------------------------------
+
+    def _settle(
+        self,
+        e: Json,
+        until_finished: bool,
+        wait_for_approval: bool = True,
+        approval_timeout: float = 30 * 60,
+        on_pending: Optional[Callable[[Json], None]] = None,
+    ) -> Json:
+        """Waits while a command is held for approval (and, for a plain run, until it finishes)."""
+        if e["status"] == "pending_approval":
+            if not wait_for_approval:
+                return e
+            if on_pending:
+                on_pending(e)
+        until = time.monotonic() + approval_timeout
+        delay = 1.0
+        while e["status"] == "pending_approval" or (until_finished and e["status"] == "running"):
+            if time.monotonic() > until:
+                raise SandboxesError(408, "approval_timeout", f"No decision on {e['id']} in time")
+            time.sleep(delay)
+            delay = min(delay * 1.5, 5.0)
+            e = self.execution(e["id"])
+        if e["status"] == "denied":
+            raise CommandDeniedError(e)
+        return e
+
+
+def verify_webhook(secret: str, headers: Any, body: Union[str, bytes], tolerance_sec: int = 300) -> Json:
+    """Checks a webhook request's signature (Standard Webhooks: the webhook-id,
+    webhook-timestamp and webhook-signature headers) and returns its parsed
+    body. Raises SandboxesError if the signature is wrong or the timestamp is
+    more than five minutes away. Pass the raw body, before any JSON parsing.
+    """
+    def h(name: str) -> Optional[str]:
+        getter = getattr(headers, "get", None)
+        v = getter(name) if getter else None
+        if v is None and getter:
+            v = getter(name.title())
+        return v
+
+    raw = body.encode() if isinstance(body, str) else body
+    msg_id, ts, sigs = h("webhook-id"), h("webhook-timestamp"), h("webhook-signature")
+    if not (msg_id and ts and sigs):
+        raise SandboxesError(400, "bad_signature", "Missing webhook headers")
+    try:
+        if abs(time.time() - int(ts)) > tolerance_sec:
+            raise SandboxesError(400, "bad_signature", "Webhook timestamp is too far from now")
+    except ValueError:
+        raise SandboxesError(400, "bad_signature", "Bad webhook timestamp") from None
+    key = base64.b64decode(secret[len("whsec_"):] if secret.startswith("whsec_") else secret)
+    mac = hmac.new(key, f"{msg_id}.{ts}.".encode() + raw, hashlib.sha256).digest()
+    expected = base64.b64encode(mac).decode()
+    for part in sigs.split(" "):
+        version, _, sig = part.partition(",")
+        if version == "v1" and hmac.compare_digest(sig, expected):
+            return json.loads(raw)
+    raise SandboxesError(400, "bad_signature", "Webhook signature does not match")
+
+
+class Process:
+    """A command started with spawn() or terminal(): running in the
+    background, output read as it arrives. Iterate it for (stream, text)
+    pairs, or call wait()."""
+
+    def __init__(self, client: Sandboxes, execution: Json):
+        self._client = client
+        self.execution = execution
+        self._out = 0
+        self._err = 0
+        #: Bytes lost because they weren't read before the sandbox's buffer filled.
+        self.missed = 0
+        self.done = False
+        self.exit_code: Optional[int] = None
+
+    @property
+    def id(self) -> str:
+        return self.execution["id"]
+
+    def __repr__(self) -> str:
+        return f"<Process {self.id} {'done' if self.done else 'running'}>"
+
+    def read(self, wait_ms: int = 25000) -> Json:
+        """The next output, waiting up to wait_ms (max 25 s) for some to arrive."""
+        c = self._client.request(
+            "GET", f"/executions/{_q(self.id)}/output?out={self._out}&err={self._err}&wait={int(wait_ms)}"
+        )
+        self._out, self._err = c["out"], c["err"]
+        self.missed += c.get("missed") or 0
+        if c.get("done"):
+            self.done = True
+            self.exit_code = c.get("exitCode")
+        return c
+
+    def __iter__(self):
+        while not self.done:
+            t = time.monotonic()
+            c = self.read()
+            if c.get("stdout"):
+                yield "stdout", c["stdout"]
+            if c.get("stderr"):
+                yield "stderr", c["stderr"]
+            # A paused sandbox answers at once with nothing new; don't spin.
+            if not c.get("stdout") and not c.get("stderr") and not c.get("done") and time.monotonic() - t < 1:
+                time.sleep(1)
+
+    def wait(
+        self,
+        on_stdout: Optional[Callable[[str], None]] = None,
+        on_stderr: Optional[Callable[[str], None]] = None,
+    ) -> Json:
+        """Waits for the end, passing output along as it arrives. The returned
+        execution's stdout and stderr hold everything read."""
+        out, err = [], []
+        for stream, data in self:
+            if stream == "stdout":
+                out.append(data)
+                if on_stdout:
+                    on_stdout(data)
+            else:
+                err.append(data)
+                if on_stderr:
+                    on_stderr(data)
+        e = self._client.execution(self.id)
+        # The row is finished by whoever reads the end first; give it a moment.
+        for _ in range(10):
+            if e["status"] != "running":
+                break
+            time.sleep(0.3)
+            e = self._client.execution(self.id)
+        e = dict(e, stdout="".join(out), stderr="".join(err))
+        if e.get("exitCode") is None:
+            e["exitCode"] = self.exit_code
+        self.execution = e
+        return e
+
+    def send_stdin(self, data: str, close: bool = False) -> None:
+        """Sends input. close ends stdin (a terminal gets ^D)."""
+        self._client.request("POST", f"/executions/{_q(self.id)}/stdin", {"data": data, "close": close})
+
+    def close_stdin(self) -> None:
+        self.send_stdin("", close=True)
+
+    def kill(self, signal: str = "TERM") -> Json:
+        """Stops it and what it started. signal: TERM, KILL, INT, HUP, QUIT, USR1 or USR2."""
+        self.execution = self._client.request("POST", f"/executions/{_q(self.id)}/kill", {"signal": signal})
+        return self.execution
+
+
+class Terminal(Process):
+    """An interactive shell on a pseudo-terminal."""
+
+    def resize(self, cols: int, rows: int) -> None:
+        self._client.request("POST", f"/executions/{_q(self.id)}/resize", {"cols": cols, "rows": rows})
 
     def audit(self, before: Optional[int] = None, limit: Optional[int] = None, action: Optional[str] = None) -> List[Json]:
         params = {k: v for k, v in {"before": before, "limit": limit, "action": action}.items() if v is not None}
@@ -321,6 +562,38 @@ class Files:
         return self._s._client.request("GET", self._p("/list", path))
 
 
+class Ports:
+    """Preview URLs for web servers in the sandbox: https://<port>-<id>.quietrobot.dev.
+    Private ports need the token (header X-QR-Preview-Token) or the share link;
+    public ones are open to anyone."""
+
+    def __init__(self, sbx: "Sandbox"):
+        self._s = sbx
+
+    def _keep(self, r: Json) -> List[Json]:
+        if r.get("domain"):
+            self._s._client.preview_domain = r["domain"]
+        return r["ports"]
+
+    def list(self) -> List[Json]:
+        return self._keep(self._s._client.request("GET", f"/sandboxes/{_q(self._s.id)}/ports"))
+
+    def set(self, ports: List[Json], rotate: Optional[bool] = None) -> List[Json]:
+        """Replaces the exposed ports: [{"port": 3000, "access": "private" | "public"}].
+        rotate=True revokes every private link shared before."""
+        body = {"ports": [{"port": p["port"], "access": p.get("access", "private")} for p in ports], "rotate": rotate}
+        return self._keep(self._s._client.request("PUT", f"/sandboxes/{_q(self._s.id)}/ports", body))
+
+    def expose(self, port: int, access: str = "private") -> Json:
+        """Exposes one port (keeping the others) and returns it with its url."""
+        cur = [{"port": p["port"], "access": p["access"]} for p in self.list() if p["port"] != port]
+        return next(p for p in self.set(cur + [{"port": port, "access": access}]) if p["port"] == port)
+
+    def close(self, port: int) -> List[Json]:
+        """Stops exposing one port."""
+        return self.set([{"port": p["port"], "access": p["access"]} for p in self.list() if p["port"] != port])
+
+
 class Sandbox:
     """One sandbox. `info` holds its latest state from the API."""
 
@@ -328,6 +601,8 @@ class Sandbox:
         self._client = client
         self.info = info
         self.files = Files(self)
+        self.ports = Ports(self)
+        self._kernel_ready = False
 
     @property
     def id(self) -> str:
@@ -354,6 +629,9 @@ class Sandbox:
         cwd: Optional[str] = None,
         env: Optional[Dict[str, str]] = None,
         timeout_ms: Optional[int] = None,
+        stdin: Optional[str] = None,
+        on_stdout: Optional[Callable[[str], None]] = None,
+        on_stderr: Optional[Callable[[str], None]] = None,
         wait_for_approval: bool = True,
         approval_timeout: float = 30 * 60,
         on_pending: Optional[Callable[[Json], None]] = None,
@@ -362,29 +640,151 @@ class Sandbox:
 
         If a policy rule holds it for approval, waits until a person decides
         (unless wait_for_approval is False). Raises CommandDeniedError if denied.
+        timeout_ms defaults to 60 s and may be up to 5 minutes; with on_stdout
+        or on_stderr (or a longer timeout) output streams back as it runs, for
+        up to an hour. stdin is sent to the command, then closed.
         """
+        approval = dict(wait_for_approval=wait_for_approval, approval_timeout=approval_timeout, on_pending=on_pending)
+        if on_stdout or on_stderr or (timeout_ms or 0) > 300_000:
+            p = self.spawn(cmd, cwd=cwd, env=env, timeout_ms=timeout_ms or 60_000, stdin=stdin, **approval)
+            if p.execution["status"] != "running":
+                return p.execution
+            return p.wait(on_stdout, on_stderr)
         e = self._client.request(
-            "POST", f"/sandboxes/{_q(self.id)}/exec", {"cmd": cmd, "cwd": cwd, "env": env, "timeoutMs": timeout_ms}
+            "POST",
+            f"/sandboxes/{_q(self.id)}/exec",
+            {"cmd": cmd, "cwd": _home_path(cwd), "env": env, "timeoutMs": timeout_ms, "stdin": stdin},
         )
         # "running" means the API answered before a long command finished; always wait for it.
-        if e["status"] == "pending_approval":
-            if not wait_for_approval:
-                return e
-            if on_pending:
-                on_pending(e)
-        elif e["status"] != "running":
-            return e
-        until = time.monotonic() + approval_timeout
-        delay = 1.0
-        while e["status"] in ("pending_approval", "running"):
-            if time.monotonic() > until:
-                raise SandboxesError(408, "approval_timeout", f"No decision on {e['id']} in time")
-            time.sleep(delay)
-            delay = min(delay * 1.5, 5.0)
-            e = self._client.execution(e["id"])
-        if e["status"] == "denied":
-            raise CommandDeniedError(e)
-        return e
+        return self._client._settle(e, True, **approval)
+
+    def spawn(
+        self,
+        cmd: str,
+        *,
+        cwd: Optional[str] = None,
+        env: Optional[Dict[str, str]] = None,
+        timeout_ms: Optional[int] = None,
+        stdin: Optional[str] = None,
+        interactive: bool = False,
+        wait_for_approval: bool = True,
+        approval_timeout: float = 30 * 60,
+        on_pending: Optional[Callable[[Json], None]] = None,
+    ) -> Process:
+        """Starts a command in the background and returns at once.
+
+        Iterate the Process for output, or call wait(). With interactive=True,
+        stdin stays open for send_stdin(); an API key's interactive command
+        needs approval when the organization has any approval rule. timeout_ms
+        0 or None: runs until it ends or the sandbox stops.
+        """
+        e = self._client.request(
+            "POST",
+            f"/sandboxes/{_q(self.id)}/exec",
+            {"cmd": cmd, "cwd": _home_path(cwd), "env": env, "timeoutMs": timeout_ms, "stdin": stdin, "interactive": interactive or None, "background": True},
+        )
+        e = self._client._settle(e, False, wait_for_approval, approval_timeout, on_pending)
+        return Process(self._client, e)
+
+    def terminal(
+        self,
+        *,
+        cols: int = 100,
+        rows: int = 30,
+        cmd: Optional[str] = None,
+        cwd: Optional[str] = None,
+        env: Optional[Dict[str, str]] = None,
+        wait_for_approval: bool = True,
+        approval_timeout: float = 30 * 60,
+        on_pending: Optional[Callable[[Json], None]] = None,
+    ) -> Terminal:
+        """Opens an interactive shell (a login bash by default) on a pseudo-terminal."""
+        e = self._client.request(
+            "POST", f"/sandboxes/{_q(self.id)}/terminal", {"cols": cols, "rows": rows, "cmd": cmd, "cwd": _home_path(cwd), "env": env}
+        )
+        e = self._client._settle(e, False, wait_for_approval, approval_timeout, on_pending)
+        return Terminal(self._client, e)
+
+    def process(self, execution_id: str) -> Process:
+        """A command started earlier with spawn() or terminal(), by its execution id."""
+        return Process(self._client, self._client.execution(execution_id))
+
+    def run_code(self, code: str, *, timeout_ms: int = 300_000, **exec_kwargs: Any) -> Json:
+        """Runs Python in a kernel that keeps its variables between calls, like
+        a notebook. The code is part of the command, so policy rules and the
+        audit log see every cell.
+
+        Returns {"stdout", "stderr", "results": [{"text", "html"?, "png"?}],
+        "error": {"name", "value", "traceback"} | None, "execution"}. results
+        holds the last expression's value, then any matplotlib figures as
+        base64 PNG.
+        """
+        approval = {k: v for k, v in exec_kwargs.items() if k in ("wait_for_approval", "approval_timeout", "on_pending")}
+        if not self._kernel_ready:
+            from pathlib import Path
+
+            b64 = base64.b64encode(Path(__file__).with_name("_kernel.py").read_bytes()).decode()
+            self.exec(f"mkdir -p ~/.qr && echo '{b64}' | base64 -d > {_KERNEL}.tmp && mv {_KERNEL}.tmp {_KERNEL}", **approval)
+            self._kernel_ready = True
+        tag = "QR_CELL"
+        while tag in code:
+            tag += "_"
+        e = self.exec(f"python3 {_KERNEL} run <<'{tag}'\n{code}\n{tag}", timeout_ms=timeout_ms, **exec_kwargs)
+        lines = (e.get("stdout") or "").strip().split("\n")
+        try:
+            r = json.loads(lines[-1])
+        except ValueError:
+            why = (e.get("stderr") or e.get("stdout") or e["status"]).strip()
+            r = {"stdout": e.get("stdout") or "", "stderr": e.get("stderr") or "", "results": [],
+                 "error": {"name": "KernelError", "value": why, "traceback": e.get("stderr") or ""}}
+        r["execution"] = e
+        return r
+
+    def restart_code(self) -> None:
+        """Starts a fresh kernel for run_code(): variables are cleared."""
+        if self._kernel_ready:
+            self.exec(f"python3 {_KERNEL} restart")
+
+    def host(self, port: int) -> str:
+        """The preview host for a port (no scheme), whether or not it is exposed yet."""
+        return f"{port}-{self.id.replace('_', '-')}.{self._client.preview_domain}"
+
+    def fork(
+        self,
+        count: Optional[int] = None,
+        *,
+        snapshot_id: Optional[str] = None,
+        name: Optional[str] = None,
+        env: Optional[Dict[str, str]] = None,
+        timeout_sec: Optional[int] = None,
+    ) -> Json:
+        """Snapshots this sandbox (or uses snapshot_id) and starts up to 10 copies.
+        Returns {"snapshot", "sandboxes": [Sandbox, ...], "errors"}."""
+        r = self._client.request(
+            "POST",
+            f"/sandboxes/{_q(self.id)}/fork",
+            {"count": count, "snapshotId": snapshot_id, "name": name, "env": env, "timeoutSec": timeout_sec},
+        )
+        r["sandboxes"] = [Sandbox(self._client, s) for s in r.get("sandboxes") or []]
+        return r
+
+    def rewind(self, snapshot_id: Optional[str] = None, save_current: Optional[bool] = None) -> Json:
+        """Puts the files back as they were in a snapshot (the latest by default).
+        save_current keeps a snapshot of now first. Returns {"sandbox", "savedSnapshot"}."""
+        r = self._client.request(
+            "POST", f"/sandboxes/{_q(self.id)}/rewind", {"snapshotId": snapshot_id, "saveCurrent": save_current}
+        )
+        self.info = r["sandbox"]
+        self._kernel_ready = False
+        return r
+
+    def metrics(self, hours: Optional[int] = None) -> Json:
+        """CPU, memory, disk, runtime, storage and egress, with readings over the last hours (default 24, up to 168)."""
+        return self._client.request("GET", f"/sandboxes/{_q(self.id)}/metrics" + (f"?hours={int(hours)}" if hours else ""))
+
+    def sync_volumes(self) -> List[Json]:
+        """Saves the attached volumes now (they're also saved on pause, stop and near the deadline)."""
+        return self._client.request("POST", f"/sandboxes/{_q(self.id)}/volumes/sync")["volumes"]
 
     def pause(self) -> Json:
         """Freezes the sandbox, keeping memory, files and processes. Paused time isn't billed."""

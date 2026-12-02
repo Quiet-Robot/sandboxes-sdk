@@ -1,31 +1,96 @@
 # Quiet Robot Sandboxes SDKs
 
-Official clients for [Quiet Robot Sandboxes](https://quietrobot.ai/sandboxes):
-governed sandboxes for AI agents. Your policy decides what a sandbox may run
-and reach, and commands your rules hold wait for a person to approve them.
+Official clients and tools for [Quiet Robot Sandboxes](https://quietrobot.ai/sandboxes):
+governed sandboxes for AI agents. Each sandbox is a Firecracker microVM that
+starts in about a second. Your policy decides what a sandbox may run and
+reach, and commands your rules hold wait for a person to approve them.
+
+**New here? [QUICKSTART.md](QUICKSTART.md) gets you to a running sandbox in 5 minutes.**
 
 | | Install | Docs |
 | --- | --- | --- |
-| TypeScript / JavaScript | `npm install @quietrobot/sandboxes` | [typescript/](typescript/README.md) |
-| Python | `pip install quietrobot-sandboxes` | [python/](python/README.md) |
+| TypeScript / JavaScript SDK | `npm install @quietrobot/sandboxes` | [typescript/](typescript/README.md) |
+| Python SDK | `pip install quietrobot-sandboxes` | [python/](python/README.md) |
 | `qr` command line | `pipx install quietrobot-sandboxes`, or a standalone binary from [Releases](../../releases) | [python/](python/README.md#command-line) |
+| MCP server (Claude Code, Cursor, Claude Desktop, any MCP client) | `npx -y @quietrobot/sandboxes-mcp` | [mcp/](mcp/README.md) |
+| Agent framework tools (Vercel AI SDK, OpenAI Agents SDK, LangChain, Mastra, ComputeSDK) | `npm install @quietrobot/sandboxes-ai` | [ai/](ai/README.md) |
+| GitHub Action | `uses: Quiet-Robot/sandboxes-sdk/action@v0` | [action/](action/README.md) |
+| Starter templates: coding agent, browser agent, data notebook | copy a folder | [templates/](templates/) |
 
-You need an API key: sign in, open Dashboard → API keys, then
+You need an API key: sign in at [quietrobot.ai/app](https://quietrobot.ai/app),
+open **API keys**, then
 
 ```sh
 export QR_API_KEY=qr_live_...
 ```
 
-Both SDKs read `QR_API_KEY`, and `QR_BASE_URL` if you need to point them
-somewhere else. The full API is described at `/api/v1/openapi.json`.
+Everything here reads `QR_API_KEY`, and `QR_BASE_URL` if you need to point it
+somewhere other than `https://api.quietrobot.ai`. The full API is described at
+`https://api.quietrobot.ai/api/v1/openapi.json`.
+
+## What the SDKs do
+
+- **Commands**: run and wait, stream output as it arrives, run in the
+  background and read the output later, write to stdin, kill.
+- **Terminals**: an interactive shell on a pseudo-terminal (`qr shell sbx_123`).
+- **Code**: a notebook-style Python kernel; variables persist between calls,
+  and charts come back as PNG.
+- **Files**: read, write, list, remove; `qr cp` copies whole folders.
+- **Preview URLs**: expose a port and get `https://<port>-<id>.quietrobot.dev`,
+  private (a token or a share link) or public.
+- **State**: pause and resume (memory and running processes kept, paused time
+  not billed), snapshots, fork into copies, rewind to a snapshot.
+- **Governance**: per-sandbox network rules, secrets that never enter the
+  sandbox, approvals, and an audit log of every command.
+- **Volumes, metrics and webhooks** (signed, with `verifyWebhook()` /
+  `verify_webhook()` to check them).
+
+## Coming from E2B
+
+Change one import. The E2B-style API is a layer over the same client, so the
+policy, approvals and audit log apply to it too.
+
+```ts
+// import { Sandbox } from "e2b";
+// import { Sandbox } from "@e2b/code-interpreter";
+import { Sandbox } from "@quietrobot/sandboxes/e2b";
+
+const sbx = await Sandbox.create();
+const r = await sbx.commands.run("echo hi");
+const cell = await sbx.runCode("1 + 1");
+await sbx.files.write("notes.txt", "hello");
+console.log(`https://${sbx.getHost(3000)}`);
+await sbx.kill();
+```
+
+```python
+# from e2b import Sandbox
+# from e2b_code_interpreter import Sandbox
+from quietrobot_sandboxes.e2b import Sandbox
+
+with Sandbox() as sbx:
+    print(sbx.commands.run("echo hi").stdout)
+    print(sbx.run_code("1 + 1").text)
+```
+
+Set `QR_API_KEY` instead of `E2B_API_KEY`. Covered: `Sandbox.create/connect/list/kill/setTimeout`,
+`commands.run` (foreground and background, with `CommandHandle`), `commands.connect/kill/sendStdin/list`,
+`files.read/write/list/exists/makeDir/remove/rename`, `getHost`, `runCode`, `pause`, `setTimeout`,
+`isRunning` and `getInfo`. Not covered yet: E2B custom template builds (use our
+`base` or `minimal` templates plus a snapshot) and filesystem watching.
 
 ## Repository layout
 
 | Path | What |
 | --- | --- |
-| `typescript/` | The `@quietrobot/sandboxes` package |
-| `python/` | The `quietrobot-sandboxes` package and the `qr` command line |
-| `scripts/` | Version, default address and release checks |
+| `typescript/` | The `@quietrobot/sandboxes` package (and its `/e2b` entry) |
+| `python/` | The `quietrobot-sandboxes` package, its `e2b` and `integrations` modules, and the `qr` command line |
+| `mcp/` | The `@quietrobot/sandboxes-mcp` server |
+| `ai/` | The `@quietrobot/sandboxes-ai` framework tools |
+| `action/` | The GitHub Action |
+| `templates/` | Starter projects |
+| `tests/` | Live tests against the real service (they need a key and create sandboxes) |
+| `scripts/` | Version, default address, kernel and release checks |
 | `.github/workflows/` | `check.yml` (every pull request) and `release.yml` (tags) |
 
 ## Contributing
@@ -35,11 +100,12 @@ the same checks as `.github/workflows/check.yml`:
 
 ```sh
 scripts/check-sdk-release.sh
-cd typescript && npx tsc -p . && npm pack --dry-run && cd ..
+scripts/sync-kernel.sh --check
+npm install && npm run build      # the TypeScript SDK, the MCP server and the adapters
 python -m build python --outdir dist-py && python -m twine check --strict dist-py/*
 ```
- How releases are
-made is in [RELEASING.md](RELEASING.md).
+
+How releases are made is in [RELEASING.md](RELEASING.md).
 
 ## License
 

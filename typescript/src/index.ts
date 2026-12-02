@@ -7,17 +7,33 @@
  *   await sbx.destroy();
  */
 
+import { KERNEL_B64 } from "./kernel.js";
+
 declare const process: { env: Record<string, string | undefined> } | undefined;
 
 /** The hosted service. Change it with scripts/set-sdk-base-url.sh so both SDKs stay in step. */
-export const DEFAULT_BASE_URL = "https://sandboxes.quietrobot.ai";
+export const DEFAULT_BASE_URL = "https://api.quietrobot.ai";
+
+/** Where preview URLs live until an API answer says otherwise. */
+export const DEFAULT_PREVIEW_DOMAIN = "quietrobot.dev";
+
+/** The sandbox user's home folder. Relative paths (files and cwd) are relative to it. */
+export const HOME = "/home/sandbox";
+
+/** A cwd as the API needs it: absolute, with relative paths and ~ taken from the home folder. */
+function homePath(p?: string): string | undefined {
+  if (!p) return p;
+  if (p === "~") return HOME;
+  if (p.startsWith("~/")) return `${HOME}/${p.slice(2)}`;
+  return p.startsWith("/") ? p : `${HOME}/${p}`;
+}
 
 export type EgressMode = "deny" | "allowlist" | "open";
 
 export interface SandboxInfo {
   id: string;
   name: string | null;
-  status: "starting" | "running" | "paused" | "stopped" | "error";
+  status: "starting" | "running" | "pausing" | "paused" | "archived" | "stopped" | "error";
   template: string;
   region: string | null;
   cpuClass: "standard" | "performance";
@@ -37,6 +53,8 @@ export interface SandboxInfo {
   identity: { hosts: string[] };
   autoPauseSec: number | null;
   lastActiveAt: string | null;
+  /** Kept through pauses, the time limit and a lost host; ends only when destroyed. */
+  durable?: boolean;
   metadata: Record<string, string>;
   error: string | null;
   createdAt: string;
@@ -63,6 +81,20 @@ export interface Execution {
   approval: { reason: string; decidedBy: string | null; decidedAt: string | null; note: string | null } | null;
   createdAt: string;
   finishedAt: string | null;
+}
+
+/** One read of a live command's output. */
+export interface OutputChunk {
+  stdout: string;
+  stderr: string;
+  /** Byte offsets the next read starts from. */
+  out: number;
+  err: number;
+  /** Bytes that fell out of the sandbox's buffer before they were read. */
+  missed: number;
+  done: boolean;
+  exitCode: number | null;
+  timedOut: boolean;
 }
 
 export interface AuditEvent {
@@ -100,6 +132,55 @@ export interface SnapshotInfo {
   createdAt: string;
 }
 
+export interface VolumeInfo {
+  id: string;
+  name: string;
+  sizeBytes: number | null;
+  createdAt: string;
+  [k: string]: unknown;
+}
+
+export interface PortInfo {
+  port: number;
+  access: "private" | "public";
+  /** The preview URL. A private one needs the token (header X-QR-Preview-Token) or shareUrl. */
+  url: string;
+  /** Private ports: a link that signs a browser in. */
+  shareUrl?: string | null;
+  token?: string | null;
+}
+
+export interface WebhookInfo {
+  id: string;
+  url: string;
+  description: string | null;
+  events: string[];
+  enabled?: boolean;
+  /** Only in the answer to create and rotateSecret. */
+  secret?: string;
+  createdAt: string;
+  [k: string]: unknown;
+}
+
+export interface CodeResult {
+  /** repr() of the value. */
+  text: string;
+  html?: string;
+  /** Base64 PNG: a figure, or a value with _repr_png_. */
+  png?: string;
+  json?: unknown;
+}
+
+export interface CodeRun {
+  stdout: string;
+  stderr: string;
+  /** The cell's last expression, then any matplotlib figures. */
+  results: CodeResult[];
+  error: { name: string; value: string; traceback: string } | null;
+  /** The command the cell ran as. */
+  execution: Execution;
+}
+
 export interface CreateOptions {
   name?: string;
   template?: string;
@@ -116,6 +197,13 @@ export interface CreateOptions {
   snapshotId?: string;
   /** Set false to always boot a fresh VM rather than take a pre-started one. */
   pool?: boolean;
+  /**
+   * Keep the files through pauses, the time limit and a lost host. Ends only
+   * when destroyed. A durable sandbox's name also works as its id.
+   */
+  durable?: boolean;
+  /** Durable only: when the name is taken, "error" (default) or "return" that sandbox. */
+  ifExists?: "error" | "return";
   /**
    * Network rules. allow and deny take domains (pypi.org, *.github.com), IP
    * addresses and CIDR ranges, with an optional port (db.example.com:5432).
@@ -135,8 +223,10 @@ export interface CreateOptions {
   /** Pause after this many seconds (60 to 86400) with no calls. Any command or file call wakes it again. */
   autoPauseSec?: number;
   metadata?: Record<string, string>;
+  /** Folders kept between sandboxes: a volume id or name, and a folder in /home/sandbox. */
+  volumes?: { id?: string; name?: string; path: string }[];
   /** A first command to run as soon as the sandbox is up, in the same request. Its result is in sandbox.info.run. */
-  run?: { cmd: string; cwd?: string; env?: Record<string, string>; timeoutMs?: number };
+  run?: { cmd: string; cwd?: string; env?: Record<string, string>; timeoutMs?: number; background?: boolean };
 }
 
 export interface SecretInfo {
@@ -148,15 +238,44 @@ export interface SecretInfo {
   lastUsedAt: string | null;
 }
 
-export interface ExecOptions {
-  cwd?: string;
-  env?: Record<string, string>;
-  timeoutMs?: number;
+export interface ApprovalOptions {
   /** Wait for a person when a policy rule holds the command. Default true. */
   waitForApproval?: boolean;
   /** How long to wait for that person. Default 30 minutes. */
   approvalTimeoutMs?: number;
   onPending?: (e: Execution) => void;
+}
+
+export interface ExecOptions extends ApprovalOptions {
+  cwd?: string;
+  env?: Record<string, string>;
+  /** Default 60 s. Up to 5 minutes for a plain run, up to an hour when output streams. */
+  timeoutMs?: number;
+  /** Sent to the command's stdin, which is then closed. */
+  stdin?: string;
+  /** Called with output as it arrives. Either one makes exec() stream. */
+  onStdout?: (data: string) => void;
+  onStderr?: (data: string) => void;
+}
+
+export interface SpawnOptions extends ApprovalOptions {
+  cwd?: string;
+  env?: Record<string, string>;
+  /** 0 or left out: runs until it ends or the sandbox stops. */
+  timeoutMs?: number;
+  /** Written to stdin when it starts. */
+  stdin?: string;
+  /** Keep stdin open for sendStdin(). An API key's interactive command needs approval when the organization has any approval rule. */
+  interactive?: boolean;
+}
+
+export interface TerminalOptions extends ApprovalOptions {
+  cols?: number;
+  rows?: number;
+  /** Defaults to a login bash (or sh). */
+  cmd?: string;
+  cwd?: string;
+  env?: Record<string, string>;
 }
 
 export class SandboxesError extends Error {
@@ -166,7 +285,7 @@ export class SandboxesError extends Error {
   }
 }
 
-/** Thrown by exec() when a person denies the command. */
+/** Thrown when a person denies the command. */
 export class CommandDeniedError extends SandboxesError {
   constructor(public execution: Execution) {
     super(403, "denied", `Command denied by ${execution.approval?.decidedBy ?? "an approver"}${execution.approval?.note ? `: ${execution.approval.note}` : ""}`);
@@ -180,10 +299,24 @@ export interface ClientOptions {
   fetch?: typeof fetch;
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const enc = encodeURIComponent;
+
+function query(params: Record<string, unknown>): string {
+  const q = new URLSearchParams(
+    Object.entries(params)
+      .filter(([, v]) => v !== undefined && v !== null)
+      .map(([k, v]) => [k, String(v)]),
+  ).toString();
+  return q ? `?${q}` : "";
+}
+
 export class Sandboxes {
   private apiKey: string;
   private base: string;
   private f: typeof fetch;
+  /** @internal */
+  previewDomain = DEFAULT_PREVIEW_DOMAIN;
 
   constructor(opts: ClientOptions = {}) {
     const env = typeof process !== "undefined" && process ? process.env : ({} as Record<string, string | undefined>);
@@ -219,19 +352,49 @@ export class Sandboxes {
     list: async (): Promise<SecretInfo[]> => (await this.request<{ secrets: SecretInfo[] }>("GET", "/secrets")).secrets,
     /** Adds a secret, or replaces the value and hosts of one with the same name. */
     set: (name: string, value: string, hosts: string[]): Promise<SecretInfo> => this.request<SecretInfo>("POST", "/secrets", { name, value, hosts }),
-    delete: (name: string): Promise<SecretInfo> => this.request<SecretInfo>("DELETE", `/secrets/${encodeURIComponent(name)}`),
+    delete: (name: string): Promise<SecretInfo> => this.request<SecretInfo>("DELETE", `/secrets/${enc(name)}`),
+  };
+
+  /** Folders kept between sandboxes. Attach one with create({ volumes: [{ name, path }] }). */
+  readonly volumes = {
+    list: async (): Promise<VolumeInfo[]> => (await this.request<{ volumes: VolumeInfo[] }>("GET", "/volumes")).volumes,
+    create: (name: string): Promise<VolumeInfo> => this.request<VolumeInfo>("POST", "/volumes", { name }),
+    get: (id: string): Promise<VolumeInfo> => this.request<VolumeInfo>("GET", `/volumes/${enc(id)}`),
+    delete: (id: string): Promise<VolumeInfo> => this.request<VolumeInfo>("DELETE", `/volumes/${enc(id)}`),
+  };
+
+  /** Lifecycle events sent to your own URLs, signed the Standard Webhooks way. Check them with verifyWebhook(). */
+  readonly webhooks = {
+    list: (): Promise<{ webhooks: WebhookInfo[]; events: string[] }> => this.request("GET", "/webhooks"),
+    /** The answer carries the signing secret, shown this once. events defaults to sandbox.*, approval.* and volume.save_failed. */
+    create: (opts: { url: string; events?: string[]; description?: string }): Promise<WebhookInfo> => this.request("POST", "/webhooks", opts),
+    get: (id: string): Promise<WebhookInfo> => this.request("GET", `/webhooks/${enc(id)}`),
+    update: (id: string, opts: { url?: string; events?: string[]; description?: string; enabled?: boolean }): Promise<WebhookInfo> =>
+      this.request("PATCH", `/webhooks/${enc(id)}`, opts),
+    delete: (id: string): Promise<WebhookInfo> => this.request("DELETE", `/webhooks/${enc(id)}`),
+    test: (id: string): Promise<unknown> => this.request("POST", `/webhooks/${enc(id)}/test`),
+    rotateSecret: (id: string): Promise<WebhookInfo> => this.request("POST", `/webhooks/${enc(id)}/rotate-secret`),
+    deliveries: (id: string): Promise<unknown> => this.request("GET", `/webhooks/${enc(id)}/deliveries`),
+    redeliver: (id: string, deliveryId: string): Promise<unknown> =>
+      this.request("POST", `/webhooks/${enc(id)}/deliveries/${enc(deliveryId)}/redeliver`),
   };
 
   async create(opts: CreateOptions = {}): Promise<Sandbox> {
     return new Sandbox(this, await this.request<SandboxInfo>("POST", "/sandboxes", opts));
   }
 
+  /** A sandbox by id, or by name for a durable one. */
   async get(id: string): Promise<Sandbox> {
-    return new Sandbox(this, await this.request<SandboxInfo>("GET", `/sandboxes/${id}`));
+    return new Sandbox(this, await this.request<SandboxInfo>("GET", `/sandboxes/${enc(id)}`));
+  }
+
+  /** Same as get(): attach to a sandbox started elsewhere. */
+  connect(id: string): Promise<Sandbox> {
+    return this.get(id);
   }
 
   async list(status?: SandboxInfo["status"]): Promise<SandboxInfo[]> {
-    const r = await this.request<{ sandboxes: SandboxInfo[] }>("GET", `/sandboxes${status ? `?status=${status}` : ""}`);
+    const r = await this.request<{ sandboxes: SandboxInfo[] }>("GET", `/sandboxes${query({ status })}`);
     return r.sandboxes;
   }
 
@@ -240,7 +403,7 @@ export class Sandboxes {
   }
 
   async deleteSnapshot(id: string): Promise<SnapshotInfo> {
-    return this.request<SnapshotInfo>("DELETE", `/snapshots/${id}`);
+    return this.request<SnapshotInfo>("DELETE", `/snapshots/${enc(id)}`);
   }
 
   async reservations(): Promise<Reservation[]> {
@@ -248,78 +411,338 @@ export class Sandboxes {
   }
 
   async execution(id: string): Promise<Execution> {
-    return this.request<Execution>("GET", `/executions/${id}`);
+    return this.request<Execution>("GET", `/executions/${enc(id)}`);
+  }
+
+  /** This month's usage and limits, or the last `days` days. */
+  async usage(days?: number): Promise<Record<string, unknown>> {
+    return this.request("GET", `/usage${query({ days })}`);
   }
 
   async audit(opts: { before?: number; limit?: number; action?: string } = {}): Promise<AuditEvent[]> {
-    const q = new URLSearchParams(Object.entries(opts).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]));
-    return (await this.request<{ events: AuditEvent[] }>("GET", `/audit?${q}`)).events;
+    return (await this.request<{ events: AuditEvent[] }>("GET", `/audit${query(opts)}`)).events;
+  }
+
+  /** @internal Waits while a command is held for approval (and, for a plain run, until it finishes). */
+  async settle(e: Execution, opts: ApprovalOptions, until: "approved" | "finished"): Promise<Execution> {
+    if (e.status === "pending_approval") {
+      if (opts.waitForApproval === false) return e;
+      opts.onPending?.(e);
+    }
+    const deadline = Date.now() + (opts.approvalTimeoutMs ?? 30 * 60_000);
+    let delay = 1000;
+    while (e.status === "pending_approval" || (until === "finished" && e.status === "running")) {
+      if (Date.now() > deadline) throw new SandboxesError(408, "approval_timeout", `No decision on ${e.id} in time`);
+      await sleep(delay);
+      delay = Math.min(delay * 1.5, 5000);
+      e = await this.execution(e.id);
+    }
+    if (e.status === "denied") throw new CommandDeniedError(e);
+    return e;
   }
 }
 
+/**
+ * Checks a webhook request's signature (Standard Webhooks: the webhook-id,
+ * webhook-timestamp and webhook-signature headers) and returns its parsed
+ * body. Throws if the signature is wrong or the timestamp is more than five
+ * minutes away. Pass the raw body text, before any JSON parsing.
+ */
+export async function verifyWebhook(
+  secret: string,
+  headers: Record<string, string | string[] | undefined> | Headers,
+  body: string,
+  toleranceSec = 300,
+): Promise<{ type: string; data: Record<string, unknown>; [k: string]: unknown }> {
+  const h = (n: string) => {
+    const v = headers instanceof Headers ? headers.get(n) : headers[n];
+    return Array.isArray(v) ? v[0] : (v ?? undefined);
+  };
+  const id = h("webhook-id");
+  const ts = h("webhook-timestamp");
+  const sigs = h("webhook-signature");
+  if (!id || !ts || !sigs) throw new SandboxesError(400, "bad_signature", "Missing webhook headers");
+  if (Math.abs(Date.now() / 1000 - Number(ts)) > toleranceSec) throw new SandboxesError(400, "bad_signature", "Webhook timestamp is too far from now");
+  const raw = atob(secret.replace(/^whsec_/, ""));
+  const key = await crypto.subtle.importKey("raw", Uint8Array.from(raw, (c) => c.charCodeAt(0)), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${id}.${ts}.${body}`)));
+  const expected = btoa(String.fromCharCode(...mac));
+  const ok = sigs.split(" ").some((s) => {
+    const [v, sig] = s.split(",");
+    if (v !== "v1" || !sig || sig.length !== expected.length) return false;
+    let diff = 0;
+    for (let i = 0; i < sig.length; i++) diff |= sig.charCodeAt(i) ^ expected.charCodeAt(i);
+    return diff === 0;
+  });
+  if (!ok) throw new SandboxesError(400, "bad_signature", "Webhook signature does not match");
+  return JSON.parse(body);
+}
+
+/**
+ * A command started with spawn() or terminal(): running in the background,
+ * output read as it arrives.
+ */
+export class Process implements AsyncIterable<{ stream: "stdout" | "stderr"; data: string }> {
+  private out = 0;
+  private err = 0;
+  /** Bytes lost because they weren't read before the sandbox's buffer filled. */
+  missed = 0;
+  done = false;
+  exitCode: number | null = null;
+
+  constructor(protected client: Sandboxes, public execution: Execution) {}
+
+  get id() {
+    return this.execution.id;
+  }
+
+  /** The next output, waiting up to waitMs (max 25 s) for some to arrive. */
+  async read(waitMs = 25_000): Promise<OutputChunk> {
+    const c = await this.client.request<OutputChunk>("GET", `/executions/${enc(this.id)}/output${query({ out: this.out, err: this.err, wait: waitMs })}`);
+    this.out = c.out;
+    this.err = c.err;
+    this.missed += c.missed;
+    if (c.done) {
+      this.done = true;
+      this.exitCode = c.exitCode;
+    }
+    return c;
+  }
+
+  async *[Symbol.asyncIterator]() {
+    while (!this.done) {
+      const t = Date.now();
+      const c = await this.read();
+      if (c.stdout) yield { stream: "stdout" as const, data: c.stdout };
+      if (c.stderr) yield { stream: "stderr" as const, data: c.stderr };
+      // A paused sandbox answers at once with nothing new; don't spin.
+      if (!c.stdout && !c.stderr && !c.done && Date.now() - t < 1000) await sleep(1000);
+    }
+  }
+
+  /** Waits for the end, passing output along as it arrives. stdout and stderr hold everything read. */
+  async wait(opts: { onStdout?: (d: string) => void; onStderr?: (d: string) => void } = {}): Promise<Execution> {
+    let stdout = "";
+    let stderr = "";
+    for await (const { stream, data } of this) {
+      if (stream === "stdout") {
+        stdout += data;
+        opts.onStdout?.(data);
+      } else {
+        stderr += data;
+        opts.onStderr?.(data);
+      }
+    }
+    let e = await this.client.execution(this.id);
+    // The row is finished by whoever reads the end first; give it a moment.
+    for (let i = 0; i < 10 && e.status === "running"; i++) {
+      await sleep(300);
+      e = await this.client.execution(this.id);
+    }
+    this.execution = { ...e, stdout, stderr, exitCode: e.exitCode ?? this.exitCode };
+    return this.execution;
+  }
+
+  /** Sends input. close ends stdin (a terminal gets ^D). */
+  async sendStdin(data: string, close = false): Promise<void> {
+    await this.client.request("POST", `/executions/${enc(this.id)}/stdin`, { data, close });
+  }
+
+  async closeStdin(): Promise<void> {
+    await this.sendStdin("", true);
+  }
+
+  /** Stops it and what it started. */
+  async kill(signal: "TERM" | "KILL" | "INT" | "HUP" | "QUIT" | "USR1" | "USR2" = "TERM"): Promise<Execution> {
+    this.execution = await this.client.request<Execution>("POST", `/executions/${enc(this.id)}/kill`, { signal });
+    return this.execution;
+  }
+}
+
+/** An interactive shell on a pseudo-terminal. Write with sendStdin(), read with read() or for-await. */
+export class Terminal extends Process {
+  async resize(cols: number, rows: number): Promise<void> {
+    await this.client.request("POST", `/executions/${enc(this.id)}/resize`, { cols, rows });
+  }
+}
+
+const KERNEL = "~/.qr/kernel1.py";
+
 export class Sandbox {
+  private kernelReady = false;
+
   constructor(private client: Sandboxes, public info: SandboxInfo) {}
 
   get id() {
     return this.info.id;
   }
 
+  private path(p = "") {
+    return `/sandboxes/${enc(this.id)}${p}`;
+  }
+
   async refresh() {
-    this.info = await this.client.request<SandboxInfo>("GET", `/sandboxes/${this.id}`);
+    this.info = await this.client.request<SandboxInfo>("GET", this.path());
     return this.info;
   }
 
   /**
-   * Runs a shell command. If a policy rule holds it for approval, waits until a
-   * person decides (unless waitForApproval is false). Throws CommandDeniedError
-   * if they deny it.
+   * Runs a shell command and waits for it. If a policy rule holds it for
+   * approval, waits until a person decides (unless waitForApproval is false).
+   * Throws CommandDeniedError if they deny it. With onStdout or onStderr, or a
+   * timeout over 5 minutes, output streams back while it runs.
    */
   async exec(cmd: string, opts: ExecOptions = {}): Promise<Execution> {
-    let e = await this.client.request<Execution>("POST", `/sandboxes/${this.id}/exec`, {
+    if (opts.onStdout || opts.onStderr || (opts.timeoutMs ?? 0) > 300_000) {
+      const p = await this.spawn(cmd, { ...opts, timeoutMs: opts.timeoutMs ?? 60_000 });
+      if (p.execution.status !== "running") return p.execution;
+      return p.wait(opts);
+    }
+    const e = await this.client.request<Execution>("POST", this.path("/exec"), {
       cmd,
-      cwd: opts.cwd,
+      cwd: homePath(opts.cwd),
       env: opts.env,
       timeoutMs: opts.timeoutMs,
+      stdin: opts.stdin,
     });
     // "running" means the API answered before a long command finished; always wait for it.
-    if (e.status === "pending_approval" ? opts.waitForApproval === false : e.status !== "running") return e;
-    if (e.status === "pending_approval") opts.onPending?.(e);
-    const until = Date.now() + (opts.approvalTimeoutMs ?? 30 * 60_000);
-    let delay = 1000;
-    while (e.status === "pending_approval" || e.status === "running") {
-      if (Date.now() > until) throw new SandboxesError(408, "approval_timeout", `No decision on ${e.id} in time`);
-      await new Promise((r) => setTimeout(r, delay));
-      delay = Math.min(delay * 1.5, 5000);
-      e = await this.client.execution(e.id);
+    return this.client.settle(e, opts, "finished");
+  }
+
+  /**
+   * Starts a command in the background and returns at once. Read its output
+   * with for-await, read() or wait(); write to it with sendStdin() when
+   * started with interactive: true.
+   */
+  async spawn(cmd: string, opts: SpawnOptions = {}): Promise<Process> {
+    let e = await this.client.request<Execution>("POST", this.path("/exec"), {
+      cmd,
+      cwd: homePath(opts.cwd),
+      env: opts.env,
+      timeoutMs: opts.timeoutMs,
+      stdin: opts.stdin,
+      interactive: opts.interactive,
+      background: true,
+    });
+    e = await this.client.settle(e, opts, "approved");
+    return new Process(this.client, e);
+  }
+
+  /** Opens an interactive shell on a pseudo-terminal. */
+  async terminal(opts: TerminalOptions = {}): Promise<Terminal> {
+    let e = await this.client.request<Execution>("POST", this.path("/terminal"), {
+      cols: opts.cols ?? 100,
+      rows: opts.rows ?? 30,
+      cmd: opts.cmd,
+      cwd: homePath(opts.cwd),
+      env: opts.env,
+    });
+    e = await this.client.settle(e, opts, "approved");
+    return new Terminal(this.client, e);
+  }
+
+  /** A command started earlier with spawn() or terminal(), by its execution id. */
+  async process(executionId: string): Promise<Process> {
+    return new Process(this.client, await this.client.execution(executionId));
+  }
+
+  /**
+   * Runs Python in a kernel that keeps its variables between calls, like a
+   * notebook. The code is part of the command, so policy rules and the audit
+   * log see every cell. Returns printed output, the last expression's value
+   * and any matplotlib figures as PNG.
+   */
+  async runCode(code: string, opts: ExecOptions = {}): Promise<CodeRun> {
+    if (!this.kernelReady) {
+      await this.exec(`mkdir -p ~/.qr && echo '${KERNEL_B64}' | base64 -d > ${KERNEL}.tmp && mv ${KERNEL}.tmp ${KERNEL}`, {
+        waitForApproval: opts.waitForApproval,
+        approvalTimeoutMs: opts.approvalTimeoutMs,
+        onPending: opts.onPending,
+      });
+      this.kernelReady = true;
     }
-    if (e.status === "denied") throw new CommandDeniedError(e);
-    return e;
+    let tag = "QR_CELL";
+    while (code.includes(tag)) tag += "_";
+    const e = await this.exec(`python3 ${KERNEL} run <<'${tag}'\n${code}\n${tag}`, { timeoutMs: 300_000, ...opts });
+    const line = (e.stdout ?? "").trim().split("\n").pop() ?? "";
+    let r: Omit<CodeRun, "execution">;
+    try {
+      r = JSON.parse(line);
+    } catch {
+      const why = (e.stderr || e.stdout || e.status).trim();
+      r = { stdout: e.stdout ?? "", stderr: e.stderr ?? "", results: [], error: { name: "KernelError", value: why, traceback: e.stderr ?? "" } };
+    }
+    return { ...r, execution: e };
+  }
+
+  /** Starts a fresh kernel for runCode(): variables are cleared. */
+  async restartCode(): Promise<void> {
+    if (this.kernelReady) await this.exec(`python3 ${KERNEL} restart`);
   }
 
   readonly files = {
-    read: (path: string) =>
-      this.client.request<Uint8Array>("GET", `/sandboxes/${this.id}/files?path=${encodeURIComponent(path)}`, undefined, true),
+    read: (path: string) => this.client.request<Uint8Array>("GET", this.path(`/files${query({ path })}`), undefined, true),
     readText: async (path: string) => new TextDecoder().decode(await this.files.read(path)),
     write: (path: string, data: string | Uint8Array | ArrayBuffer) =>
-      this.client.request<{ path: string; bytes: number }>("PUT", `/sandboxes/${this.id}/files?path=${encodeURIComponent(path)}`, data),
-    remove: (path: string) =>
-      this.client.request<{ path: string }>("DELETE", `/sandboxes/${this.id}/files?path=${encodeURIComponent(path)}`),
+      this.client.request<{ path: string; bytes: number }>("PUT", this.path(`/files${query({ path })}`), data),
+    remove: (path: string) => this.client.request<{ path: string }>("DELETE", this.path(`/files${query({ path })}`)),
     list: (path?: string) =>
       this.client.request<{ path: string; entries: { name: string; path: string; type: string; size: number; modified: string }[] }>(
         "GET",
-        `/sandboxes/${this.id}/files/list${path ? `?path=${encodeURIComponent(path)}` : ""}`,
+        this.path(`/files/list${query({ path })}`),
       ),
   };
 
   /**
+   * Preview URLs for web servers in the sandbox: https://<port>-<id>.quietrobot.dev.
+   * Private ports need the token or the share link; public ones are open to anyone.
+   */
+  readonly ports = {
+    list: async (): Promise<PortInfo[]> => {
+      const r = await this.client.request<{ domain?: string; ports: PortInfo[] }>("GET", this.path("/ports"));
+      if (r.domain) this.client.previewDomain = r.domain;
+      return r.ports;
+    },
+    /** Replaces the exposed ports. rotate: true revokes every private link shared before. */
+    set: async (ports: { port: number; access?: "private" | "public" }[], opts: { rotate?: boolean } = {}): Promise<PortInfo[]> => {
+      const r = await this.client.request<{ domain?: string; ports: PortInfo[] }>("PUT", this.path("/ports"), {
+        ports: ports.map((p) => ({ port: p.port, access: p.access ?? "private" })),
+        rotate: opts.rotate,
+      });
+      if (r.domain) this.client.previewDomain = r.domain;
+      return r.ports;
+    },
+    /** Exposes one port (keeping the others) and returns its URL. */
+    expose: async (port: number, access: "private" | "public" = "private"): Promise<PortInfo> => {
+      const cur = (await this.ports.list()).filter((p) => p.port !== port).map((p) => ({ port: p.port, access: p.access }));
+      const next = await this.ports.set([...cur, { port, access }]);
+      return next.find((p) => p.port === port)!;
+    },
+    /** Stops exposing one port. */
+    close: async (port: number): Promise<PortInfo[]> => {
+      const cur = (await this.ports.list()).filter((p) => p.port !== port).map((p) => ({ port: p.port, access: p.access }));
+      return this.ports.set(cur);
+    },
+  };
+
+  /** The preview host for a port (no scheme), whether or not it is exposed yet. */
+  host(port: number): string {
+    return `${port}-${this.id.replace(/_/g, "-")}.${this.client.previewDomain}`;
+  }
+
+  /**
    * Freezes the sandbox. Memory, files and running processes are kept, and
-   * paused time isn't billed. If memory can't be restored on resume, the
-   * sandbox restarts with its files kept. Fails with 409 paused_storage_full
-   * when the organization's paused sandboxes already hold the disk its plan
-   * allows (10 GB on Free, 50 GB on Team).
+   * paused time isn't billed. Fails with 409 paused_storage_full when the
+   * organization's paused sandboxes already hold the disk its plan allows.
    */
   async pause() {
-    this.info = await this.client.request<SandboxInfo>("POST", `/sandboxes/${this.id}/pause`);
+    this.info = await this.client.request<SandboxInfo>("POST", this.path("/pause"));
+    return this.info;
+  }
+
+  /** Resumes a paused sandbox with the session time it had left. */
+  async resume() {
+    this.info = await this.client.request<SandboxInfo>("POST", this.path("/resume"));
     return this.info;
   }
 
@@ -329,37 +752,57 @@ export class Sandbox {
    * with create({ snapshotId }).
    */
   async snapshot(name?: string): Promise<SnapshotInfo> {
-    return this.client.request<SnapshotInfo>("POST", `/sandboxes/${this.id}/snapshots`, { name });
+    return this.client.request<SnapshotInfo>("POST", this.path("/snapshots"), { name });
   }
 
-  /** Resumes a paused sandbox with the session time it had left. */
-  async resume() {
-    this.info = await this.client.request<SandboxInfo>("POST", `/sandboxes/${this.id}/resume`);
-    return this.info;
+  /** Snapshots this sandbox (or uses snapshotId) and starts up to 10 copies of it. */
+  async fork(
+    opts: { count?: number; snapshotId?: string; name?: string; env?: Record<string, string>; timeoutSec?: number } = {},
+  ): Promise<{ snapshot: SnapshotInfo; sandboxes: Sandbox[]; errors: unknown[] }> {
+    const r = await this.client.request<{ snapshot: SnapshotInfo; sandboxes: SandboxInfo[]; errors: unknown[] }>("POST", this.path("/fork"), opts);
+    return { snapshot: r.snapshot, sandboxes: r.sandboxes.map((s) => new Sandbox(this.client, s)), errors: r.errors ?? [] };
+  }
+
+  /** Puts the files back as they were in a snapshot (the latest one by default). saveCurrent keeps a snapshot of now first. */
+  async rewind(opts: { snapshotId?: string; saveCurrent?: boolean } = {}): Promise<{ sandbox: SandboxInfo; savedSnapshot: SnapshotInfo | null }> {
+    const r = await this.client.request<{ sandbox: SandboxInfo; savedSnapshot: SnapshotInfo | null }>("POST", this.path("/rewind"), opts);
+    this.info = r.sandbox;
+    this.kernelReady = false;
+    return r;
   }
 
   /** Changes the network rules while the sandbox runs. Fields left out keep their value. */
   async setEgress(egress: { mode?: EgressMode; allow?: string[]; deny?: string[] }) {
-    this.info = await this.client.request<SandboxInfo>("PUT", `/sandboxes/${this.id}/egress`, egress);
+    this.info = await this.client.request<SandboxInfo>("PUT", this.path("/egress"), egress);
     return this.info;
   }
 
   /** Resets the deadline to now + timeoutSec. */
   async setTimeout(timeoutSec: number) {
-    this.info = await this.client.request<SandboxInfo>("POST", `/sandboxes/${this.id}/timeout`, { timeoutSec });
+    this.info = await this.client.request<SandboxInfo>("POST", this.path("/timeout"), { timeoutSec });
     return this.info;
   }
 
+  /** CPU, memory, disk, runtime, storage and egress, with readings over the last `hours` (default 24, up to 168). */
+  async metrics(hours?: number): Promise<Record<string, unknown>> {
+    return this.client.request("GET", this.path(`/metrics${query({ hours })}`));
+  }
+
+  /** Saves the attached volumes now (they're also saved on pause, stop and near the deadline). */
+  async syncVolumes(): Promise<VolumeInfo[]> {
+    return (await this.client.request<{ volumes: VolumeInfo[] }>("POST", this.path("/volumes/sync"))).volumes;
+  }
+
   async executions(): Promise<Execution[]> {
-    return (await this.client.request<{ executions: Execution[] }>("GET", `/sandboxes/${this.id}/executions`)).executions;
+    return (await this.client.request<{ executions: Execution[] }>("GET", this.path("/executions"))).executions;
   }
 
   async audit(): Promise<AuditEvent[]> {
-    return (await this.client.request<{ events: AuditEvent[] }>("GET", `/sandboxes/${this.id}/audit`)).events;
+    return (await this.client.request<{ events: AuditEvent[] }>("GET", this.path("/audit"))).events;
   }
 
   async destroy() {
-    this.info = await this.client.request<SandboxInfo>("DELETE", `/sandboxes/${this.id}`);
+    this.info = await this.client.request<SandboxInfo>("DELETE", this.path());
     return this.info;
   }
 }
