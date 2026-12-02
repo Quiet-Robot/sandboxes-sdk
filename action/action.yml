@@ -55,7 +55,7 @@ inputs:
     description: The sandbox's lifetime in seconds (it is destroyed when the step ends either way).
     default: "1800"
   keep:
-    description: "true: don't destroy the sandbox afterwards (its id is in the sandbox-id output)."
+    description: "true: don't destroy the sandbox afterwards (its id is printed in the log)."
     default: "false"
   base-url:
     description: The API address, if not the hosted service.

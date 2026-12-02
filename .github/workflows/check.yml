@@ -1,4 +1,4 @@
-# Builds the TypeScript SDK, the Python SDK and the qr CLI on every pull
+# Builds the TypeScript SDK, the MCP server, the adapters, the Python SDK and the qr CLI on every pull
 # request and every push to main, the same way a release does, so a release
 # never finds a broken build. Publishes nothing.
 name: Check
@@ -23,12 +23,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: TypeScript SDK builds and packs
-        working-directory: typescript
+      - name: The kernel copy in the TypeScript SDK matches the Python one
+        run: scripts/sync-kernel.sh --check
+      - name: TypeScript SDK, MCP server and adapters build and pack
         run: |
-          npm install --no-save --no-package-lock typescript@5.9
-          npx tsc -p .
-          npm pack --dry-run
+          npm install --no-audit --no-fund
+          npm run build
+          for d in typescript mcp ai; do (cd $d && npm pack --dry-run); done
+      - name: The GitHub Action's script parses
+        run: bash -n action/run.sh
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
