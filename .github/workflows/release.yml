@@ -48,20 +48,25 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Build and pack
-        working-directory: typescript
+      - name: Build and pack the SDK, the MCP server and the adapters
         run: |
-          npm install --no-save --no-package-lock typescript@5.9
-          npm pack
-      - name: Import the packed SDK
+          npm install --no-audit --no-fund
+          npm run build
+          mkdir -p packs
+          for d in typescript mcp ai; do (cd $d && npm pack --pack-destination ../packs); done
+          ls packs
+      - name: Import the packed packages
         run: |
           mkdir /tmp/try && cd /tmp/try && npm init -y >/dev/null
-          npm install "$GITHUB_WORKSPACE"/typescript/*.tgz
+          npm install "$GITHUB_WORKSPACE"/packs/*.tgz zod
           node -e "import('@quietrobot/sandboxes').then(m => { if (!m.Sandboxes || !m.DEFAULT_BASE_URL) process.exit(1); console.log('ok', m.DEFAULT_BASE_URL) })"
+          node -e "import('@quietrobot/sandboxes/e2b').then(m => { if (!m.Sandbox) process.exit(1); console.log('ok e2b') })"
+          node -e "import('@quietrobot/sandboxes-mcp').then(m => { if (!m.createServer) process.exit(1); console.log('ok mcp') })"
+          node -e "import('@quietrobot/sandboxes-ai').then(m => { if (!m.SandboxSession) process.exit(1); console.log('ok ai') })"
       - uses: actions/upload-artifact@v4
         with:
           name: npm-package
-          path: typescript/*.tgz
+          path: packs/*.tgz
           if-no-files-found: error
 
   build-py:
@@ -155,7 +160,11 @@ jobs:
           [[ "$VERSION" == *-* ]] && args+=(--tag next)
           # npm can only attach provenance to builds from a public repository.
           [[ "$PRIVATE_REPO" != "true" ]] && args+=(--provenance)
-          npm publish ./*.tgz "${args[@]}"
+          # The SDK first: the MCP server and the adapters depend on it.
+          for p in quietrobot-sandboxes-[0-9]*.tgz quietrobot-sandboxes-mcp-*.tgz quietrobot-sandboxes-ai-*.tgz; do
+            echo "Publishing $p"
+            npm publish "./$p" "${args[@]}"
+          done
 
   publish-pypi:
     if: startsWith(github.ref, 'refs/tags/v')
