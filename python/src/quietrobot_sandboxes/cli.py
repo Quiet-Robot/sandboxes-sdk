@@ -4,6 +4,10 @@
     qr create --egress allowlist --allow pypi.org
     qr exec sbx_123 "python3 -c 'print(42)'"
     qr ls
+    qr shell sbx_123                      # an interactive terminal
+    qr cp ./src sbx_123:app               # copy a file or folder in (or out)
+    qr expose sbx_123 3000                # a preview URL for a web server
+    qr run --upload . -- npm test         # start, upload, run, clean up
     qr rm sbx_123
 
 Add --json to any command for machine-readable output.
@@ -12,12 +16,17 @@ Add --json to any command for machine-readable output.
 from __future__ import annotations
 
 import argparse
+import io
 import json
+import os
+import shlex
 import sys
+import tarfile
+import threading
 from typing import Any, List, Optional
 
 from . import __version__
-from .client import CommandDeniedError, Sandboxes, SandboxesError
+from .client import CommandDeniedError, Sandbox, Sandboxes, SandboxesError
 
 
 def _print(args: argparse.Namespace, data: Any, text: Optional[str] = None) -> None:
@@ -44,10 +53,16 @@ def _kv(pairs: Optional[List[str]], flag: str) -> Optional[dict]:
 
 
 def cmd_create(qr: Sandboxes, a: argparse.Namespace) -> int:
+    sbx = _create(qr, a)
+    _print(a, sbx.info, sbx.id)
+    return 0
+
+
+def _create(qr: Sandboxes, a: argparse.Namespace) -> Sandbox:
     egress = None
     if a.egress or a.allow or a.deny:
         egress = {"mode": a.egress or "allowlist", "allow": a.allow or [], "deny": a.deny or []}
-    sbx = qr.create(
+    return qr.create(
         name=a.name,
         template=a.template,
         cpu_class=a.cpu_class,
@@ -59,9 +74,11 @@ def cmd_create(qr: Sandboxes, a: argparse.Namespace) -> int:
         egress=egress,
         env=_kv(a.env, "--env"),
         metadata=_kv(a.meta, "--meta"),
+        secrets=a.secret,
+        durable=a.durable or None,
+        auto_pause_sec=a.auto_pause,
     )
-    _print(a, sbx.info, sbx.id)
-    return 0
+    return sbx
 
 
 def cmd_ls(qr: Sandboxes, a: argparse.Namespace) -> int:
@@ -80,17 +97,43 @@ def cmd_exec(qr: Sandboxes, a: argparse.Namespace) -> int:
     sbx = qr.get(a.id)
     cmd = " ".join(a.cmd)
 
-    def pending(e: dict) -> None:
-        reason = (e.get("approval") or {}).get("reason") or "a policy rule"
-        print(f"Waiting for approval ({reason}). Approve it in the dashboard.", file=sys.stderr)
+    pending = _pending
+    return _run(sbx, cmd, a, pending)
 
+
+def _pending(e: dict) -> None:
+    reason = (e.get("approval") or {}).get("reason") or "a policy rule"
+    print(f"Waiting for approval ({reason}). Approve it in the dashboard.", file=sys.stderr)
+
+
+def _write(stream):
+    def w(d: str) -> None:
+        stream.write(d)
+        stream.flush()
+
+    return w
+
+
+def _run(sbx: Sandbox, cmd: str, a: argparse.Namespace, pending=_pending) -> int:
+    """Runs cmd, streaming its output unless --json. Returns its exit code."""
+    stdin = None
+    if getattr(a, "stdin", None):
+        stdin = sys.stdin.read() if a.stdin == "-" else open(a.stdin).read()
+    if getattr(a, "background", False):
+        p = sbx.spawn(cmd, cwd=a.cwd, env=_kv(a.env, "--env"), timeout_ms=a.timeout_ms, stdin=stdin, on_pending=pending)
+        _print(a, p.execution, p.id)
+        return 0
+    stream = not a.json
     try:
         e = sbx.exec(
             cmd,
             cwd=a.cwd,
             env=_kv(a.env, "--env"),
-            timeout_ms=a.timeout_ms,
-            wait_for_approval=not a.no_wait,
+            timeout_ms=a.timeout_ms or (600_000 if stream else None),
+            stdin=stdin,
+            on_stdout=_write(sys.stdout) if stream else None,
+            on_stderr=_write(sys.stderr) if stream else None,
+            wait_for_approval=not getattr(a, "no_wait", False),
             on_pending=pending,
         )
     except CommandDeniedError as err:
@@ -98,14 +141,11 @@ def cmd_exec(qr: Sandboxes, a: argparse.Namespace) -> int:
         return 126
     if a.json:
         _print(a, e)
-    else:
-        if e.get("stdout"):
-            sys.stdout.write(e["stdout"])
-        if e.get("stderr"):
-            sys.stderr.write(e["stderr"])
-        if e["status"] == "pending_approval":
-            print(f"{e['id']} is waiting for approval.", file=sys.stderr)
-            return 0
+    elif e["status"] == "pending_approval":
+        print(f"{e['id']} is waiting for approval.", file=sys.stderr)
+        return 0
+    elif e.get("timedOut"):
+        print("qr: the command timed out", file=sys.stderr)
     code = e.get("exitCode")
     return code if isinstance(code, int) else (0 if e["status"] == "completed" else 1)
 
@@ -166,8 +206,255 @@ def cmd_audit(qr: Sandboxes, a: argparse.Namespace) -> int:
 
 
 def cmd_usage(qr: Sandboxes, a: argparse.Namespace) -> int:
-    _print(a, qr.usage())
+    _print(a, qr.usage(a.days))
     return 0
+
+
+def cmd_logs(qr: Sandboxes, a: argparse.Namespace) -> int:
+    e = qr.execution(a.execution)
+    if e["status"] != "running" or not a.follow:
+        if a.json:
+            _print(a, e)
+        else:
+            sys.stdout.write(e.get("stdout") or "")
+            sys.stderr.write(e.get("stderr") or "")
+        return 0
+    from .client import Process
+
+    e = Process(qr, e).wait(_write(sys.stdout), _write(sys.stderr))
+    code = e.get("exitCode")
+    return code if isinstance(code, int) else 0
+
+
+def cmd_kill(qr: Sandboxes, a: argparse.Namespace) -> int:
+    e = qr.request("POST", f"/executions/{a.execution}/kill", {"signal": a.signal})
+    _print(a, e, f"{e['id']} {e['status']}")
+    return 0
+
+
+def cmd_shell(qr: Sandboxes, a: argparse.Namespace) -> int:
+    """An interactive terminal: raw keyboard in, screen out, resized with the window."""
+    sbx = qr.get(a.id)
+    cols, rows = os.get_terminal_size() if sys.stdout.isatty() else (100, 30)
+    t = sbx.terminal(cols=cols, rows=rows, cmd=" ".join(a.cmd) or None, on_pending=_pending)
+    if t.execution["status"] != "running":
+        print(f"qr: terminal {t.execution['status']}", file=sys.stderr)
+        return 1
+    tty = sys.stdin.isatty()
+    old = None
+    if tty:
+        import signal
+        import termios
+        import tty as ttymod
+
+        old = termios.tcgetattr(sys.stdin.fileno())
+        ttymod.setraw(sys.stdin.fileno())
+
+        def on_resize(*_):
+            try:
+                c, r = os.get_terminal_size()
+                t.resize(c, r)
+            except Exception:
+                pass
+
+        signal.signal(signal.SIGWINCH, on_resize)
+
+    def pump() -> None:
+        fd = sys.stdin.fileno()
+        while not t.done:
+            try:
+                data = os.read(fd, 4096)
+            except OSError:
+                break
+            try:
+                if not data:
+                    t.close_stdin()
+                    break
+                t.send_stdin(data.decode("utf-8", "replace"))
+            except SandboxesError:
+                break
+
+    threading.Thread(target=pump, daemon=True).start()
+    out = sys.stdout.buffer
+    try:
+        for _, data in t:
+            out.write(data.encode())
+            out.flush()
+    finally:
+        if old is not None:
+            import termios
+
+            termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, old)
+    return t.exit_code or 0
+
+
+def _split(target: str):
+    """sbx_123:path -> ("sbx_123", "path"); a local path -> (None, path)."""
+    if ":" in target and not os.path.exists(target):
+        sid, _, path = target.partition(":")
+        if sid and "/" not in sid:
+            return sid, path or "."
+    return None, target
+
+
+def upload(sbx: Sandbox, local: str, remote: str) -> str:
+    """Copies a local file or folder into the sandbox. Folders go as one tar."""
+    if os.path.isdir(local):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            for name in sorted(os.listdir(local)):
+                if name in (".git", "node_modules", ".venv", "__pycache__"):
+                    continue
+                tar.add(os.path.join(local, name), arcname=name)
+        tmp = ".qr/upload.tgz"
+        sbx.exec("mkdir -p ~/.qr")
+        sbx.files.write(tmp, buf.getvalue())
+        q = shlex.quote(remote)
+        e = sbx.exec(f"mkdir -p {q} && tar -xzf ~/{tmp} -C {q} && rm -f ~/{tmp}")
+        if e.get("exitCode") != 0:
+            raise SandboxesError(500, "upload_failed", e.get("stderr") or "tar failed")
+        return f"Copied {local} to {remote} ({len(buf.getvalue())} bytes compressed)"
+    with open(local, "rb") as f:
+        data = f.read()
+    if remote.endswith("/") or remote == ".":
+        remote = remote.rstrip("/") + "/" + os.path.basename(local) if remote != "." else os.path.basename(local)
+    r = sbx.files.write(remote, data)
+    return f"Wrote {r['bytes']} bytes to {r['path']}"
+
+
+def download(sbx: Sandbox, remote: str, local: str) -> str:
+    q = shlex.quote(remote)
+    is_dir = sbx.exec(f"test -d {q}").get("exitCode") == 0
+    if is_dir:
+        tmp = ".qr/download.tgz"
+        e = sbx.exec(f"mkdir -p ~/.qr && tar -czf ~/{tmp} -C {q} .")
+        if e.get("exitCode") != 0:
+            raise SandboxesError(500, "download_failed", e.get("stderr") or "tar failed")
+        data = sbx.files.read(tmp)
+        sbx.exec(f"rm -f ~/{tmp}")
+        os.makedirs(local, exist_ok=True)
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+            try:
+                tar.extractall(local, filter="data")
+            except TypeError:  # Python before 3.12
+                tar.extractall(local)
+        return f"Copied {remote} to {local}"
+    data = sbx.files.read(remote)
+    if os.path.isdir(local):
+        local = os.path.join(local, os.path.basename(remote.rstrip("/")))
+    with open(local, "wb") as f:
+        f.write(data)
+    return f"Wrote {len(data)} bytes to {local}"
+
+
+def cmd_cp(qr: Sandboxes, a: argparse.Namespace) -> int:
+    src_id, src = _split(a.src)
+    dst_id, dst = _split(a.dst)
+    if bool(src_id) == bool(dst_id):
+        print("qr cp: one side must be a sandbox path (sbx_123:path), the other a local path", file=sys.stderr)
+        return 2
+    if dst_id:
+        msg = upload(qr.get(dst_id), src, dst)
+    else:
+        msg = download(qr.get(src_id), src, dst)
+    print(msg)
+    return 0
+
+
+def cmd_ports(qr: Sandboxes, a: argparse.Namespace) -> int:
+    rows = qr.get(a.id).ports.list()
+    text = "\n".join(f"{p['port']:<6} {p['access']:<8} {p['url']}" + (f"\n       share: {p['shareUrl']}" if p.get("shareUrl") else "") for p in rows)
+    _print(a, rows, text or "No ports exposed.")
+    return 0
+
+
+def cmd_expose(qr: Sandboxes, a: argparse.Namespace) -> int:
+    p = qr.get(a.id).ports.expose(a.port, "public" if a.public else "private")
+    text = p["url"] + (f"\nShare link (signs a browser in): {p['shareUrl']}" if p.get("shareUrl") else "")
+    _print(a, p, text)
+    return 0
+
+
+def cmd_unexpose(qr: Sandboxes, a: argparse.Namespace) -> int:
+    rows = qr.get(a.id).ports.close(a.port)
+    _print(a, rows, f"Port {a.port} closed.")
+    return 0
+
+
+def cmd_fork(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.get(a.id).fork(a.count, snapshot_id=a.snapshot, name=a.name)
+    ids = [s.id for s in r["sandboxes"]]
+    for err in r.get("errors") or []:
+        print(f"qr: a copy failed: {err}", file=sys.stderr)
+    _print(a, {"snapshot": r["snapshot"], "sandboxes": [s.info for s in r["sandboxes"]], "errors": r.get("errors")}, "\n".join(ids))
+    return 0 if ids else 1
+
+
+def cmd_rewind(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.get(a.id).rewind(a.snapshot, a.save_current or None)
+    saved = r.get("savedSnapshot")
+    _print(a, r, f"{r['sandbox']['id']} rewound" + (f"; saved the state before as {saved['id']}" if saved else ""))
+    return 0
+
+
+def cmd_metrics(qr: Sandboxes, a: argparse.Namespace) -> int:
+    _print(a, qr.get(a.id).metrics(a.hours))
+    return 0
+
+
+def cmd_volumes(qr: Sandboxes, a: argparse.Namespace) -> int:
+    rows = qr.volumes()
+    text = "\n".join(f"{v['id']:<24} {v['name']:<20} {(v.get('sizeBytes') or 0) / 1e6:.1f} MB" for v in rows)
+    _print(a, rows, text or "No volumes.")
+    return 0
+
+
+def cmd_code(qr: Sandboxes, a: argparse.Namespace) -> int:
+    code = sys.stdin.read() if a.file == "-" else open(a.file).read()
+    r = qr.get(a.id).run_code(code, on_pending=_pending)
+    if a.json:
+        r.pop("execution", None)
+        _print(a, r)
+    else:
+        sys.stdout.write(r["stdout"])
+        sys.stderr.write(r["stderr"])
+        for x in r["results"]:
+            if x.get("png"):
+                print(f"[figure: {len(x['png']) * 3 // 4} byte PNG]")
+            elif x.get("text"):
+                print(x["text"])
+        if r.get("error"):
+            sys.stderr.write(r["error"]["traceback"] or r["error"]["value"])
+    return 1 if r.get("error") else 0
+
+
+def cmd_run(qr: Sandboxes, a: argparse.Namespace) -> int:
+    """Start a sandbox, copy files in, run one command, copy results out, clean up."""
+    sbx = _create(qr, a)
+    print(f"qr: started {sbx.id}", file=sys.stderr)
+    code = 1
+    try:
+        for up in a.upload or []:
+            local, _, remote = up.partition(":")
+            print("qr: " + upload(sbx, local, remote or "work"), file=sys.stderr)
+        workdir = a.cwd or (((a.upload or [""])[0].partition(":")[2] or "work") if a.upload else None)
+        a.cwd = workdir
+        code = _run(sbx, " ".join(a.cmd), a)
+        for down in a.download or []:
+            remote, _, local = down.partition(":")
+            try:
+                print("qr: " + download(sbx, remote, local or "."), file=sys.stderr)
+            except SandboxesError as err:
+                print(f"qr: could not copy {remote}: {err.message}", file=sys.stderr)
+    finally:
+        if a.keep:
+            print(f"qr: kept {sbx.id}", file=sys.stderr)
+        else:
+            try:
+                sbx.destroy()
+            except SandboxesError:
+                pass
+    return code
 
 
 def parser() -> argparse.ArgumentParser:
@@ -185,20 +472,25 @@ def parser() -> argparse.ArgumentParser:
         sp.set_defaults(fn=fn)
         return sp
 
-    c = add("create", cmd_create, "start a sandbox")
-    c.add_argument("--name")
-    c.add_argument("--template")
-    c.add_argument("--cpu-class", choices=["standard", "performance"])
-    c.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16])
-    c.add_argument("--memory-mb", type=int)
-    c.add_argument("--timeout", type=int, help="session length in seconds")
-    c.add_argument("--region")
-    c.add_argument("--snapshot", help="start from this snapshot id")
-    c.add_argument("--egress", choices=["deny", "allowlist", "open"])
-    c.add_argument("--allow", action="append", metavar="RULE", help="allowed domain, IP or CIDR range, optional :port (repeatable)")
-    c.add_argument("--deny", action="append", metavar="RULE", help="blocked domain, IP or CIDR range (repeatable)")
-    c.add_argument("--env", action="append", metavar="KEY=VALUE")
-    c.add_argument("--meta", action="append", metavar="KEY=VALUE")
+    def create_args(c: argparse.ArgumentParser) -> None:
+        c.add_argument("--name")
+        c.add_argument("--template")
+        c.add_argument("--cpu-class", choices=["standard", "performance"])
+        c.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16])
+        c.add_argument("--memory-mb", type=int)
+        c.add_argument("--timeout", type=int, help="session length in seconds")
+        c.add_argument("--region")
+        c.add_argument("--snapshot", help="start from this snapshot id")
+        c.add_argument("--egress", choices=["deny", "allowlist", "open"])
+        c.add_argument("--allow", action="append", metavar="RULE", help="allowed domain, IP or CIDR range, optional :port (repeatable)")
+        c.add_argument("--deny", action="append", metavar="RULE", help="blocked domain, IP or CIDR range (repeatable)")
+        c.add_argument("--env", action="append", metavar="KEY=VALUE")
+        c.add_argument("--meta", action="append", metavar="KEY=VALUE")
+        c.add_argument("--secret", action="append", metavar="NAME", help="a stored secret the sandbox may use (repeatable)")
+        c.add_argument("--durable", action="store_true", help="keep its files through pauses and the time limit")
+        c.add_argument("--auto-pause", type=int, metavar="SECONDS", help="pause after this many idle seconds")
+
+    create_args(add("create", cmd_create, "start a sandbox"))
 
     ls = add("ls", cmd_ls, "list sandboxes", ["list"])
     ls.add_argument("--status", choices=["starting", "running", "paused", "stopped", "error"])
@@ -212,6 +504,60 @@ def parser() -> argparse.ArgumentParser:
     e.add_argument("--env", action="append", metavar="KEY=VALUE")
     e.add_argument("--timeout-ms", type=int)
     e.add_argument("--no-wait", action="store_true", help="return at once if the command needs approval")
+    e.add_argument("--stdin", metavar="FILE", help="send a file (or - for this stdin) to the command")
+    e.add_argument("--background", action="store_true", help="start it and print its execution id; read it with qr logs")
+
+    r = add("run", cmd_run, "start a sandbox, copy files in, run a command, copy results out, then destroy it")
+    create_args(r)
+    r.add_argument("--upload", action="append", metavar="LOCAL[:REMOTE]", help="copy a file or folder in first (default folder: work); the command runs there")
+    r.add_argument("--download", action="append", metavar="REMOTE[:LOCAL]", help="copy a file or folder out afterwards (repeatable)")
+    r.add_argument("--cwd")
+    r.add_argument("--timeout-ms", type=int, help="the command's time limit (default 10 minutes)")
+    r.add_argument("--keep", action="store_true", help="don't destroy the sandbox afterwards")
+    r.add_argument("cmd", nargs=argparse.REMAINDER, help="the command, after --")
+
+    sh = add("shell", cmd_shell, "open an interactive terminal in a sandbox", ["terminal"])
+    sh.add_argument("id")
+    sh.add_argument("cmd", nargs=argparse.REMAINDER, help="a program to run instead of a login shell")
+
+    lg = add("logs", cmd_logs, "print a command's output (follow a running one with -f)")
+    lg.add_argument("execution")
+    lg.add_argument("-f", "--follow", action="store_true")
+    k = add("kill", cmd_kill, "stop a running command")
+    k.add_argument("execution")
+    k.add_argument("--signal", default="TERM", choices=["TERM", "KILL", "INT", "HUP", "QUIT", "USR1", "USR2"])
+
+    cp = add("cp", cmd_cp, "copy a file or folder in or out: qr cp ./src sbx_123:app, qr cp sbx_123:out ./out")
+    cp.add_argument("src")
+    cp.add_argument("dst")
+
+    co = add("code", cmd_code, "run Python in the sandbox's notebook kernel (variables persist)")
+    co.add_argument("id")
+    co.add_argument("file", nargs="?", default="-", help="a .py file, or - for stdin")
+
+    add("ports", cmd_ports, "list a sandbox's preview URLs").add_argument("id")
+    ex = add("expose", cmd_expose, "give a port a preview URL")
+    ex.add_argument("id")
+    ex.add_argument("port", type=int)
+    ex.add_argument("--public", action="store_true", help="anyone with the URL (default: needs the token or share link)")
+    un = add("unexpose", cmd_unexpose, "stop exposing a port")
+    un.add_argument("id")
+    un.add_argument("port", type=int)
+
+    fk = add("fork", cmd_fork, "start copies of a sandbox (its files as they are now)")
+    fk.add_argument("id")
+    fk.add_argument("--count", type=int, default=1)
+    fk.add_argument("--snapshot", help="copy this snapshot instead of taking a new one")
+    fk.add_argument("--name")
+    rw = add("rewind", cmd_rewind, "put a sandbox's files back to a snapshot (the latest by default)")
+    rw.add_argument("id")
+    rw.add_argument("--snapshot")
+    rw.add_argument("--save-current", action="store_true", help="snapshot the current state first")
+
+    m = add("metrics", cmd_metrics, "CPU, memory, disk and network for a sandbox")
+    m.add_argument("id")
+    m.add_argument("--hours", type=int)
+    add("volumes", cmd_volumes, "list volumes")
 
     for name, method, help in [("pause", "pause", "pause a sandbox"), ("resume", "resume", "resume a paused sandbox")]:
         add(name, cmd_simple(method), help).add_argument("id")
@@ -240,15 +586,18 @@ def parser() -> argparse.ArgumentParser:
     au = add("audit", cmd_audit, "show the audit log (for one sandbox, or the organization)")
     au.add_argument("id", nargs="?")
     au.add_argument("--limit", type=int)
-    add("usage", cmd_usage, "show this month's usage and limits")
+    add("usage", cmd_usage, "show this month's usage and limits").add_argument("--days", type=int)
     return p
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     a = parser().parse_args(argv)
-    if a.command == "exec" and not a.cmd:
-        print("qr exec: give a command to run", file=sys.stderr)
-        return 2
+    if a.command in ("exec", "run"):
+        if a.cmd and a.cmd[0] == "--":
+            a.cmd = a.cmd[1:]
+        if not a.cmd:
+            print(f"qr {a.command}: give a command to run", file=sys.stderr)
+            return 2
     try:
         qr = Sandboxes(api_key=a.api_key, base_url=a.base_url)
         return a.fn(qr, a)
