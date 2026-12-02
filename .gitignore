@@ -8,3 +8,4 @@ __pycache__/
 mcp/dist/
 ai/dist/
 package-lock.json
+packs/

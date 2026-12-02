@@ -4,27 +4,31 @@ One tag releases everything at one version:
 
 | What | Where | Package |
 | --- | --- | --- |
-| TypeScript SDK | npm | `@quietrobot/sandboxes` |
+| TypeScript SDK (and its E2B-compatible entry) | npm | `@quietrobot/sandboxes` |
+| MCP server | npm | `@quietrobot/sandboxes-mcp` |
+| Agent framework tools | npm | `@quietrobot/sandboxes-ai` |
 | Python SDK and the `qr` CLI | PyPI | `quietrobot-sandboxes` |
 | Standalone `qr` binaries (Linux x64/arm64, macOS arm64/x64, Windows x64) | GitHub release | `qr-<platform>`, with `SHA256SUMS.txt` |
 
 The workflow is `.github/workflows/release.yml`. Every pull request runs the
 same builds in `check.yml`, so a release does not find a broken build.
 
-A release refuses to start unless both packages carry the tag's version and
+A release refuses to start unless every package carries the tag's version and
 the SDKs' default address answers `/api/v1/openapi.json`. To change that
 address, run `scripts/set-sdk-base-url.sh https://new-address` and merge it
 before tagging.
 
 ## One-time setup
 
-1. **npm**: the `@quietrobot` organization owns the package. npm only lets a
+1. **npm**: the `@quietrobot` organization owns the packages. npm only lets a
    package use trusted publishing once it exists, so the first publish uses a
    granular access token (read and write on `@quietrobot`, "bypass two-factor
    authentication" on, short expiry) saved as the Actions secret `NPM_TOKEN`.
-   Then add a trusted publisher on the package's settings page (GitHub
-   Actions, organization `Quiet-Robot`, repository `sandboxes-sdk`, workflow
-   `release.yml`, environment `npm`) and delete the secret and the token.
+   Then, on each of the three packages' settings pages, add a trusted
+   publisher (GitHub Actions, organization `Quiet-Robot`, repository
+   `sandboxes-sdk`, workflow `release.yml`, environment `npm`) and delete the
+   secret and the token. The SDK is published first, since the other two
+   depend on it.
 2. **PyPI**: add a trusted publisher (a pending one before the first release)
    for project `quietrobot-sandboxes`, owner `Quiet-Robot`, repository
    `sandboxes-sdk`, workflow `release.yml`, environment `pypi`. No token is

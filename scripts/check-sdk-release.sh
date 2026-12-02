@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks run before any SDK or CLI release (and on every pull request that
 # touches typescript/ or python/):
-#   * the TypeScript and Python packages carry the same version,
+#   * every npm package and the Python package carry the same version,
 #   * a release tag, if given, is v<that version>,
 #   * both SDKs default to the same address.
 # With --require-live it also requires that address to answer, so a release
@@ -20,6 +20,18 @@ ts_url=$(sed -nE 's/^export const DEFAULT_BASE_URL = "([^"]+)";/\1/p' typescript
 py_url=$(sed -nE 's/^DEFAULT_BASE_URL = "([^"]+)"/\1/p' python/src/quietrobot_sandboxes/client.py)
 
 fail=0
+for d in mcp ai; do
+  v=$(sed -nE 's/^  "version": "([^"]+)".*/\1/p' $d/package.json | head -1)
+  if [[ "$v" != "$ts_version" ]]; then
+    echo "::error::$d/package.json has version '$v', the SDK has '$ts_version'. Run scripts/set-sdk-version.sh."
+    fail=1
+  fi
+done
+mcp_const=$(sed -nE 's/^export const VERSION = "([^"]+)";/\1/p' mcp/src/server.ts)
+if [[ "$mcp_const" != "$ts_version" ]]; then
+  echo "::error::mcp/src/server.ts VERSION is '$mcp_const', expected '$ts_version'. Run scripts/set-sdk-version.sh."
+  fail=1
+fi
 if [[ -z "$ts_version" || "$ts_version" != "$py_version" ]]; then
   echo "::error::Versions differ: typescript/package.json has '$ts_version', the Python package has '$py_version'. Run scripts/set-sdk-version.sh."
   fail=1
