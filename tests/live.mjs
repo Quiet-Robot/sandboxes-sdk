@@ -10,60 +10,92 @@ const ok = (name, cond, extra = "") => {
   if (!cond) failed++;
 };
 
+// Each step gets a time limit, so a hang shows up as a named failure.
+const step = async (name, ms, f) => {
+  const t0 = Date.now();
+  let timer;
+  try {
+    await Promise.race([f(), new Promise((_, rej) => (timer = setTimeout(() => rej(new Error(`timed out after ${ms} ms`)), ms)))]);
+  } catch (e) {
+    ok(name, false, String(e?.stack ?? e).slice(0, 500));
+  } finally {
+    clearTimeout(timer);
+    console.log(`     ${name}: ${Date.now() - t0} ms`);
+  }
+};
+
 const qr = new Sandboxes();
 const sbx = await qr.create({ timeoutSec: 300, metadata: { purpose: "sdk-live-test" } });
 try {
   ok("create", sbx.info.status === "running", sbx.id);
-  const r = await sbx.exec("echo hi; echo err >&2; exit 3");
-  ok("exec", r.stdout === "hi\n" && r.stderr === "err\n" && r.exitCode === 3);
-  const st = await sbx.exec("cat", { stdin: "from stdin" });
-  ok("exec stdin", st.stdout === "from stdin", JSON.stringify(st.stdout));
+  await step("exec", 60_000, async () => {
+    const r = await sbx.exec("echo hi; echo err >&2; exit 3");
+    ok("exec", r.stdout === "hi\n" && r.stderr === "err\n" && r.exitCode === 3, JSON.stringify(r).slice(0, 300));
+    const st = await sbx.exec("cat", { stdin: "from stdin" });
+    ok("exec stdin", st.stdout === "from stdin", JSON.stringify(st.stdout));
+  });
 
-  const seen = [];
-  const s = await sbx.exec("for i in 1 2 3; do echo $i; sleep 0.4; done", { onStdout: (d) => seen.push(d) });
-  ok("exec streams", s.exitCode === 0 && seen.join("") === "1\n2\n3\n", JSON.stringify(seen));
+  await step("exec streams", 60_000, async () => {
+    const seen = [];
+    const s = await sbx.exec("for i in 1 2 3; do echo $i; sleep 0.4; done", { onStdout: (d) => seen.push(d) });
+    ok("exec streams", s.exitCode === 0 && seen.join("") === "1\n2\n3\n", JSON.stringify({ seen, s }).slice(0, 400));
+  });
 
-  const p = await sbx.spawn("read x; echo got:$x", { interactive: true });
-  await p.sendStdin("abc\n");
-  const pe = await p.wait();
-  ok("spawn + stdin", pe.stdout?.includes("got:abc"), JSON.stringify(pe.stdout));
+  await step("spawn + stdin", 60_000, async () => {
+    const p = await sbx.spawn("read x; echo got:$x", { interactive: true });
+    await p.sendStdin("abc\n");
+    const pe = await p.wait();
+    ok("spawn + stdin", pe.stdout?.includes("got:abc"), JSON.stringify(pe).slice(0, 300));
+  });
 
-  const long = await sbx.spawn("sleep 300");
-  await long.kill("KILL");
-  const ke = await long.wait();
-  ok("kill", ke.status !== "running", ke.status);
+  await step("kill", 60_000, async () => {
+    const long = await sbx.spawn("sleep 300");
+    await long.kill("KILL");
+    const ke = await long.wait();
+    ok("kill", ke.status !== "running", ke.status);
+  });
 
-  const t = await sbx.terminal({ cols: 80, rows: 24, cmd: "sh" });
-  await t.sendStdin("echo term-$((6*7))\nexit\n");
-  let screen = "";
-  for await (const { data } of t) screen += data;
-  ok("terminal", screen.includes("term-42"), JSON.stringify(screen.slice(-80)));
+  await step("terminal", 60_000, async () => {
+    const t = await sbx.terminal({ cols: 80, rows: 24, cmd: "sh" });
+    await t.sendStdin("echo term-$((6*7))\nexit\n");
+    let screen = "";
+    for await (const { data } of t) screen += data;
+    ok("terminal", screen.includes("term-42"), JSON.stringify(screen.slice(-80)));
+  });
 
-  await sbx.files.write("work/a.txt", "file body");
-  ok("files", (await sbx.files.readText("work/a.txt")) === "file body");
-  const ls = await sbx.files.list("work");
-  ok("files list", ls.entries.some((e) => e.name === "a.txt"));
+  await step("files", 60_000, async () => {
+    await sbx.files.write("work/a.txt", "file body");
+    ok("files", (await sbx.files.readText("work/a.txt")) === "file body");
+    const ls = await sbx.files.list("work");
+    ok("files list", ls.entries.some((e) => e.name === "a.txt"), JSON.stringify(ls).slice(0, 200));
+  });
 
-  const c1 = await sbx.runCode("x = 20\nprint('p')\nx * 2");
-  ok("runCode", c1.stdout === "p\n" && c1.results[0]?.text === "40", JSON.stringify(c1).slice(0, 200));
-  const c2 = await sbx.runCode("x + 1");
-  ok("runCode keeps state", c2.results[0]?.text === "21");
-  const c3 = await sbx.runCode("1/0");
-  ok("runCode error", c3.error?.name === "ZeroDivisionError");
+  await step("runCode", 120_000, async () => {
+    const c1 = await sbx.runCode("x = 20\nprint('p')\nx * 2");
+    ok("runCode", c1.stdout === "p\n" && c1.results[0]?.text === "40", JSON.stringify(c1).slice(0, 300));
+    const c2 = await sbx.runCode("x + 1");
+    ok("runCode keeps state", c2.results[0]?.text === "21", JSON.stringify(c2).slice(0, 300));
+    const c3 = await sbx.runCode("1/0");
+    ok("runCode error", c3.error?.name === "ZeroDivisionError");
+  });
 
-  await sbx.spawn("python3 -m http.server 8000", { cwd: "work" });
-  const port = await sbx.ports.expose(8000, "public");
-  ok("ports expose", port.url?.startsWith("https://8000-"), port.url);
-  let body = "";
-  for (let i = 0; i < 20 && !body.includes("a.txt"); i++) {
-    await new Promise((r) => setTimeout(r, 500));
-    body = await fetch(port.url).then((r) => r.text()).catch(() => "");
-  }
-  ok("preview url serves", body.includes("a.txt"));
-  ok("host()", sbx.host(8000) === new URL(port.url).host, sbx.host(8000));
+  await step("ports", 90_000, async () => {
+    await sbx.spawn("python3 -m http.server 8000", { cwd: "work" });
+    const port = await sbx.ports.expose(8000, "public");
+    ok("ports expose", port.url?.startsWith("https://8000-"), port.url);
+    let body = "";
+    for (let i = 0; i < 20 && !body.includes("a.txt"); i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      body = await fetch(port.url).then((r) => r.text()).catch(() => "");
+    }
+    ok("preview url serves", body.includes("a.txt"));
+    ok("host()", sbx.host(8000) === new URL(port.url).host, sbx.host(8000));
+  });
 
-  const m = await sbx.metrics(1);
-  ok("metrics", typeof m === "object" && m !== null);
+  await step("metrics", 30_000, async () => {
+    const m = await sbx.metrics(1);
+    ok("metrics", typeof m === "object" && m !== null);
+  });
 } catch (e) {
   ok("no exception", false, String(e?.stack ?? e));
 } finally {
@@ -71,8 +103,8 @@ try {
 }
 
 // E2B mode
-const e = await E2B.create({ timeoutMs: 120_000 });
-try {
+const e = await E2B.create({ timeoutMs: 180_000 });
+await step("e2b", 180_000, async () => {
   ok("e2b create", !!e.sandboxId, e.sandboxId);
   const r = await e.commands.run("echo $FOO", { envs: { FOO: "bar" } });
   ok("e2b run", r.stdout === "bar\n" && r.exitCode === 0);
@@ -92,11 +124,8 @@ try {
   ok("e2b runCode", ex.text === "4.0", ex.text);
   ok("e2b getHost", e.getHost(3000).startsWith("3000-"));
   ok("e2b isRunning", await e.isRunning());
-} catch (err) {
-  ok("no exception (e2b)", false, String(err?.stack ?? err));
-} finally {
-  await e.kill().catch(() => {});
-}
+});
+await e.kill().catch(() => {});
 
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);

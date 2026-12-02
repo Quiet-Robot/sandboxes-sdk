@@ -1,0 +1,99 @@
+name: Quiet Robot Sandbox
+description: Run tests or an AI agent task in a governed Quiet Robot sandbox, with your policy's network rules and approvals.
+author: Quiet Robot
+branding:
+  icon: box
+  color: green
+
+inputs:
+  api-key:
+    description: A Quiet Robot API key. Keep it in a repository secret.
+    required: true
+  run:
+    description: The shell command to run in the sandbox.
+    required: true
+  upload:
+    description: Local folder (or file) to copy in first. The command runs in it. Empty to copy nothing.
+    default: "."
+  upload-to:
+    description: Where the upload goes in the sandbox (relative to /home/sandbox).
+    default: work
+  download:
+    description: Sandbox paths to copy back afterwards, one per line, as remote or remote:local.
+    default: ""
+  setup:
+    description: A command to run before `run` (installs and the like). Its output is shown too.
+    default: ""
+  egress:
+    description: "Network mode: deny, allowlist or open. Empty: your policy's default."
+    default: ""
+  allow:
+    description: Domains, IPs or CIDR ranges to allow (comma or newline separated). Implies allowlist unless egress says otherwise.
+    default: ""
+  secrets:
+    description: Names of stored Quiet Robot secrets the sandbox may use through the gateway (comma separated). The values never enter the sandbox.
+    default: ""
+  env:
+    description: Environment variables for the command, one KEY=VALUE per line.
+    default: ""
+  template:
+    description: base or minimal.
+    default: ""
+  region:
+    description: Region code, e.g. us-virginia or eu-frankfurt.
+    default: ""
+  cpus:
+    description: 1, 2, 4, 8 or 16.
+    default: ""
+  memory-mb:
+    description: Memory in MB (a multiple of 256).
+    default: ""
+  timeout:
+    description: The command's time limit in seconds.
+    default: "900"
+  session-timeout:
+    description: The sandbox's lifetime in seconds (it is destroyed when the step ends either way).
+    default: "1800"
+  keep:
+    description: "true: don't destroy the sandbox afterwards (its id is in the sandbox-id output)."
+    default: "false"
+  base-url:
+    description: The API address, if not the hosted service.
+    default: ""
+
+outputs:
+  exit-code:
+    description: The command's exit code.
+    value: ${{ steps.run.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install the qr command line
+      shell: bash
+      run: |
+        python3 -m pip install --quiet --disable-pip-version-check "$GITHUB_ACTION_PATH/../python" 2>/dev/null \
+          || python3 -m pip install --quiet --disable-pip-version-check --break-system-packages "$GITHUB_ACTION_PATH/../python"
+    - name: Run in a sandbox
+      id: run
+      shell: bash
+      env:
+        QR_API_KEY: ${{ inputs.api-key }}
+        QR_BASE_URL: ${{ inputs.base-url }}
+        IN_RUN: ${{ inputs.run }}
+        IN_SETUP: ${{ inputs.setup }}
+        IN_UPLOAD: ${{ inputs.upload }}
+        IN_UPLOAD_TO: ${{ inputs.upload-to }}
+        IN_DOWNLOAD: ${{ inputs.download }}
+        IN_EGRESS: ${{ inputs.egress }}
+        IN_ALLOW: ${{ inputs.allow }}
+        IN_SECRETS: ${{ inputs.secrets }}
+        IN_ENV: ${{ inputs.env }}
+        IN_TEMPLATE: ${{ inputs.template }}
+        IN_REGION: ${{ inputs.region }}
+        IN_CPUS: ${{ inputs.cpus }}
+        IN_MEMORY: ${{ inputs.memory-mb }}
+        IN_TIMEOUT: ${{ inputs.timeout }}
+        IN_SESSION: ${{ inputs.session-timeout }}
+        IN_KEEP: ${{ inputs.keep }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

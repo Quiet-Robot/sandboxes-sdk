@@ -95,7 +95,7 @@ def cmd_get(qr: Sandboxes, a: argparse.Namespace) -> int:
 
 def cmd_exec(qr: Sandboxes, a: argparse.Namespace) -> int:
     sbx = qr.get(a.id)
-    cmd = " ".join(a.cmd)
+    cmd = _command(a.cmd)
 
     pending = _pending
     return _run(sbx, cmd, a, pending)
@@ -104,6 +104,11 @@ def cmd_exec(qr: Sandboxes, a: argparse.Namespace) -> int:
 def _pending(e: dict) -> None:
     reason = (e.get("approval") or {}).get("reason") or "a policy rule"
     print(f"Waiting for approval ({reason}). Approve it in the dashboard.", file=sys.stderr)
+
+
+def _command(parts: List[str]) -> str:
+    """One argument is a shell string as typed; several are joined with quoting kept."""
+    return parts[0] if len(parts) == 1 else shlex.join(parts)
 
 
 def _write(stream):
@@ -236,7 +241,7 @@ def cmd_shell(qr: Sandboxes, a: argparse.Namespace) -> int:
     """An interactive terminal: raw keyboard in, screen out, resized with the window."""
     sbx = qr.get(a.id)
     cols, rows = os.get_terminal_size() if sys.stdout.isatty() else (100, 30)
-    t = sbx.terminal(cols=cols, rows=rows, cmd=" ".join(a.cmd) or None, on_pending=_pending)
+    t = sbx.terminal(cols=cols, rows=rows, cmd=_command(a.cmd) if a.cmd else None, on_pending=_pending)
     if t.execution["status"] != "running":
         print(f"qr: terminal {t.execution['status']}", file=sys.stderr)
         return 1
@@ -439,7 +444,7 @@ def cmd_run(qr: Sandboxes, a: argparse.Namespace) -> int:
             print("qr: " + upload(sbx, local, remote or "work"), file=sys.stderr)
         workdir = a.cwd or (((a.upload or [""])[0].partition(":")[2] or "work") if a.upload else None)
         a.cwd = workdir
-        code = _run(sbx, " ".join(a.cmd), a)
+        code = _run(sbx, _command(a.cmd), a)
         for down in a.download or []:
             remote, _, local = down.partition(":")
             try:
