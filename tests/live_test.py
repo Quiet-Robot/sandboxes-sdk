@@ -49,11 +49,19 @@ try:
     sbx.files.write("work/x.txt", "x")
     port = sbx.ports.expose(8001)
     ok("private port has share link", bool(port.get("shareUrl")) and port["access"] == "private")
+    # Fork leaves a snapshot behind. Clear ones earlier test runs left, so the plan's snapshot cap isn't hit.
+    for s in qr.snapshots():
+        if (s.get("name") or "").startswith("fork of sbx_"):
+            print(f"     deleting leftover snapshot {s['id']} ({s.get('name')})")
+            qr.delete_snapshot(s["id"])
     fork = sbx.fork(1)
-    ok("fork", len(fork["sandboxes"]) == 1, str(fork.get("errors")))
-    for f in fork["sandboxes"]:
-        ok("fork has files", f.files.read_text("work/x.txt") == "x")
-        f.destroy()
+    try:
+        ok("fork", len(fork["sandboxes"]) == 1, str(fork.get("errors")))
+        for f in fork["sandboxes"]:
+            ok("fork has files", f.files.read_text("work/x.txt") == "x")
+            f.destroy()
+    finally:
+        qr.delete_snapshot(fork["snapshot"]["id"])
 finally:
     sbx.destroy()
 
