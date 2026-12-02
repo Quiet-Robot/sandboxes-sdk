@@ -17,6 +17,17 @@ export const DEFAULT_BASE_URL = "https://api.quietrobot.ai";
 /** Where preview URLs live until an API answer says otherwise. */
 export const DEFAULT_PREVIEW_DOMAIN = "quietrobot.dev";
 
+/** The sandbox user's home folder. Relative paths (files and cwd) are relative to it. */
+export const HOME = "/home/sandbox";
+
+/** A cwd as the API needs it: absolute, with relative paths and ~ taken from the home folder. */
+function homePath(p?: string): string | undefined {
+  if (!p) return p;
+  if (p === "~") return HOME;
+  if (p.startsWith("~/")) return `${HOME}/${p.slice(2)}`;
+  return p.startsWith("/") ? p : `${HOME}/${p}`;
+}
+
 export type EgressMode = "deny" | "allowlist" | "open";
 
 export interface SandboxInfo {
@@ -589,7 +600,7 @@ export class Sandbox {
     }
     const e = await this.client.request<Execution>("POST", this.path("/exec"), {
       cmd,
-      cwd: opts.cwd,
+      cwd: homePath(opts.cwd),
       env: opts.env,
       timeoutMs: opts.timeoutMs,
       stdin: opts.stdin,
@@ -606,7 +617,7 @@ export class Sandbox {
   async spawn(cmd: string, opts: SpawnOptions = {}): Promise<Process> {
     let e = await this.client.request<Execution>("POST", this.path("/exec"), {
       cmd,
-      cwd: opts.cwd,
+      cwd: homePath(opts.cwd),
       env: opts.env,
       timeoutMs: opts.timeoutMs,
       stdin: opts.stdin,
@@ -623,7 +634,7 @@ export class Sandbox {
       cols: opts.cols ?? 100,
       rows: opts.rows ?? 30,
       cmd: opts.cmd,
-      cwd: opts.cwd,
+      cwd: homePath(opts.cwd),
       env: opts.env,
     });
     e = await this.client.settle(e, opts, "approved");

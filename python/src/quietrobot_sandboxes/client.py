@@ -46,6 +46,20 @@ _STALE = (http.client.RemoteDisconnected, http.client.CannotSendRequest, BrokenP
 Json = Dict[str, Any]
 
 
+
+HOME = "/home/sandbox"
+
+
+def _home_path(p: Optional[str]) -> Optional[str]:
+    """A cwd as the API needs it: absolute, with relative paths and ~ taken from the home folder."""
+    if not p:
+        return p
+    if p == "~":
+        return HOME
+    if p.startswith("~/"):
+        return HOME + "/" + p[2:]
+    return p if p.startswith("/") else HOME + "/" + p
+
 class SandboxesError(Exception):
     """An error response from the API. `status` is the HTTP status and `code` the error code."""
 
@@ -639,7 +653,7 @@ class Sandbox:
         e = self._client.request(
             "POST",
             f"/sandboxes/{_q(self.id)}/exec",
-            {"cmd": cmd, "cwd": cwd, "env": env, "timeoutMs": timeout_ms, "stdin": stdin},
+            {"cmd": cmd, "cwd": _home_path(cwd), "env": env, "timeoutMs": timeout_ms, "stdin": stdin},
         )
         # "running" means the API answered before a long command finished; always wait for it.
         return self._client._settle(e, True, **approval)
@@ -667,7 +681,7 @@ class Sandbox:
         e = self._client.request(
             "POST",
             f"/sandboxes/{_q(self.id)}/exec",
-            {"cmd": cmd, "cwd": cwd, "env": env, "timeoutMs": timeout_ms, "stdin": stdin, "interactive": interactive or None, "background": True},
+            {"cmd": cmd, "cwd": _home_path(cwd), "env": env, "timeoutMs": timeout_ms, "stdin": stdin, "interactive": interactive or None, "background": True},
         )
         e = self._client._settle(e, False, wait_for_approval, approval_timeout, on_pending)
         return Process(self._client, e)
@@ -686,7 +700,7 @@ class Sandbox:
     ) -> Terminal:
         """Opens an interactive shell (a login bash by default) on a pseudo-terminal."""
         e = self._client.request(
-            "POST", f"/sandboxes/{_q(self.id)}/terminal", {"cols": cols, "rows": rows, "cmd": cmd, "cwd": cwd, "env": env}
+            "POST", f"/sandboxes/{_q(self.id)}/terminal", {"cols": cols, "rows": rows, "cmd": cmd, "cwd": _home_path(cwd), "env": env}
         )
         e = self._client._settle(e, False, wait_for_approval, approval_timeout, on_pending)
         return Terminal(self._client, e)
