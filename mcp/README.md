@@ -61,6 +61,7 @@ and run the tests".
 | `read_file` / `write_file` / `list_files` | Files in the sandbox |
 | `expose_port` | Returns a preview URL for a web server in the sandbox |
 | `snapshot_sandbox` / `rewind_sandbox` | Saves the sandbox, or puts its files back as a snapshot had them |
+| `pause_sandbox` / `resume_sandbox` | Freezes it (paused time isn't billed) and picks up again |
 | `destroy_sandbox` | Deletes it |
 
 A command a policy rule holds doesn't block the agent: the tool answers that
