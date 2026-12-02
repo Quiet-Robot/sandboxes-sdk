@@ -11,6 +11,7 @@ const ok = (name, cond, extra = "") => {
 };
 
 // Each step gets a time limit, so a hang shows up as a named failure.
+const skip = (name, why) => console.log(`skip ${name} (${why})`);
 const step = async (name, ms, f) => {
   const t0 = Date.now();
   let timer;
@@ -42,7 +43,9 @@ try {
   });
 
   await step("spawn + stdin", 60_000, async () => {
-    const p = await sbx.spawn("read x; echo got:$x", { interactive: true });
+    // An org with any approval rule holds interactive sessions for approval; don't wait for a person here.
+    const p = await sbx.spawn("read x; echo got:$x", { interactive: true, waitForApproval: false });
+    if (p.execution.status === "pending_approval") return skip("spawn + stdin", "this org holds interactive sessions for approval");
     await p.sendStdin("abc\n");
     const pe = await p.wait();
     ok("spawn + stdin", pe.stdout?.includes("got:abc"), JSON.stringify(pe).slice(0, 300));
@@ -56,7 +59,8 @@ try {
   });
 
   await step("terminal", 60_000, async () => {
-    const t = await sbx.terminal({ cols: 80, rows: 24, cmd: "sh" });
+    const t = await sbx.terminal({ cols: 80, rows: 24, cmd: "sh", waitForApproval: false });
+    if (t.execution.status === "pending_approval") return skip("terminal", "this org holds interactive sessions for approval");
     await t.sendStdin("echo term-$((6*7))\nexit\n");
     let screen = "";
     for await (const { data } of t) screen += data;
@@ -84,11 +88,14 @@ try {
     const port = await sbx.ports.expose(8000, "public");
     ok("ports expose", port.url?.startsWith("https://8000-"), port.url);
     let body = "";
+    let last = "";
     for (let i = 0; i < 20 && !body.includes("a.txt"); i++) {
       await new Promise((r) => setTimeout(r, 500));
-      body = await fetch(port.url).then((r) => r.text()).catch(() => "");
+      body = await fetch(port.url)
+        .then(async (r) => ((last = `${r.status} ${r.headers.get("server") ?? ""}`), r.text()))
+        .catch((e) => ((last = String(e?.cause ?? e)), ""));
     }
-    ok("preview url serves", body.includes("a.txt"));
+    ok("preview url serves", body.includes("a.txt"), `${last} ${body.slice(0, 120)}`);
     ok("host()", sbx.host(8000) === new URL(port.url).host, sbx.host(8000));
   });
 

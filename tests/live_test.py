@@ -36,9 +36,13 @@ try:
     seen = []
     r = sbx.exec("for i in 1 2 3; do echo $i; sleep 0.4; done", on_stdout=seen.append)
     ok("exec streams", "".join(seen) == "1\n2\n3\n", repr(seen))
-    p = sbx.spawn("read x; echo got:$x", interactive=True)
-    p.send_stdin("abc\n")
-    ok("spawn + stdin", "got:abc" in p.wait()["stdout"])
+    # An org with any approval rule holds interactive sessions for approval; don't wait for a person here.
+    p = sbx.spawn("read x; echo got:$x", interactive=True, wait_for_approval=False)
+    if p.execution.get("status") == "pending_approval":
+        print("skip spawn + stdin (this org holds interactive sessions for approval)")
+    else:
+        p.send_stdin("abc\n")
+        ok("spawn + stdin", "got:abc" in p.wait()["stdout"])
     c = sbx.run_code("import json\ny = [1, 2]\njson.dumps(y)")
     ok("run_code", c["results"] and c["results"][0]["text"] == "'[1, 2]'", repr(c)[:200])
     ok("run_code keeps state", sbx.run_code("len(y)")["results"][0]["text"] == "2")
