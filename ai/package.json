@@ -1,0 +1,59 @@
+{
+  "name": "@quietrobot/sandboxes-ai",
+  "version": "0.2.0",
+  "description": "Quiet Robot Sandboxes tools for the Vercel AI SDK, OpenAI Agents SDK, LangChain, Mastra and ComputeSDK",
+  "keywords": ["ai-sdk", "openai-agents", "langchain", "mastra", "computesdk", "sandbox", "tools", "quietrobot"],
+  "homepage": "https://quietrobot.ai/sandboxes",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Quiet-Robot/sandboxes-sdk.git",
+    "directory": "ai"
+  },
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./vercel-ai": { "types": "./dist/vercel-ai.d.ts", "import": "./dist/vercel-ai.js" },
+    "./openai-agents": { "types": "./dist/openai-agents.d.ts", "import": "./dist/openai-agents.js" },
+    "./langchain": { "types": "./dist/langchain.d.ts", "import": "./dist/langchain.js" },
+    "./mastra": { "types": "./dist/mastra.d.ts", "import": "./dist/mastra.js" },
+    "./computesdk": { "types": "./dist/computesdk.d.ts", "import": "./dist/computesdk.js" }
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p .",
+    "prepack": "tsc -p ."
+  },
+  "dependencies": {
+    "@quietrobot/sandboxes": "^0.2.0"
+  },
+  "peerDependencies": {
+    "zod": "^3.25.0 || ^4.0.0",
+    "ai": ">=5",
+    "@openai/agents": ">=0.1",
+    "@langchain/core": ">=0.3",
+    "@mastra/core": ">=0.20",
+    "computesdk": ">=4"
+  },
+  "peerDependenciesMeta": {
+    "ai": { "optional": true },
+    "@openai/agents": { "optional": true },
+    "@langchain/core": { "optional": true },
+    "@mastra/core": { "optional": true },
+    "computesdk": { "optional": true }
+  },
+  "devDependencies": {
+    "@langchain/core": "^1.5.1",
+    "@mastra/core": "^1.86.0",
+    "@openai/agents": "^0.23.1",
+    "ai": "^7.0.0",
+    "computesdk": "^4.1.27",
+    "typescript": "~5.9.0",
+    "zod": "^4.0.0"
+  },
+  "publishConfig": { "access": "public" },
+  "license": "Apache-2.0",
+  "engines": { "node": ">=20" }
+}

@@ -1,0 +1,36 @@
+{
+  "name": "@quietrobot/sandboxes-mcp",
+  "version": "0.2.0",
+  "description": "MCP server for Quiet Robot Sandboxes: lets Claude Code, Cursor or any MCP client run code in governed sandboxes",
+  "keywords": ["mcp", "model-context-protocol", "sandbox", "ai-agents", "code-execution", "quietrobot"],
+  "homepage": "https://quietrobot.ai/sandboxes",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Quiet-Robot/sandboxes-sdk.git",
+    "directory": "mcp"
+  },
+  "type": "module",
+  "bin": { "quietrobot-sandboxes-mcp": "dist/index.js" },
+  "main": "dist/server.js",
+  "types": "dist/server.d.ts",
+  "exports": {
+    ".": { "types": "./dist/server.d.ts", "import": "./dist/server.js" }
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "scripts": {
+    "build": "tsc -p .",
+    "prepack": "tsc -p ."
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.0",
+    "@quietrobot/sandboxes": "^0.2.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "~5.9.0"
+  },
+  "publishConfig": { "access": "public" },
+  "license": "Apache-2.0",
+  "engines": { "node": ">=20" }
+}
