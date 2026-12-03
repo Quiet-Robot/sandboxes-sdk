@@ -528,8 +528,9 @@ export class Sandboxes {
 
   /**
    * Undoes a command: puts the sandbox's files back as they were just before
-   * it ran (from the automatic checkpoint). The current files are saved as a
-   * snapshot first.
+   * it ran. Works for commands that were held for approval or ran with sudo,
+   * which save the files first (a setting on the dashboard's Policy page);
+   * others answer 409. The current files are saved as a snapshot first.
    */
   async undo(executionId: string): Promise<{ sandbox: SandboxInfo; savedSnapshot: SnapshotInfo | null }> {
     return this.request("POST", `/executions/${enc(executionId)}/undo`);

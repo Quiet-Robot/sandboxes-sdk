@@ -390,7 +390,9 @@ class Sandboxes:
 
     def undo(self, execution_id: str) -> Json:
         """Undoes a command: puts the sandbox's files back as they were just before it ran.
-        The current files are saved as a snapshot first. Returns {"sandbox", "savedSnapshot"}."""
+        Works for commands that were held for approval or ran with sudo, which save the files
+        first; others raise SandboxesError. The current files are saved as a snapshot first.
+        Returns {"sandbox", "savedSnapshot"}."""
         return self.request("POST", f"/executions/{_q(execution_id)}/undo")
 
     # -- volumes ---------------------------------------------------------

@@ -1,7 +1,7 @@
 // Live checks of the TypeScript SDK and its E2B mode against the real API.
 // Needs QR_API_KEY (and QR_BASE_URL to point elsewhere). Starts two small
 // sandboxes and destroys them. Run after building: node tests/live.mjs
-import { Sandboxes, CommandDeniedError } from "../typescript/dist/index.js";
+import { Sandboxes, CommandDeniedError, SandboxesError } from "../typescript/dist/index.js";
 import { Sandbox as E2B, CommandExitError } from "../typescript/dist/e2b.js";
 
 let failed = 0;
@@ -130,13 +130,12 @@ try {
     ok("spend cap", i.id === sbx.id, JSON.stringify(i).slice(0, 200));
   });
 
-  await step("undo", 120_000, async () => {
-    await sbx.exec("echo keep > undo.txt");
-    const rm = await sbx.exec("rm undo.txt");
-    const r = await qr.undo(rm.id);
-    const back = await qr.get(r.sandbox.id);
-    const got = await back.files.readText("undo.txt").catch((e) => String(e));
-    ok("undo", got.trim() === "keep", got.slice(0, 200));
+  // Only held or sudo commands save the files first, and this key can't approve
+  // a held one, so this checks the call and its refusal for a plain command.
+  await step("undo", 60_000, async () => {
+    const plain = await sbx.exec("true");
+    const err = await qr.undo(plain.id).then(() => null, (e) => e);
+    ok("undo refuses a command with nothing saved", err instanceof SandboxesError && err.status >= 400 && err.status < 500 && /saved/.test(err.message), String(err));
   });
 } catch (e) {
   ok("no exception", false, String(e?.stack ?? e));
