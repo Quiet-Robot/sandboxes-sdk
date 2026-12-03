@@ -53,7 +53,7 @@ and run the tests".
 
 | Tool | What it does |
 | --- | --- |
-| `create_sandbox` | Starts a sandbox (template, region, size, network rules, secrets, or from a snapshot) |
+| `create_sandbox` | Starts a sandbox (template, including your own, region, size, network rules, secrets, or from a snapshot) |
 | `list_sandboxes` | Lists your sandboxes |
 | `run_command` | Runs a shell command and returns exit code and output; `background: true` starts a server or long job |
 | `get_command` / `stop_command` | Reads a background command's new output, or stops it |
