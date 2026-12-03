@@ -62,6 +62,8 @@ def _create(qr: Sandboxes, a: argparse.Namespace) -> Sandbox:
     egress = None
     if a.egress or a.allow or a.deny:
         egress = {"mode": a.egress or "allowlist", "allow": a.allow or [], "deny": a.deny or []}
+    if a.lock:
+        egress = {**(egress or {}), "lock": True}
     return qr.create(
         name=a.name,
         template=a.template,
@@ -387,7 +389,7 @@ def cmd_unexpose(qr: Sandboxes, a: argparse.Namespace) -> int:
 
 
 def cmd_fork(qr: Sandboxes, a: argparse.Namespace) -> int:
-    r = qr.get(a.id).fork(a.count, snapshot_id=a.snapshot, name=a.name)
+    r = qr.get(a.id).fork(a.count, snapshot_id=a.snapshot, name=a.name, cpu_class=a.cpu_class, cpus=a.cpus, memory_mb=a.memory_mb)
     ids = [s.id for s in r["sandboxes"]]
     for err in r.get("errors") or []:
         print(f"qr: a copy failed: {err}", file=sys.stderr)
@@ -489,6 +491,7 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument("--egress", choices=["deny", "allowlist", "open"])
         c.add_argument("--allow", action="append", metavar="RULE", help="allowed domain, IP or CIDR range, optional :port (repeatable)")
         c.add_argument("--deny", action="append", metavar="RULE", help="blocked domain, IP or CIDR range (repeatable)")
+        c.add_argument("--lock", action="store_true", help="the network rules can never be widened later")
         c.add_argument("--env", action="append", metavar="KEY=VALUE")
         c.add_argument("--meta", action="append", metavar="KEY=VALUE")
         c.add_argument("--secret", action="append", metavar="NAME", help="a stored secret the sandbox may use (repeatable)")
@@ -554,6 +557,9 @@ def parser() -> argparse.ArgumentParser:
     fk.add_argument("--count", type=int, default=1)
     fk.add_argument("--snapshot", help="copy this snapshot instead of taking a new one")
     fk.add_argument("--name")
+    fk.add_argument("--cpu-class", choices=["standard", "performance"], help="a different CPU class for the copies")
+    fk.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16], help="a different size for the copies (how a sandbox is resized)")
+    fk.add_argument("--memory-mb", type=int)
     rw = add("rewind", cmd_rewind, "put a sandbox's files back to a snapshot (the latest by default)")
     rw.add_argument("id")
     rw.add_argument("--snapshot")

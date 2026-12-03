@@ -2,7 +2,7 @@
 # Change the address both SDKs (and the qr CLI) talk to when QR_BASE_URL is
 # not set. Run it when the hosted service moves, then cut a release.
 #
-#   scripts/set-sdk-base-url.sh https://sandboxes.quietrobot.ai
+#   scripts/set-sdk-base-url.sh https://api.quietrobot.ai
 set -euo pipefail
 url="${1:-}"
 if [[ ! "$url" =~ ^https://[a-z0-9.-]+(/[A-Za-z0-9._/-]*)?$ ]]; then
