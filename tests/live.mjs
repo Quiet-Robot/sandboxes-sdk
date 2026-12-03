@@ -1,7 +1,7 @@
 // Live checks of the TypeScript SDK and its E2B mode against the real API.
 // Needs QR_API_KEY (and QR_BASE_URL to point elsewhere). Starts two small
 // sandboxes and destroys them. Run after building: node tests/live.mjs
-import { Sandboxes, CommandDeniedError } from "../typescript/dist/index.js";
+import { Sandboxes, CommandDeniedError, SandboxesError } from "../typescript/dist/index.js";
 import { Sandbox as E2B, CommandExitError } from "../typescript/dist/e2b.js";
 
 let failed = 0;
@@ -103,11 +103,68 @@ try {
     const m = await sbx.metrics(1);
     ok("metrics", typeof m === "object" && m !== null);
   });
+
+  await step("templates", 30_000, async () => {
+    const t = await qr.templates();
+    ok("templates", Array.isArray(t.templates) && t.official.some((o) => o.name === "code-interpreter"), JSON.stringify(t.official.map((o) => o.name)));
+  });
+
+  await step("report + image", 60_000, async () => {
+    const r = await sbx.report();
+    const pdf = await sbx.reportPdf();
+    const img = await sbx.image();
+    ok("report", typeof r === "object" && r !== null);
+    ok("report pdf", pdf.length > 100 && String.fromCharCode(...pdf.slice(0, 4)) === "%PDF", String(pdf.length));
+    ok("image", typeof img === "object" && img !== null);
+  });
+
+  await step("learn mode", 60_000, async () => {
+    await sbx.learnEgress();
+    const l = await sbx.learnedEgress();
+    ok("learn mode", Array.isArray(l.suggestions), JSON.stringify(l).slice(0, 200));
+    await sbx.stopLearningEgress();
+  });
+
+  await step("spend cap", 30_000, async () => {
+    const i = await sbx.setSpendCap(1);
+    ok("spend cap", i.id === sbx.id, JSON.stringify(i).slice(0, 200));
+  });
+
+  // Only held or sudo commands save the files first, and this key can't approve
+  // a held one, so this checks the call and its refusal for a plain command.
+  await step("undo", 60_000, async () => {
+    const plain = await sbx.exec("true");
+    const err = await qr.undo(plain.id).then(() => null, (e) => e);
+    ok("undo refuses a command with nothing saved", err instanceof SandboxesError && err.status >= 400 && err.status < 500 && /saved/.test(err.message), String(err));
+  });
 } catch (e) {
   ok("no exception", false, String(e?.stack ?? e));
 } finally {
   await sbx.destroy().catch(() => {});
 }
+
+// Resize a paused sandbox: copied at the new size, original destroyed, copy stays paused.
+await step("resize paused", 240_000, async () => {
+  const src = await qr.create({ timeoutSec: 300, metadata: { purpose: "sdk-live-test" } });
+  let copy;
+  try {
+    await src.files.write("keep.txt", "kept");
+    await src.pause();
+    copy = await src.resize({ cpus: 2 }).catch((e) => {
+      if (e instanceof SandboxesError && e.code === "plan_limit") return null;
+      throw e;
+    });
+    if (!copy) return skip("resize paused", "this plan can't use 2 vCPUs");
+    ok("resize gives a new paused copy", copy.id !== src.id && copy.info.status === "paused" && copy.info.cpus === 2, `${copy.id} ${copy.info.status} ${copy.info.cpus}`);
+    const gone = await qr.get(src.id).then((s) => s.info.status, () => "gone");
+    ok("resize destroys the original", gone === "gone" || gone === "destroyed" || gone === "stopped", gone);
+    await copy.resume();
+    ok("resize keeps the files", (await copy.files.readText("keep.txt")) === "kept");
+  } finally {
+    await src.destroy().catch(() => {});
+    await copy?.destroy().catch(() => {});
+  }
+});
 
 // E2B mode
 const e = await E2B.create({ timeoutMs: 180_000 });

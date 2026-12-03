@@ -186,7 +186,7 @@ class Sandboxes:
             return res.status, res.headers, payload
         raise AssertionError("unreachable")
 
-    def request(self, method: str, path: str, body: Any = None, raw: bool = False) -> Any:
+    def request(self, method: str, path: str, body: Any = None, raw: bool = False, keep_none: bool = False) -> Any:
         from . import __version__
 
         headers = {"Authorization": f"Bearer {self.api_key}", "User-Agent": f"quietrobot-sandboxes-python/{__version__}"}
@@ -198,7 +198,7 @@ class Sandboxes:
             data = body.encode()
             headers["Content-Type"] = "application/octet-stream"
         elif body is not None:
-            data = json.dumps({k: v for k, v in body.items() if v is not None}).encode()
+            data = json.dumps(body if keep_none else {k: v for k, v in body.items() if v is not None}).encode()
             headers["Content-Type"] = "application/json"
         status, res_headers, payload = self._send(method, path, data, headers)
         if status >= 400:
@@ -330,6 +330,70 @@ class Sandboxes:
     def usage(self, days: Optional[int] = None) -> Json:
         """This month's usage and limits, or the last `days` days."""
         return self.request("GET", "/usage" + (f"?days={int(days)}" if days else ""))
+
+    # -- templates -------------------------------------------------------
+
+    def templates(self) -> Json:
+        """Your templates ("templates") and ours that can start now ("official")."""
+        return self.request("GET", "/templates")
+
+    def template(self, id_or_name: str) -> Json:
+        """One of your templates by id or name, with its recent builds."""
+        return self.request("GET", f"/templates/{_q(id_or_name)}")
+
+    def create_template(
+        self,
+        name: str,
+        dockerfile: str,
+        description: Optional[str] = None,
+        warm_pool: Optional[int] = None,
+        wait: bool = True,
+        timeout_sec: float = 1800,
+    ) -> Json:
+        """Builds your own template from a Dockerfile. Its last stage must start FROM one of
+        ours (quietrobot/base, quietrobot/browser, ...). There is no build context: fetch files
+        with RUN or ADD a URL. Builds are billed at Standard rates. wait=True (the default)
+        waits until the build is ready, or raises with the build's error."""
+        t = self.request("POST", "/templates", {"name": name, "dockerfile": dockerfile, "description": description, "warmPool": warm_pool})
+        return self.wait_for_template(t["id"], timeout_sec) if wait else t
+
+    def rebuild_template(self, id_or_name: str, dockerfile: Optional[str] = None) -> Json:
+        """Builds a template again, with a new Dockerfile or the same one. Returns the build."""
+        return self.request("POST", f"/templates/{_q(id_or_name)}/builds", {"dockerfile": dockerfile})
+
+    def update_template(self, id_or_name: str, **fields: Any) -> Json:
+        """Changes description or warmPool."""
+        return self.request("PATCH", f"/templates/{_q(id_or_name)}", fields, keep_none=True)
+
+    def delete_template(self, id_or_name: str) -> Json:
+        return self.request("DELETE", f"/templates/{_q(id_or_name)}")
+
+    def template_build(self, build_id: str) -> Json:
+        """A build and the end of its log."""
+        return self.request("GET", f"/template-builds/{_q(build_id)}")
+
+    def wait_for_template(self, id_or_name: str, timeout_sec: float = 1800) -> Json:
+        """Waits until a template is ready (returns it) or failed (raises SandboxesError build_failed)."""
+        deadline = time.monotonic() + timeout_sec
+        delay = 2.0
+        while True:
+            t = self.template(id_or_name)
+            if t.get("status") == "ready":
+                return t
+            if t.get("status") == "failed":
+                builds = t.get("builds") or []
+                raise SandboxesError(422, "build_failed", (builds[0].get("error") if builds else None) or f"Template {t.get('name')} failed to build")
+            if time.monotonic() > deadline:
+                raise SandboxesError(408, "build_timeout", f"Template {t.get('name')} is still building")
+            time.sleep(delay)
+            delay = min(delay * 1.5, 10.0)
+
+    def undo(self, execution_id: str) -> Json:
+        """Undoes a command: puts the sandbox's files back as they were just before it ran.
+        Works for commands that were held for approval or ran with sudo, which save the files
+        first; others raise SandboxesError. The current files are saved as a snapshot first.
+        Returns {"sandbox", "savedSnapshot"}."""
+        return self.request("POST", f"/executions/{_q(execution_id)}/undo")
 
     # -- volumes ---------------------------------------------------------
 
@@ -788,6 +852,23 @@ class Sandbox:
         r["sandboxes"] = [Sandbox(self._client, s) for s in r.get("sandboxes") or []]
         return r
 
+    def resize(self, *, cpu_class: Optional[str] = None, cpus: Optional[int] = None, memory_mb: Optional[int] = None) -> "Sandbox":
+        """Gives this sandbox a new size. A sandbox can't change size in place, so this
+        copies it (fork with the new size), destroys the original and returns the copy:
+        a new id, the same files, name and rules. Processes and memory aren't carried
+        over. A paused original gives a paused copy."""
+        if not (cpu_class or cpus or memory_mb):
+            raise ValueError("resize: give cpu_class, cpus or memory_mb")
+        was_paused = self.refresh()["status"] == "paused"
+        r = self.fork(name=self.info.get("name"), cpu_class=cpu_class, cpus=cpus, memory_mb=memory_mb)
+        if not r["sandboxes"]:
+            raise SandboxesError(502, "fork_failed", "The resized copy couldn't be started; the original is unchanged")
+        copy = r["sandboxes"][0]
+        self.destroy()
+        if was_paused:
+            copy.pause()
+        return copy
+
     def rewind(self, snapshot_id: Optional[str] = None, save_current: Optional[bool] = None) -> Json:
         """Puts the files back as they were in a snapshot (the latest by default).
         save_current keeps a snapshot of now first. Returns {"sandbox", "savedSnapshot"}."""
@@ -831,6 +912,44 @@ class Sandbox:
         if deny is not None:
             body["deny"] = deny
         return self._set("/egress", body=body, method="PUT")
+
+    def learn_egress(self) -> Json:
+        """Learn mode: records the hosts the sandbox reaches so you can turn them into allow
+        rules. Then read learned_egress() and apply_learned_egress() or stop_learning_egress()."""
+        return self._set("/egress/learn")
+
+    def learned_egress(self) -> Json:
+        """{"since", "how", "suggestions": [{"rule": ...}, ...]}"""
+        return self._client.request("GET", f"/sandboxes/{_q(self.id)}/egress/learn")
+
+    def stop_learning_egress(self) -> Json:
+        """Stops learn mode and puts the old rules back."""
+        return self._set("/egress/learn", "DELETE")
+
+    def apply_learned_egress(self, allow: Optional[List[str]] = None) -> Json:
+        """Stops learn mode and allows only these hosts (by default, every suggestion)."""
+        if allow is None:
+            allow = [x["rule"] for x in self.learned_egress().get("suggestions", [])]
+        return self._set("/egress/learn/apply", "POST", {"allow": allow})
+
+    def set_spend_cap(self, cap_usd: Optional[float]) -> Json:
+        """Caps what this sandbox may spend, in dollars (None for none). An API key may only
+        lower the cap; raising or removing it needs a person in the dashboard."""
+        self.info = self._client.request("PUT", f"/sandboxes/{_q(self.id)}/spend-cap", {"capUsd": cap_usd}, keep_none=True)
+        return self.info
+
+    def report(self) -> Json:
+        """What the agent did: counts, approvals and who decided them, hosts reached and
+        blocked, files and the timeline. Written from the audit log, no AI model."""
+        return self._client.request("GET", f"/sandboxes/{_q(self.id)}/report")
+
+    def report_pdf(self) -> bytes:
+        """The same report as a PDF file."""
+        return self._client.request("GET", f"/sandboxes/{_q(self.id)}/report?format=pdf", raw=True)
+
+    def image(self) -> Json:
+        """The sandbox's image and the exact package versions in it."""
+        return self._client.request("GET", f"/sandboxes/{_q(self.id)}/image")
 
     def set_timeout(self, timeout_sec: int) -> Json:
         """Resets the deadline to now + timeout_sec."""

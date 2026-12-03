@@ -86,7 +86,7 @@ sbx.pause()                             # memory and processes kept, not billed
 sbx.resume()
 snap = sbx.snapshot("with-deps")
 copies = sbx.fork(count=3)              # three copies of this machine, as it is now
-big = sbx.fork(cpus=4, memory_mb=8192)["sandboxes"][0]  # resize: a bigger copy
+big = sbx.resize(cpus=4, memory_mb=8192)  # running or paused: a copy at the new size, original destroyed
 sbx.rewind(snapshot_id=snap["id"])      # files back as they were in the snapshot
 fresh = qr.create(snapshot_id=snap["id"])
 ```
@@ -99,6 +99,18 @@ Other calls: `qr.get(id)` / `qr.connect(id)`, `qr.list(status)`,
 `qr.create_volume()`), webhooks (`qr.webhooks()`, `qr.create_webhook()` and
 the rest), and `verify_webhook(secret, headers, body)` to check a webhook's
 signature.
+
+Templates: `qr.create(template="code-interpreter")` (or `browser`, `desktop`,
+`coding-agent`, `fullstack-js`, `go`, `rust`, `postgres`) starts from one of
+ours. `qr.create_template("my-agent", dockerfile)` builds your own and waits
+for it; also `qr.templates()`, `qr.template()`, `qr.rebuild_template()`,
+`qr.update_template()`, `qr.delete_template()`, `qr.template_build()`.
+
+Outbound learn mode: `sbx.learn_egress()`, run your workload,
+`sbx.learned_egress()`, then `sbx.apply_learned_egress()` or
+`sbx.stop_learning_egress()`. After the fact: `sbx.report()` /
+`sbx.report_pdf()`, `qr.undo(execution_id)`, `sbx.image()`,
+`sbx.set_spend_cap(dollars)`.
 
 Each client keeps one connection open per thread and reuses it, so only the
 first call pays for connecting. `qr.close()` closes it. Requests honor
@@ -157,12 +169,18 @@ qr expose sbx_123 8000                                    # prints the preview U
 qr pause sbx_123 && qr resume sbx_123
 qr snapshot sbx_123 --name with-deps
 qr fork sbx_123 --count 3
-qr fork sbx_123 --cpus 4 --memory-mb 8192   # a bigger copy (how you resize)
+qr resize sbx_123 --cpus 4 --memory-mb 8192 # running or paused; prints the new id
 qr rewind sbx_123
 qr ls --status running
 qr metrics sbx_123
 qr audit sbx_123
 qr usage --days 7
+qr templates                                  # ours and yours
+qr build my-agent ./Dockerfile                # build your own template (waits)
+qr learn sbx_123 start                        # then: show, apply or stop
+qr report sbx_123 --pdf report.pdf            # what the agent did
+qr undo exe_456                               # files back to before that command
+qr spend-cap sbx_123 5
 qr rm sbx_123
 ```
 

@@ -397,6 +397,15 @@ def cmd_fork(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0 if ids else 1
 
 
+def cmd_resize(qr: Sandboxes, a: argparse.Namespace) -> int:
+    if not (a.cpu_class or a.cpus or a.memory_mb):
+        print("qr: give --cpus, --memory-mb or --cpu-class", file=sys.stderr)
+        return 2
+    s = qr.get(a.id).resize(cpu_class=a.cpu_class, cpus=a.cpus, memory_mb=a.memory_mb)
+    _print(a, s.info, f"{a.id} is now {s.id} ({s.info.get('cpus')} vCPU, {s.info.get('memoryMb')} MB, {s.status})")
+    return 0
+
+
 def cmd_rewind(qr: Sandboxes, a: argparse.Namespace) -> int:
     r = qr.get(a.id).rewind(a.snapshot, a.save_current or None)
     saved = r.get("savedSnapshot")
@@ -413,6 +422,89 @@ def cmd_volumes(qr: Sandboxes, a: argparse.Namespace) -> int:
     rows = qr.volumes()
     text = "\n".join(f"{v['id']:<24} {v['name']:<20} {(v.get('sizeBytes') or 0) / 1e6:.1f} MB" for v in rows)
     _print(a, rows, text or "No volumes.")
+    return 0
+
+
+def cmd_templates(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.templates()
+    lines = ["Ours:"] + [f"  {t['name']:<18} {t.get('title') or ''}" for t in r.get("official", [])]
+    lines += ["Yours:"] + ([f"  {t['name']:<18} {t['status']:<9} FROM quietrobot/{t.get('base') or '?'}" for t in r.get("templates", [])] or ["  none yet (qr template build NAME Dockerfile)"])
+    _print(a, r, "\n".join(lines))
+    return 0
+
+
+def cmd_template_build(qr: Sandboxes, a: argparse.Namespace) -> int:
+    dockerfile = sys.stdin.read() if a.dockerfile == "-" else open(a.dockerfile).read()
+    try:
+        existing = qr.template(a.name)
+    except SandboxesError as err:
+        if err.status != 404:
+            raise
+        existing = None
+    if existing:
+        qr.rebuild_template(a.name, dockerfile)
+        t = qr.wait_for_template(a.name) if not a.no_wait else qr.template(a.name)
+    else:
+        t = qr.create_template(a.name, dockerfile, a.description, wait=not a.no_wait)
+    for w in t.get("warnings") or []:
+        print(f"warning: {w}", file=sys.stderr)
+    _print(a, t, f"{t['name']} {t['status']}" + ("" if t["status"] == "ready" else f" (check with: qr template {t['name']})"))
+    return 0
+
+
+def cmd_template(qr: Sandboxes, a: argparse.Namespace) -> int:
+    t = qr.template(a.name)
+    builds = t.get("builds") or []
+    text = f"{t['name']} {t['status']} FROM quietrobot/{t.get('base') or '?'}"
+    if builds and a.log:
+        text += "\n" + (qr.template_build(builds[0]["id"]).get("log") or "")
+    elif builds and builds[0].get("error"):
+        text += f"\nlast build failed: {builds[0]['error']}"
+    _print(a, t, text)
+    return 0
+
+
+def cmd_template_rm(qr: Sandboxes, a: argparse.Namespace) -> int:
+    _print(a, qr.delete_template(a.name), f"{a.name} deleted")
+    return 0
+
+
+def cmd_report(qr: Sandboxes, a: argparse.Namespace) -> int:
+    sbx = qr.get(a.id)
+    if a.pdf:
+        data = sbx.report_pdf()
+        with open(a.pdf, "wb") as f:
+            f.write(data)
+        print(f"wrote {a.pdf} ({len(data)} bytes)")
+        return 0
+    _print(a, sbx.report())
+    return 0
+
+
+def cmd_undo(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.undo(a.execution)
+    saved = r.get("savedSnapshot")
+    _print(a, r, f"{r['sandbox']['id']}: files put back to before {a.execution}" + (f"; saved the state before as {saved['id']}" if saved else ""))
+    return 0
+
+
+def cmd_learn(qr: Sandboxes, a: argparse.Namespace) -> int:
+    sbx = qr.get(a.id)
+    if a.action == "start":
+        _print(a, sbx.learn_egress(), f"{sbx.id}: learning; run your workload, then qr learn {sbx.id} show")
+    elif a.action == "show":
+        r = sbx.learned_egress()
+        _print(a, r, "\n".join(x["rule"] for x in r.get("suggestions", [])) or "Nothing seen yet.")
+    elif a.action == "apply":
+        _print(a, sbx.apply_learned_egress(a.allow or None), f"{sbx.id}: now allows only what it reached")
+    else:
+        _print(a, sbx.stop_learning_egress(), f"{sbx.id}: old rules back")
+    return 0
+
+
+def cmd_spend_cap(qr: Sandboxes, a: argparse.Namespace) -> int:
+    cap = None if a.dollars.lower() == "none" else float(a.dollars)
+    _print(a, qr.get(a.id).set_spend_cap(cap), f"{a.id}: spend cap {'removed' if cap is None else f'${cap:g}'}")
     return 0
 
 
@@ -560,6 +652,11 @@ def parser() -> argparse.ArgumentParser:
     fk.add_argument("--cpu-class", choices=["standard", "performance"], help="a different CPU class for the copies")
     fk.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16], help="a different size for the copies (how a sandbox is resized)")
     fk.add_argument("--memory-mb", type=int)
+    rz = add("resize", cmd_resize, "change a sandbox's size (copies it at the new size, then destroys the original; prints the new id)")
+    rz.add_argument("id")
+    rz.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16])
+    rz.add_argument("--memory-mb", type=int)
+    rz.add_argument("--cpu-class", choices=["standard", "performance"])
     rw = add("rewind", cmd_rewind, "put a sandbox's files back to a snapshot (the latest by default)")
     rw.add_argument("id")
     rw.add_argument("--snapshot")
@@ -598,6 +695,27 @@ def parser() -> argparse.ArgumentParser:
     au.add_argument("id", nargs="?")
     au.add_argument("--limit", type=int)
     add("usage", cmd_usage, "show this month's usage and limits").add_argument("--days", type=int)
+    add("templates", cmd_templates, "list our templates and yours")
+    tb = add("template-build", cmd_template_build, "build (or rebuild) your own template from a Dockerfile", ["build"])
+    tb.add_argument("name")
+    tb.add_argument("dockerfile", help="path to the Dockerfile, or - for stdin")
+    tb.add_argument("--description")
+    tb.add_argument("--no-wait", action="store_true", help="return once the build has started")
+    tg = add("template", cmd_template, "show one of your templates")
+    tg.add_argument("name")
+    tg.add_argument("--log", action="store_true", help="print the latest build's log")
+    add("template-rm", cmd_template_rm, "delete one of your templates").add_argument("name")
+    rp = add("report", cmd_report, "what the agent did in a sandbox, from the audit log")
+    rp.add_argument("id")
+    rp.add_argument("--pdf", metavar="FILE", help="save it as a PDF")
+    add("undo", cmd_undo, "put a sandbox's files back to just before a command ran").add_argument("execution")
+    le = add("learn", cmd_learn, "learn mode: record the hosts a sandbox reaches, then allow only those")
+    le.add_argument("id")
+    le.add_argument("action", choices=["start", "show", "apply", "stop"])
+    le.add_argument("--allow", action="append", metavar="HOST", help="with apply: allow only these (default: everything seen)")
+    sc = add("spend-cap", cmd_spend_cap, "cap what a sandbox may spend (an API key may only lower it)")
+    sc.add_argument("id")
+    sc.add_argument("dollars", help="a dollar amount, or none")
     return p
 
 
