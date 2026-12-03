@@ -80,6 +80,8 @@ sbx.files.list("data")
 sbx.spawn("python3 -m http.server 8000")
 port = sbx.ports.expose(8000)           # private: port["shareUrl"] signs a browser in
 sbx.ports.expose(3000, "public")        # anyone with the URL
+sbx.ports.expose(5173, "public", expires_in="24h")  # stops answering in 24 hours
+link = sbx.ports.link(8000, expires_in="1h")       # a private link that works for an hour
 print(sbx.host(8000))                   # 8000-sbx-....quietrobot.dev
 
 sbx.pause()                             # memory and processes kept, not billed
@@ -154,6 +156,7 @@ qr shell sbx_123                                          # an interactive termi
 echo "1 + 1" | qr code sbx_123                            # the notebook kernel (or a .py file)
 qr cp ./src sbx_123:app && qr cp sbx_123:app/dist ./dist # files or whole folders
 qr expose sbx_123 8000                                    # prints the preview URL
+qr link sbx_123 8000 --expires 1h                         # a private link that expires
 qr pause sbx_123 && qr resume sbx_123
 qr snapshot sbx_123 --name with-deps
 qr fork sbx_123 --count 3
