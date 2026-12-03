@@ -143,8 +143,10 @@ await sbx.files.write('/home/sandbox/suite/tests/home.e2e.ts', test);
 const run = await sbx.exec('cd ~/suite && e2e run', { timeoutMs: 600_000 });
 ```
 
-In the sandbox the web engine launches the template's Chromium itself; pass it
-the sandbox's outbound proxy: `web({ launch: { args: process.env.HTTPS_PROXY ? [`--proxy-server=${process.env.HTTPS_PROXY}`] : [] } })`.
+A plain `web()` works there: the web engine launches the template's Chromium,
+which follows the sandbox's outbound proxy from the environment. To reuse one
+browser across runs instead, start it with `qr-cdp start` and attach to it:
+`web({ connect: { cdpEndpoint: async () => 'http://127.0.0.1:9222' } })`.
 
 ## License
 
