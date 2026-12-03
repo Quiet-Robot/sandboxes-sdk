@@ -467,13 +467,14 @@ export function createServer(opts: ServerOptions = {}) {
     "rewind_sandbox",
     {
       title: "Rewind to a snapshot",
-      description: "Puts the sandbox's files back as they were in a snapshot (the latest by default). Useful to undo a failed attempt.",
+      description:
+        "Puts the sandbox's files back as they were in a snapshot (the latest by default). Useful to undo a failed attempt. Running programs keep running, except template services such as Postgres, which are stopped for the rewind and started again.",
       inputSchema: { sandboxId: sid, snapshotId: z.string().optional(), saveCurrent: z.boolean().optional() },
     },
     async (a) => {
       try {
         const r = await (await sandbox(a.sandboxId)).rewind({ snapshotId: a.snapshotId, saveCurrent: a.saveCurrent });
-        return json({ status: r.sandbox.status, savedSnapshot: r.savedSnapshot?.id });
+        return json({ status: r.sandbox.status, savedSnapshot: r.savedSnapshot?.id, restarted: r.restarted, warnings: r.warnings });
       } catch (e) {
         return failure(e);
       }

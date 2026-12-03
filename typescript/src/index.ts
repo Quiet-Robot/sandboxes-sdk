@@ -190,6 +190,17 @@ export interface VolumeInfo {
   [k: string]: unknown;
 }
 
+/** What rewind() did. */
+export interface RewindResult {
+  sandbox: SandboxInfo;
+  /** With saveCurrent: the files as they were just before, to rewind back to. */
+  savedSnapshot: SnapshotInfo | null;
+  /** Template services (such as Postgres) stopped for the rewind and started again. */
+  restarted?: string[];
+  /** A service that didn't start again, and the command that starts it. */
+  warnings?: string[];
+}
+
 export interface PortInfo {
   port: number;
   access: "private" | "public";
@@ -976,17 +987,29 @@ export class Sandbox {
   async resize(size: { cpuClass?: CreateOptions["cpuClass"]; cpus?: CreateOptions["cpus"]; memoryMb?: number }): Promise<Sandbox> {
     if (!size.cpuClass && !size.cpus && !size.memoryMb) throw new Error("resize: give cpuClass, cpus or memoryMb");
     const wasPaused = (await this.refresh()).status === "paused";
-    const r = await this.fork({ name: this.info.name ?? undefined, cpuClass: size.cpuClass, cpus: size.cpus, memoryMb: size.memoryMb });
-    const copy = r.sandboxes[0];
-    if (!copy) throw new Error("resize: the resized copy couldn't be started; the original is unchanged");
+    const fork = () => this.fork({ name: this.info.name ?? undefined, cpuClass: size.cpuClass, cpus: size.cpus, memoryMb: size.memoryMb });
+    let copy: Sandbox | undefined;
+    try {
+      // A copy that fails to boot is tried once more before giving up.
+      copy = (await fork().catch((e) => (e instanceof SandboxesError && e.code === "start_failed" ? fork() : Promise.reject(e)))).sandboxes[0];
+    } catch (e) {
+      // The failed copy is left in status error; the sandbox being resized is untouched.
+      const why = e instanceof SandboxesError ? `${e.code}: ${e.message}` : e instanceof Error ? e.message : String(e);
+      throw new SandboxesError(
+        e instanceof SandboxesError ? e.status : 502,
+        "resize_failed",
+        `The resized copy couldn't be started (${why}). ${this.id} is unchanged and still ${(await this.refresh().catch(() => this.info)).status}; try the resize again.`,
+      );
+    }
+    if (!copy) throw new SandboxesError(502, "resize_failed", `The resized copy couldn't be started. ${this.id} is unchanged; try the resize again.`);
     await this.destroy();
     if (wasPaused) await copy.pause();
     return copy;
   }
 
   /** Puts the files back as they were in a snapshot (the latest one by default). saveCurrent keeps a snapshot of now first. */
-  async rewind(opts: { snapshotId?: string; saveCurrent?: boolean } = {}): Promise<{ sandbox: SandboxInfo; savedSnapshot: SnapshotInfo | null }> {
-    const r = await this.client.request<{ sandbox: SandboxInfo; savedSnapshot: SnapshotInfo | null }>("POST", this.path("/rewind"), opts);
+  async rewind(opts: { snapshotId?: string; saveCurrent?: boolean } = {}): Promise<RewindResult> {
+    const r = await this.client.request<RewindResult>("POST", this.path("/rewind"), opts);
     this.info = r.sandbox;
     this.kernelReady = false;
     return r;
