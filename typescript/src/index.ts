@@ -193,9 +193,11 @@ export interface VolumeInfo {
 export interface PortInfo {
   port: number;
   access: "private" | "public";
-  /** The preview URL. A private one needs the token (header X-QR-Preview-Token) or shareUrl. */
+  /** The address's name, e.g. "meeting-meter-k7qm2x". */
+  name?: string | null;
+  /** The preview URL, e.g. https://meeting-meter-k7qm2x.quietrobot.dev. A private one needs shareUrl or the token (header X-QR-Preview-Token). */
   url: string;
-  /** Private ports: a link that signs a browser in. Null once the port has expired. */
+  /** The link to give people. Private: a short link (https://s.quietrobot.dev/...) that signs a browser in and lands on url. Public: url. Null once the port has expired. */
   shareUrl?: string | null;
   token?: string | null;
   /** When the port stops answering (ISO 8601), or null for never. */
@@ -211,13 +213,35 @@ export type Expiry = { expiresIn: string | number } | { expiresAt: string | Date
 export interface PortSpec {
   port: number;
   access?: "private" | "public";
+  /** Words for the address, such as "meeting-meter" (a short random tail is added). Left out: the port keeps its address. */
+  name?: string;
   expiresIn?: string | number;
   expiresAt?: string | Date | null;
+}
+
+/** expose() options: the words of the address, and when it stops answering. */
+export interface ExposeOptions {
+  name?: string;
+  expiresIn?: string | number;
+  expiresAt?: string | Date | null;
+}
+
+/** One of a private port's short links, from ports.links(). */
+export interface PortLinkInfo {
+  code: string;
+  shareUrl: string;
+  /** The port's own link (its shareUrl); revoking it gives the port a new one. */
+  standing: boolean;
+  expiresAt: string | null;
+  expired: boolean;
+  createdAt: string;
 }
 
 /** A private link to one port, from ports.link(). */
 export interface PortLink {
   port: number;
+  /** The link's code, for ports.revokeLink(). */
+  code: string;
   url: string;
   shareUrl: string;
   token: string;
@@ -844,7 +868,8 @@ export class Sandbox {
 
   /**
    * Preview URLs for web servers in the sandbox: https://<port>-<id>.quietrobot.dev.
-   * Private ports need the token or the share link; public ones are open to anyone.
+   * Each port gets a readable address, https://<name>.quietrobot.dev. Private ports open with
+   * their short share link (https://s.quietrobot.dev/...) or the token; public ones are open to anyone.
    * A port or a link can expire; nothing does unless you say so.
    */
   readonly ports = {
@@ -856,16 +881,19 @@ export class Sandbox {
     /** Replaces the exposed ports. rotate: true revokes every private link shared before. */
     set: async (ports: PortSpec[], opts: { rotate?: boolean } = {}): Promise<PortInfo[]> => {
       const r = await this.client.request<{ domain?: string; ports: PortInfo[] }>("PUT", this.path("/ports"), {
-        ports: ports.map((p) => ({ port: p.port, access: p.access ?? "private", expiresIn: p.expiresIn, expiresAt: isoTime(p.expiresAt) })),
+        ports: ports.map((p) => ({ port: p.port, access: p.access ?? "private", name: p.name, expiresIn: p.expiresIn, expiresAt: isoTime(p.expiresAt) })),
         rotate: opts.rotate,
       });
       if (r.domain) this.client.previewDomain = r.domain;
       return r.ports;
     },
-    /** Exposes one port (keeping the others and their expiry) and returns its URL. expiry: when it stops answering. */
-    expose: async (port: number, access: "private" | "public" = "private", expiry?: Expiry): Promise<PortInfo> => {
+    /**
+     * Exposes one port (keeping the others and their expiry) and returns its URL.
+     * opts: name ("meeting-meter") picks the words of its address; expiresIn or expiresAt, when it stops answering.
+     */
+    expose: async (port: number, access: "private" | "public" = "private", opts?: Expiry | ExposeOptions): Promise<PortInfo> => {
       const cur = (await this.ports.list()).filter((p) => p.port !== port).map((p) => ({ port: p.port, access: p.access }));
-      const next = await this.ports.set([...cur, { port, access, ...expiry }]);
+      const next = await this.ports.set([...cur, { port, access, ...(opts as ExposeOptions | undefined) }]);
       return next.find((p) => p.port === port)!;
     },
     /** Stops exposing one port. */
@@ -873,7 +901,13 @@ export class Sandbox {
       const cur = (await this.ports.list()).filter((p) => p.port !== port).map((p) => ({ port: p.port, access: p.access }));
       return this.ports.set(cur);
     },
-    /** A private link to one port that stops working at its own time (never later than the port's). rotate revokes it. */
+    /** A private port's short links: its standing one (its shareUrl) and any made with link(). */
+    links: async (port: number): Promise<PortLinkInfo[]> =>
+      (await this.client.request<{ port: number; links: PortLinkInfo[] }>("GET", this.path(`/ports/${port}/links`))).links,
+    /** Revokes one short link at once, also for browsers it already signed in. */
+    revokeLink: (port: number, code: string): Promise<{ revoked: string }> =>
+      this.client.request<{ revoked: string }>("DELETE", this.path(`/ports/${port}/links/${enc(code)}`)),
+    /** A private short link to one port that stops working at its own time (never later than the port's). revokeLink or rotate revokes it. */
     link: (port: number, expiry?: Expiry): Promise<PortLink> => {
       const e = expiry as { expiresIn?: string | number; expiresAt?: string | Date } | undefined;
       return this.client.request<PortLink>("POST", this.path(`/ports/${port}/links`), { expiresIn: e?.expiresIn, expiresAt: isoTime(e?.expiresAt) });
