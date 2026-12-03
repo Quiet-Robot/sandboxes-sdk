@@ -26,8 +26,31 @@ const clip = (s: string | null | undefined) => {
 
 function failure(e: unknown): Text {
   if (e instanceof CommandDeniedError) return text(`Denied: ${e.message}. Don't retry it; try another way or ask the user.`, true);
-  if (e instanceof SandboxesError) return text(`Error ${e.status} ${e.code}: ${e.message}`, true);
-  return text(`Error: ${e instanceof Error ? e.message : String(e)}`, true);
+  if (e instanceof SandboxesError) return text(`Error ${e.status} ${e.code}: ${e.message || "no details"}`, true);
+  // Never an empty message: a timeout or a dropped connection can throw one.
+  const msg = e instanceof Error ? e.message || e.name : String(e);
+  return text(`Error: ${msg || "something went wrong with no details; check list_sandboxes before trying again"}`, true);
+}
+
+/**
+ * While a tool runs, a progress notification every few seconds (when the
+ * client asked for progress), so a client that times out on silence waits for
+ * a long install or a sandbox start.
+ */
+async function heartbeat<T>(extra: unknown, fn: () => Promise<T>): Promise<T> {
+  const x = extra as { _meta?: { progressToken?: string | number }; sendNotification?: (n: unknown) => Promise<void> } | undefined;
+  const token = x?._meta?.progressToken;
+  if (token === undefined || !x?.sendNotification) return fn();
+  let n = 0;
+  const timer = setInterval(() => {
+    n += 1;
+    void x.sendNotification!({ method: "notifications/progress", params: { progressToken: token, progress: n, message: "Still working" } }).catch(() => {});
+  }, 5000);
+  try {
+    return await fn();
+  } finally {
+    clearInterval(timer);
+  }
 }
 
 function execView(e: Execution) {
@@ -108,6 +131,11 @@ export function createServer(opts: ServerOptions = {}) {
         "it comes back as pending_approval with an executionId; check it later with get_command and never retry it to get around the rule.",
     },
   );
+
+  // Every tool runs inside heartbeat().
+  const register = server.registerTool.bind(server);
+  (server as { registerTool: unknown }).registerTool = ((name: string, config: unknown, cb: (...args: unknown[]) => Promise<unknown>) =>
+    register(name, config as never, ((a: unknown, extra: unknown) => heartbeat(extra, () => cb(a, extra))) as never)) as never;
 
   const sid = z.string().optional().describe("Sandbox id (sbx_...). Left out: the current sandbox, or a new one.");
 
@@ -198,11 +226,27 @@ export function createServer(opts: ServerOptions = {}) {
 
   server.registerTool(
     "list_sandboxes",
-    { title: "List sandboxes", description: "Lists the organization's sandboxes.", inputSchema: { status: z.enum(["running", "paused", "stopped"]).optional() }, annotations: { readOnlyHint: true } },
+    {
+      title: "List sandboxes",
+      description: "Lists the organization's sandboxes, newest first: running and paused ones unless you ask for another status. Up to 20 by default.",
+      inputSchema: {
+        status: z.enum(["running", "paused", "stopped", "all"]).optional().describe("Default: running and paused"),
+        limit: z.number().int().min(1).max(100).optional().describe("Default 20"),
+      },
+      annotations: { readOnlyHint: true },
+    },
     async (a) => {
       try {
-        const rows = await qr().list(a.status);
-        return json(rows.map((s) => ({ id: s.id, name: s.name, status: s.status, region: s.region, createdAt: s.createdAt, current: s.id === current || undefined })));
+        const limit = a.limit ?? 20;
+        const rows = a.status && a.status !== "all" ? await qr().list(a.status) : await qr().list();
+        const live = a.status ? rows : rows.filter((s) => s.status !== "stopped" && s.status !== "error");
+        const cur = await load();
+        return json({
+          sandboxes: live.slice(0, limit).map((s) => ({ id: s.id, name: s.name, status: s.status, region: s.region, createdAt: s.createdAt, current: s.id === cur || undefined })),
+          shown: Math.min(limit, live.length),
+          total: live.length,
+          note: live.length > limit ? `${live.length - limit} more; raise limit to see them` : undefined,
+        });
       } catch (e) {
         return failure(e);
       }
