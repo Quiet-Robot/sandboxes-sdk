@@ -96,7 +96,7 @@ class Sandboxes:
     def __init__(self, api_key: Optional[str] = None, base_url: Optional[str] = None, timeout: float = 120.0):
         self.api_key = api_key or os.environ.get("QR_API_KEY", "")
         if not self.api_key:
-            raise ValueError("Pass api_key or set QR_API_KEY")
+            raise ValueError("No API key. Set QR_API_KEY (or pass api_key). Create a key at https://quietrobot.ai/app/dashboard/keys")
         root = (base_url or os.environ.get("QR_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
         self.base = root + "/api/v1"
         self.timeout = timeout

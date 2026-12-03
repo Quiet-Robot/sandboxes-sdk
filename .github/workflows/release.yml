@@ -1,4 +1,4 @@
-# Releases the TypeScript SDK (npm), the Python SDK and qr CLI (PyPI), and
+# Releases the TypeScript SDK, the MCP server and the agent adapters (npm), the Python SDK and qr CLI (PyPI), and
 # standalone qr binaries (a GitHub release), all at one version.
 #
 #   Release:  push a tag v<version>, for example v0.1.0
@@ -48,20 +48,26 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Build and pack
-        working-directory: typescript
+      - name: Build and pack the SDK, the MCP server and the adapters
         run: |
-          npm install --no-save --no-package-lock typescript@5.9
-          npm pack
-      - name: Import the packed SDK
+          npm install --no-audit --no-fund
+          npm run build
+          mkdir -p packs
+          for d in typescript mcp ai; do (cd $d && npm pack --pack-destination ../packs); done
+          ls -l packs
+      - name: Install the packs the way a user would, and load each one
         run: |
           mkdir /tmp/try && cd /tmp/try && npm init -y >/dev/null
-          npm install "$GITHUB_WORKSPACE"/typescript/*.tgz
-          node -e "import('@quietrobot/sandboxes').then(m => { if (!m.Sandboxes || !m.DEFAULT_BASE_URL) process.exit(1); console.log('ok', m.DEFAULT_BASE_URL) })"
+          npm install --no-audit --no-fund "$GITHUB_WORKSPACE"/packs/*.tgz
+          node -e "import('@quietrobot/sandboxes').then(m => { if (!m.Sandboxes || !m.DEFAULT_BASE_URL) process.exit(1); console.log('sdk ok', m.DEFAULT_BASE_URL) })"
+          node -e "import('@quietrobot/sandboxes-mcp').then(m => { if (!m.createServer) process.exit(1); console.log('mcp ok') })"
+          node -e "import('@quietrobot/sandboxes-ai').then(m => { if (!Object.keys(m).length) process.exit(1); console.log('ai ok') })"
+          # The MCP server starts over stdio and lists its tools without an API key.
+          node "$GITHUB_WORKSPACE"/tests/mcp-handshake.mjs node_modules/.bin/quietrobot-sandboxes-mcp
       - uses: actions/upload-artifact@v4
         with:
           name: npm-package
-          path: typescript/*.tgz
+          path: packs/*.tgz
           if-no-files-found: error
 
   build-py:
@@ -144,8 +150,8 @@ jobs:
           registry-url: https://registry.npmjs.org
       - name: Publish to npm
         env:
-          # Only needed for the very first publish; after that npm trusted
-          # publishing (OIDC) is used and this secret can be deleted.
+          # Only needed for the first publish of each package; after that npm
+          # trusted publishing (OIDC) is used and this secret can be deleted.
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           VERSION: ${{ needs.check.outputs.version }}
           PRIVATE_REPO: ${{ github.event.repository.private }}
@@ -155,7 +161,16 @@ jobs:
           [[ "$VERSION" == *-* ]] && args+=(--tag next)
           # npm can only attach provenance to builds from a public repository.
           [[ "$PRIVATE_REPO" != "true" ]] && args+=(--provenance)
-          npm publish ./*.tgz "${args[@]}"
+          # The SDK first: the MCP server and the adapters depend on it.
+          # A package already at this version is skipped, so a failed run can be re-run.
+          for name in sandboxes sandboxes-mcp sandboxes-ai; do
+            tgz="quietrobot-$name-$VERSION.tgz"
+            if npm view "@quietrobot/$name@$VERSION" version >/dev/null 2>&1; then
+              echo "@quietrobot/$name@$VERSION is already on npm, skipping"
+              continue
+            fi
+            npm publish "./$tgz" "${args[@]}"
+          done
 
   publish-pypi:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -176,6 +191,8 @@ jobs:
         with:
           # Empty unless a token was added; trusted publishing is preferred.
           password: ${{ secrets.PYPI_API_TOKEN }}
+          # Lets a failed release be re-run after PyPI already took the files.
+          skip-existing: true
 
   github-release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -211,8 +228,23 @@ jobs:
           Quiet Robot Sandboxes SDKs and CLI $VERSION
 
           - TypeScript: \`npm install @quietrobot/sandboxes@$VERSION\`
+          - MCP server: \`npx -y @quietrobot/sandboxes-mcp@$VERSION\`
+          - Agent framework tools: \`npm install @quietrobot/sandboxes-ai@$VERSION\`
           - Python and the \`qr\` CLI: \`pip install quietrobot-sandboxes==$VERSION\` (or \`pipx install quietrobot-sandboxes\`)
           - Standalone \`qr\` binaries for Linux, macOS and Windows are attached below. Check them against SHA256SUMS.txt.
           NOTES
           gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "SDKs and CLI $VERSION" --notes-file notes.md "${pre[@]}"
+      - name: Point the action's major tag (v0, v1, ...) at this release
+        if: ${{ !contains(needs.check.outputs.version, '-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          major="v${VERSION%%.*}"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$major" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$major" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$major" -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          echo "$major -> $GITHUB_SHA (uses: $GITHUB_REPOSITORY/action@$major)"
