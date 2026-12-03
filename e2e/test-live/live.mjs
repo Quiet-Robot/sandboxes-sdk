@@ -41,6 +41,18 @@ async function e2eSandbox() {
   throw new Error(`qr-cdp never answered: ${log.stdout}`);
 }
 
+if (process.env.E2E_LIVE_DIAG) {
+  // Only show the e2e template's recent builds and the end of their logs.
+  const t = await qr.template("e2e");
+  console.log(JSON.stringify({ ...t, builds: undefined }, null, 1));
+  for (const b of (t.builds ?? []).slice(0, 3)) {
+    const full = await qr.templateBuild(b.id);
+    console.log(`\n--- build ${b.id} ${full.status} ${full.error ?? ""} started ${full.startedAt} ended ${full.endedAt}, log ${full.log?.length ?? "missing"} chars`);
+    console.log((full.log ?? "").split("\n").slice(-60).join("\n"));
+  }
+  process.exit(0);
+}
+
 try {
   await step("template builds", async () => {
     const t = await buildTemplate({ log: (l) => console.log(l), timeoutMs: 25 * 60_000 });
