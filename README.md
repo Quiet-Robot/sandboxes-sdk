@@ -14,6 +14,7 @@ reach, and commands your rules hold wait for a person to approve them.
 | `qr` command line | `pipx install quietrobot-sandboxes`, or a standalone binary from [Releases](../../releases) | [python/](python/README.md#command-line) |
 | MCP server (Claude Code, Cursor, Claude Desktop, any MCP client) | `npx -y @quietrobot/sandboxes-mcp` | [mcp/](mcp/README.md) |
 | Agent framework tools (Vercel AI SDK, OpenAI Agents SDK, LangChain, Mastra, ComputeSDK) | `npm install @quietrobot/sandboxes-ai` | [ai/](ai/README.md) |
+| Browsers for the e2e testing framework | `npm install @quietrobot/e2e` | [e2e/](e2e/README.md) |
 | GitHub Action | `uses: Quiet-Robot/sandboxes-sdk/action@v0` | [action/](action/README.md) |
 | Starter templates: coding agent, browser agent, data notebook | copy a folder | [templates/](templates/) |
 
@@ -87,6 +88,7 @@ Set `QR_API_KEY` instead of `E2B_API_KEY`. Covered: `Sandbox.create/connect/list
 | `python/` | The `quietrobot-sandboxes` package, its `e2b` and `integrations` modules, and the `qr` command line |
 | `mcp/` | The `@quietrobot/sandboxes-mcp` server |
 | `ai/` | The `@quietrobot/sandboxes-ai` framework tools |
+| `e2e/` | The `@quietrobot/e2e` browser provider for e2e, and the `e2e` template it boots |
 | `action/` | The GitHub Action |
 | `templates/` | Starter projects |
 | `tests/` | Live tests against the real service (they need a key and create sandboxes) |
