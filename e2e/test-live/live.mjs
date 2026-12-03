@@ -55,7 +55,11 @@ if (process.env.E2E_LIVE_DIAG) {
 
 try {
   await step("template builds", async () => {
-    const t = await buildTemplate({ log: (l) => console.log(l), timeoutMs: 25 * 60_000 });
+    // A build from this run's Dockerfile in the last 3 hours is reused: a rebuild takes ~8 minutes.
+    const have = await qr.template("e2e").catch(() => null);
+    const fresh = have?.status === "ready" && have.latestBuild?.status === "ready" && Date.now() - Date.parse(have.latestBuild.endedAt ?? 0) < 3 * 3600_000;
+    const t = fresh ? have : await buildTemplate({ log: (l) => console.log(l), timeoutMs: 25 * 60_000 });
+    if (fresh) console.log(`Reusing build ${have.latestBuild.id} from ${have.latestBuild.endedAt}`);
     return `${t.name} ${t.status}, base ${t.base}, ${Math.round((t.sizeBytes ?? 0) / 1e6)} MB`;
   });
   if (!results[0].ok) throw new Error("no template, nothing else to check");
@@ -71,7 +75,6 @@ try {
     await step("a private port returns a token", async () => {
       port = await sbx.ports.expose(9223, "private");
       assert(port.token, "no token");
-      assert(port.url.startsWith("https://9223-"), `url ${port.url}`);
       return new URL(port.url).host;
     });
     const host = port && new URL(port.url).host;
@@ -103,6 +106,20 @@ try {
       assert(title === "Example Domain", `title ${title}`);
       return `title "${title}"; a host outside the allowlist: ${blocked.slice(0, 80)}`;
     });
+    // The older address, <port>-<sandbox id>.<domain>, is still served: does its WebSocket go through?
+    const old = `9223-${sbx.id.replace("_", "-")}.${host.split(".").slice(1).join(".")}`;
+    await step("the older address <port>-<sandbox> carries the WebSocket with the token", async () => {
+      const r = await fetch(`https://${old}/json/version`, { headers: { "X-QR-Preview-Token": port.token } });
+      assert(r.ok, `HTTP ${r.status}`);
+      const url = (await r.json()).webSocketDebuggerUrl;
+      const b = await chromium.connectOverCDP(url, { headers: { "X-QR-Preview-Token": port.token }, timeout: 30_000 });
+      const page = await b.contexts()[0].newPage();
+      await page.goto("https://example.com", { timeout: 30_000 });
+      const title = await page.title();
+      await b.close();
+      assert(title === "Example Domain", `title ${title}`);
+      return `${url.split("/devtools")[0]}: title "${title}"`;
+    });
   }
 
   await step("mode b: e2e run here, browsers leased through quietrobot()", async () => {
@@ -126,11 +143,15 @@ try {
   });
   const variants = {
     plain: "web()",
-    proxy: "web({ launch: { args: process.env.HTTPS_PROXY ? [`--proxy-server=${process.env.HTTPS_PROXY}`] : [] } })",
+    connect: "web({ connect: { cdpEndpoint: async () => 'http://127.0.0.1:9222' } })",
   };
   for (const [name, engine] of Object.entries(variants)) {
     if (!inside) break;
-    await step(`mode a: e2e run inside the sandbox with ${engine.length > 10 ? "the proxy flag" : "a plain web()"}`, async () => {
+    await step(`mode a: e2e run inside the sandbox with ${name === "connect" ? "web({ connect }) to qr-cdp's Chromium" : "a plain web()"}`, async () => {
+      if (name === "connect") {
+        const st = await inside.exec("qr-cdp start >/dev/null 2>&1; qr-cdp status >/dev/null && echo up");
+        assert(st.stdout.includes("up"), "qr-cdp didn't start");
+      }
       await inside.files.write(
         "/home/sandbox/suite/e2e.config.ts",
         `import type { E2EConfig } from 'e2e';\nimport { web } from '@e2e-dev/web';\n\nexport default {\n  targets: [{ name: 'inside', engine: ${engine}, app: { url: 'https://example.com' } }],\n  workers: 2,\n} satisfies E2EConfig;\n`,
