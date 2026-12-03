@@ -7,6 +7,7 @@
     qr shell sbx_123                      # an interactive terminal
     qr cp ./src sbx_123:app               # copy a file or folder in (or out)
     qr expose sbx_123 3000                # a preview URL for a web server
+    qr link sbx_123 3000 --expires 1h     # a private link that stops working in an hour
     qr run --upload . -- npm test         # start, upload, run, clean up
     qr rm sbx_123
 
@@ -368,15 +369,26 @@ def cmd_cp(qr: Sandboxes, a: argparse.Namespace) -> int:
 
 def cmd_ports(qr: Sandboxes, a: argparse.Namespace) -> int:
     rows = qr.get(a.id).ports.list()
-    text = "\n".join(f"{p['port']:<6} {p['access']:<8} {p['url']}" + (f"\n       share: {p['shareUrl']}" if p.get("shareUrl") else "") for p in rows)
+    def when(p: dict) -> str:
+        return " (expired)" if p.get("expired") else (f" (expires {p['expiresAt']})" if p.get("expiresAt") else "")
+
+    text = "\n".join(f"{p['port']:<6} {p['access']:<8} {p['url']}{when(p)}" + (f"\n       share: {p['shareUrl']}" if p.get("shareUrl") else "") for p in rows)
     _print(a, rows, text or "No ports exposed.")
     return 0
 
 
 def cmd_expose(qr: Sandboxes, a: argparse.Namespace) -> int:
-    p = qr.get(a.id).ports.expose(a.port, "public" if a.public else "private")
+    p = qr.get(a.id).ports.expose(a.port, "public" if a.public else "private", expires_in=a.expires)
     text = p["url"] + (f"\nShare link (signs a browser in): {p['shareUrl']}" if p.get("shareUrl") else "")
+    if p.get("expiresAt"):
+        text += f"\nExpires {p['expiresAt']}"
     _print(a, p, text)
+    return 0
+
+
+def cmd_link(qr: Sandboxes, a: argparse.Namespace) -> int:
+    p = qr.get(a.id).ports.link(a.port, expires_in=a.expires)
+    _print(a, p, p["shareUrl"] + (f"\nExpires {p['expiresAt']}" if p.get("expiresAt") else ""))
     return 0
 
 
@@ -545,6 +557,11 @@ def parser() -> argparse.ArgumentParser:
     ex.add_argument("id")
     ex.add_argument("port", type=int)
     ex.add_argument("--public", action="store_true", help="anyone with the URL (default: needs the token or share link)")
+    ex.add_argument("--expires", help='stop answering after this long: 30m, 1h, 24h, 7d (default: never)')
+    lk = add("link", cmd_link, "make a private link to a port that expires")
+    lk.add_argument("id")
+    lk.add_argument("port", type=int)
+    lk.add_argument("--expires", default="24h", help="how long the link works: 30m, 1h, 24h, 7d (default 24h)")
     un = add("unexpose", cmd_unexpose, "stop exposing a port")
     un.add_argument("id")
     un.add_argument("port", type=int)
