@@ -852,6 +852,23 @@ class Sandbox:
         r["sandboxes"] = [Sandbox(self._client, s) for s in r.get("sandboxes") or []]
         return r
 
+    def resize(self, *, cpu_class: Optional[str] = None, cpus: Optional[int] = None, memory_mb: Optional[int] = None) -> "Sandbox":
+        """Gives this sandbox a new size. A sandbox can't change size in place, so this
+        copies it (fork with the new size), destroys the original and returns the copy:
+        a new id, the same files, name and rules. Processes and memory aren't carried
+        over. A paused original gives a paused copy."""
+        if not (cpu_class or cpus or memory_mb):
+            raise ValueError("resize: give cpu_class, cpus or memory_mb")
+        was_paused = self.refresh()["status"] == "paused"
+        r = self.fork(name=self.info.get("name"), cpu_class=cpu_class, cpus=cpus, memory_mb=memory_mb)
+        if not r["sandboxes"]:
+            raise SandboxesError(502, "fork_failed", "The resized copy couldn't be started; the original is unchanged")
+        copy = r["sandboxes"][0]
+        self.destroy()
+        if was_paused:
+            copy.pause()
+        return copy
+
     def rewind(self, snapshot_id: Optional[str] = None, save_current: Optional[bool] = None) -> Json:
         """Puts the files back as they were in a snapshot (the latest by default).
         save_current keeps a snapshot of now first. Returns {"sandbox", "savedSnapshot"}."""

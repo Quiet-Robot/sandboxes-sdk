@@ -86,7 +86,7 @@ sbx.pause()                             # memory and processes kept, not billed
 sbx.resume()
 snap = sbx.snapshot("with-deps")
 copies = sbx.fork(count=3)              # three copies of this machine, as it is now
-big = sbx.fork(cpus=4, memory_mb=8192)["sandboxes"][0]  # resize: a bigger copy
+big = sbx.resize(cpus=4, memory_mb=8192)  # running or paused: a copy at the new size, original destroyed
 sbx.rewind(snapshot_id=snap["id"])      # files back as they were in the snapshot
 fresh = qr.create(snapshot_id=snap["id"])
 ```
@@ -169,7 +169,7 @@ qr expose sbx_123 8000                                    # prints the preview U
 qr pause sbx_123 && qr resume sbx_123
 qr snapshot sbx_123 --name with-deps
 qr fork sbx_123 --count 3
-qr fork sbx_123 --cpus 4 --memory-mb 8192   # a bigger copy (how you resize)
+qr resize sbx_123 --cpus 4 --memory-mb 8192 # running or paused; prints the new id
 qr rewind sbx_123
 qr ls --status running
 qr metrics sbx_123

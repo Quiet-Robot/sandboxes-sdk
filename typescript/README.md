@@ -91,7 +91,7 @@ await sbx.pause();                                    // memory and processes ke
 await sbx.resume();
 const snap = await sbx.snapshot("with-deps");
 const copies = await sbx.fork({ count: 3 });          // three copies of this machine, as it is now
-const [big] = (await sbx.fork({ cpus: 4, memoryMb: 8192 })).sandboxes; // resize: a bigger copy
+const big = await sbx.resize({ cpus: 4, memoryMb: 8192 }); // running or paused: a copy at the new size, original destroyed
 await sbx.rewind({ snapshotId: snap.id });            // files back as they were in the snapshot
 const fresh = await qr.create({ snapshotId: snap.id });
 ```

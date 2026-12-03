@@ -143,6 +143,29 @@ try {
   await sbx.destroy().catch(() => {});
 }
 
+// Resize a paused sandbox: copied at the new size, original destroyed, copy stays paused.
+await step("resize paused", 240_000, async () => {
+  const src = await qr.create({ timeoutSec: 300, metadata: { purpose: "sdk-live-test" } });
+  let copy;
+  try {
+    await src.files.write("keep.txt", "kept");
+    await src.pause();
+    copy = await src.resize({ cpus: 2 }).catch((e) => {
+      if (e instanceof SandboxesError && e.code === "plan_limit") return null;
+      throw e;
+    });
+    if (!copy) return skip("resize paused", "this plan can't use 2 vCPUs");
+    ok("resize gives a new paused copy", copy.id !== src.id && copy.info.status === "paused" && copy.info.cpus === 2, `${copy.id} ${copy.info.status} ${copy.info.cpus}`);
+    const gone = await qr.get(src.id).then((s) => s.info.status, () => "gone");
+    ok("resize destroys the original", gone === "gone" || gone === "destroyed" || gone === "stopped", gone);
+    await copy.resume();
+    ok("resize keeps the files", (await copy.files.readText("keep.txt")) === "kept");
+  } finally {
+    await src.destroy().catch(() => {});
+    await copy?.destroy().catch(() => {});
+  }
+});
+
 // E2B mode
 const e = await E2B.create({ timeoutMs: 180_000 });
 await step("e2b", 180_000, async () => {

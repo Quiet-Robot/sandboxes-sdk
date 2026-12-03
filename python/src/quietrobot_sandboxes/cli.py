@@ -397,6 +397,15 @@ def cmd_fork(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0 if ids else 1
 
 
+def cmd_resize(qr: Sandboxes, a: argparse.Namespace) -> int:
+    if not (a.cpu_class or a.cpus or a.memory_mb):
+        print("qr: give --cpus, --memory-mb or --cpu-class", file=sys.stderr)
+        return 2
+    s = qr.get(a.id).resize(cpu_class=a.cpu_class, cpus=a.cpus, memory_mb=a.memory_mb)
+    _print(a, s.info, f"{a.id} is now {s.id} ({s.info.get('cpus')} vCPU, {s.info.get('memoryMb')} MB, {s.status})")
+    return 0
+
+
 def cmd_rewind(qr: Sandboxes, a: argparse.Namespace) -> int:
     r = qr.get(a.id).rewind(a.snapshot, a.save_current or None)
     saved = r.get("savedSnapshot")
@@ -643,6 +652,11 @@ def parser() -> argparse.ArgumentParser:
     fk.add_argument("--cpu-class", choices=["standard", "performance"], help="a different CPU class for the copies")
     fk.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16], help="a different size for the copies (how a sandbox is resized)")
     fk.add_argument("--memory-mb", type=int)
+    rz = add("resize", cmd_resize, "change a sandbox's size (copies it at the new size, then destroys the original; prints the new id)")
+    rz.add_argument("id")
+    rz.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16])
+    rz.add_argument("--memory-mb", type=int)
+    rz.add_argument("--cpu-class", choices=["standard", "performance"])
     rw = add("rewind", cmd_rewind, "put a sandbox's files back to a snapshot (the latest by default)")
     rw.add_argument("id")
     rw.add_argument("--snapshot")

@@ -357,6 +357,37 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "resize_sandbox",
+    {
+      title: "Resize a sandbox",
+      description:
+        "Gives a sandbox more or fewer vCPUs or memory, running or paused. It is copied at the new size and the original destroyed: the copy has a new id and the same files, but running processes stop. The copy becomes the current sandbox.",
+      inputSchema: {
+        sandboxId: sid,
+        cpus: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8), z.literal(16)]).optional(),
+        memoryMb: z.number().int().optional(),
+        cpuClass: z.enum(["standard", "performance"]).optional(),
+      },
+      annotations: { destructiveHint: true },
+    },
+    async (a) => {
+      try {
+        if (!a.sandboxId && !current) return text("No current sandbox.", true);
+        const s = await sandbox(a.sandboxId);
+        const copy = await s.resize({ cpus: a.cpus, memoryMb: a.memoryMb, cpuClass: a.cpuClass });
+        const wasOurs = started.delete(s.id);
+        known.delete(s.id);
+        if (wasOurs) started.set(copy.id, copy);
+        known.set(copy.id, copy);
+        current = copy.id;
+        return json({ previousId: s.id, id: copy.id, status: copy.info.status, cpus: copy.info.cpus, memoryMb: copy.info.memoryMb, cpuClass: copy.info.cpuClass });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "rewind_sandbox",
     {
       title: "Rewind to a snapshot",

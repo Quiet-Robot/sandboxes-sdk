@@ -900,6 +900,23 @@ export class Sandbox {
     return { snapshot: r.snapshot, sandboxes: r.sandboxes.map((s) => new Sandbox(this.client, s)), errors: r.errors ?? [] };
   }
 
+  /**
+   * Gives this sandbox a new size. A running or paused sandbox can't change size in
+   * place, so this copies it (fork with the new size), destroys the original and
+   * returns the copy: a new id, the same files, name and rules. Processes and memory
+   * aren't carried over. A paused original gives a paused copy.
+   */
+  async resize(size: { cpuClass?: CreateOptions["cpuClass"]; cpus?: CreateOptions["cpus"]; memoryMb?: number }): Promise<Sandbox> {
+    if (!size.cpuClass && !size.cpus && !size.memoryMb) throw new Error("resize: give cpuClass, cpus or memoryMb");
+    const wasPaused = (await this.refresh()).status === "paused";
+    const r = await this.fork({ name: this.info.name ?? undefined, cpuClass: size.cpuClass, cpus: size.cpus, memoryMb: size.memoryMb });
+    const copy = r.sandboxes[0];
+    if (!copy) throw new Error("resize: the resized copy couldn't be started; the original is unchanged");
+    await this.destroy();
+    if (wasPaused) await copy.pause();
+    return copy;
+  }
+
   /** Puts the files back as they were in a snapshot (the latest one by default). saveCurrent keeps a snapshot of now first. */
   async rewind(opts: { snapshotId?: string; saveCurrent?: boolean } = {}): Promise<{ sandbox: SandboxInfo; savedSnapshot: SnapshotInfo | null }> {
     const r = await this.client.request<{ sandbox: SandboxInfo; savedSnapshot: SnapshotInfo | null }>("POST", this.path("/rewind"), opts);
