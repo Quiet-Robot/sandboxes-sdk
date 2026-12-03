@@ -12,8 +12,9 @@ describe("the e2e template", () => {
     expect(froms.at(-1)).toBe("FROM quietrobot/browser");
     expect(TEMPLATE_DOCKERFILE).not.toMatch(/^(CMD|ENTRYPOINT)\b/m);
     expect(TEMPLATE_DOCKERFILE).not.toMatch(/^# syntax=/m);
-    // No build context: COPY only from heredocs.
-    for (const l of TEMPLATE_DOCKERFILE.split("\n").filter((l) => /^COPY\s/.test(l))) expect(l).toMatch(/<<'/);
+    // No build context, and one layer on a large base: a single RUN, no COPY or ADD.
+    expect(TEMPLATE_DOCKERFILE).not.toMatch(/^(COPY|ADD)\s/m);
+    expect(TEMPLATE_DOCKERFILE.match(/^RUN\s/gm)).toHaveLength(1);
   });
 
   it("pins the e2e and @e2e-dev/web this package is tested with", () => {
@@ -24,8 +25,8 @@ describe("the e2e template", () => {
   it("carries qr-cdp and its gateway word for word", () => {
     const qrCdp = readFileSync(new URL("../template/qr-cdp", import.meta.url), "utf8").trimEnd();
     const gateway = readFileSync(new URL("../template/gateway.mjs", import.meta.url), "utf8").trimEnd();
-    expect(TEMPLATE_DOCKERFILE).toContain(`<<'QR_CDP' /usr/local/bin/qr-cdp\n${qrCdp}\nQR_CDP\n`);
-    expect(TEMPLATE_DOCKERFILE).toContain(`<<'QR_CDP_GATEWAY' /usr/local/lib/qr-cdp-gateway.mjs\n${gateway}\nQR_CDP_GATEWAY`);
+    expect(TEMPLATE_DOCKERFILE).toContain(`cat > /usr/local/bin/qr-cdp <<'QR_CDP'\n${qrCdp}\nQR_CDP\n`);
+    expect(TEMPLATE_DOCKERFILE).toContain(`cat > /usr/local/lib/qr-cdp-gateway.mjs <<'QR_CDP_GATEWAY'\n${gateway}\nQR_CDP_GATEWAY\n`);
   });
 
   it("starts Chromium the way a preview link needs", () => {

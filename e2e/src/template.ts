@@ -23,12 +23,14 @@ export async function buildTemplate(
     log(`Building template ${name}...`);
     const t = await client.createTemplate({ name, dockerfile: TEMPLATE_DOCKERFILE, description: DESCRIPTION, wait: false });
     templateId = t.id;
-    buildId = t.builds?.[0]?.id ?? (await client.template(t.id)).builds?.[0]?.id;
+    buildId = (t as { latestBuild?: { id?: string } }).latestBuild?.id ?? (await client.template(t.id)).builds?.[0]?.id;
   } else {
     // A template keeps serving its last good image while a rebuild runs, so wait on the build itself.
     log(`Rebuilding template ${name} (${existing.id})...`);
     templateId = existing.id;
-    buildId = (await client.rebuildTemplate(existing.id, TEMPLATE_DOCKERFILE)).id;
+    // The API answers { build, warnings }; SDKs before 0.2.2 typed it as the build itself.
+    const r = (await client.rebuildTemplate(existing.id, TEMPLATE_DOCKERFILE)) as { build?: { id: string }; id?: string };
+    buildId = r.build?.id ?? r.id;
   }
   if (!buildId) return client.waitForTemplate(templateId, opts.timeoutMs);
   const deadline = Date.now() + (opts.timeoutMs ?? 30 * 60_000);

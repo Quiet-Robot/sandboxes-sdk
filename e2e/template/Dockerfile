@@ -7,6 +7,9 @@
 # there, not this file. Build it into your organization with
 #   npx @quietrobot/e2e template
 # or POST /api/v1/templates with { "name": "e2e", "dockerfile": <this file> }.
+#
+# Everything happens in one RUN, so the build adds one layer on top of a large
+# base image.
 FROM quietrobot/browser
 
 ARG E2E_VERSION=0.26.1
@@ -15,46 +18,44 @@ ARG E2E_WEB_VERSION=0.17.2
 # The CLI's anonymous usage reports would only wait on a blocked network.
 ENV E2E_TELEMETRY_DISABLED=1
 
+RUN <<'QR_SETUP'
+set -eu
+
 # e2e and @e2e-dev/web in /opt/e2e, reachable from any project: `e2e` is on
 # PATH, and /node_modules (the last folder Node.js looks in) links to them, so
 # a config anywhere can import 'e2e' and '@e2e-dev/web' without an install. A
 # project's own node_modules still wins. (/node_modules is a real folder: the
 # top level of a template's file system may only gain folders.)
-#
+mkdir -p /opt/e2e /node_modules
+cd /opt/e2e
+printf '{"name":"qr-e2e","private":true}\n' > package.json
+npm install --no-fund --no-audit --save-exact "e2e@${E2E_VERSION}" "@e2e-dev/web@${E2E_WEB_VERSION}"
+npm cache clean --force
+ln -s /opt/e2e/node_modules/e2e /node_modules/e2e
+ln -s /opt/e2e/node_modules/@e2e-dev /node_modules/@e2e-dev
+ln -s /opt/e2e/node_modules/.bin/e2e /usr/local/bin/e2e
+
 # @e2e-dev/web pins its own playwright-core. When that Playwright's Chromium
 # build is already in /opt/ms-playwright (from the browser template's
 # Playwright) nothing is downloaded; otherwise the matching build is added
 # next to it, and the template's own Playwright keeps its Chromium.
-RUN set -eu \
-    && mkdir -p /opt/e2e && cd /opt/e2e \
-    && printf '{"name":"qr-e2e","private":true}\n' > package.json \
-    && npm install --no-fund --no-audit --save-exact "e2e@${E2E_VERSION}" "@e2e-dev/web@${E2E_WEB_VERSION}" \
-    && npm cache clean --force \
-    && mkdir -p /node_modules \
-    && ln -s /opt/e2e/node_modules/e2e /node_modules/e2e \
-    && ln -s /opt/e2e/node_modules/@e2e-dev /node_modules/@e2e-dev \
-    && ln -s /opt/e2e/node_modules/.bin/e2e /usr/local/bin/e2e \
-    && export PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
-    && pw=$(cd /opt/e2e/node_modules/@e2e-dev/web && node -p "require.resolve('playwright-core/package.json')") \
-    && missing=$(node -e ' \
-         const fs = require("fs"), path = require("path"); \
-         const pw = path.dirname(process.argv[1]); \
-         const { browsers } = require(path.join(pw, "browsers.json")); \
-         const want = browsers.filter((b) => b.name === "chromium" || b.name === "chromium-headless-shell"); \
-         const gone = want.filter((b) => !fs.existsSync(path.join("/opt/ms-playwright", b.name.replace(/-/g, "_") + "-" + b.revision))); \
-         console.log(gone.map((b) => b.name).join(" ")); \
-       ' "$pw") \
-    && if [ -n "$missing" ]; then \
-         echo "Adding the Chromium build @e2e-dev/web's Playwright needs: $missing"; \
-         node "$(dirname "$pw")/cli.js" install $missing; \
-       else \
-         echo "@e2e-dev/web's Playwright uses the Chromium already installed"; \
-       fi \
-    && chmod -R a+rX /opt/e2e /opt/ms-playwright \
-    && rm -rf /root/.cache /root/.npm \
-    && e2e --version
+export PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+pw=$(cd /opt/e2e/node_modules/@e2e-dev/web && node -p "require.resolve('playwright-core/package.json')")
+missing=$(node -e '
+  const fs = require("fs"), path = require("path");
+  const { browsers } = require(path.join(path.dirname(process.argv[1]), "browsers.json"));
+  const want = browsers.filter((b) => b.name === "chromium" || b.name === "chromium-headless-shell");
+  const gone = want.filter((b) => !fs.existsSync(path.join("/opt/ms-playwright", b.name.replace(/-/g, "_") + "-" + b.revision)));
+  console.log(gone.map((b) => b.name).join(" "));
+' "$pw")
+if [ -n "$missing" ]; then
+  echo "Adding the Chromium build @e2e-dev/web's Playwright needs: $missing"
+  node "$(dirname "$pw")/cli.js" install $missing
+else
+  echo "@e2e-dev/web's Playwright uses the Chromium already installed"
+fi
 
-COPY --chmod=0755 <<'QR_CDP' /usr/local/bin/qr-cdp
+cat > /usr/local/bin/qr-cdp <<'QR_CDP'
 #!/bin/sh
 # e2e template: headless Chromium that a test runner outside the sandbox can
 # drive over the Chrome DevTools Protocol (CDP).
@@ -120,8 +121,7 @@ case "${1:-}" in
   *) echo "usage: qr-cdp start | status | stop" >&2; exit 2 ;;
 esac
 QR_CDP
-
-COPY --chmod=0644 <<'QR_CDP_GATEWAY' /usr/local/lib/qr-cdp-gateway.mjs
+cat > /usr/local/lib/qr-cdp-gateway.mjs <<'QR_CDP_GATEWAY'
 // qr-cdp's gateway: Chromium's DevTools endpoint (127.0.0.1:9222) served on
 // 0.0.0.0:9223, so a preview link can reach it.
 //
@@ -248,3 +248,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   });
 }
 QR_CDP_GATEWAY
+chmod 0755 /usr/local/bin/qr-cdp
+chmod 0644 /usr/local/lib/qr-cdp-gateway.mjs
+
+chmod -R a+rX /opt/e2e /opt/ms-playwright
+rm -rf /root/.cache /root/.npm
+e2e --version
+QR_SETUP
