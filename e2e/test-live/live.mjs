@@ -46,6 +46,7 @@ try {
     const t = await buildTemplate({ log: (l) => console.log(l), timeoutMs: 25 * 60_000 });
     return `${t.name} ${t.status}, base ${t.base}, ${Math.round((t.sizeBytes ?? 0) / 1e6)} MB`;
   });
+  if (!results[0].ok) throw new Error("no template, nothing else to check");
 
   let sbx, port;
   await step("sandbox starts and qr-cdp answers", async () => {

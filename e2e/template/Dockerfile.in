@@ -16,9 +16,10 @@ ARG E2E_WEB_VERSION=@@E2E_WEB_VERSION@@
 ENV E2E_TELEMETRY_DISABLED=1
 
 # e2e and @e2e-dev/web in /opt/e2e, reachable from any project: `e2e` is on
-# PATH, and /node_modules (the last folder Node.js looks in) points at
-# /opt/e2e/node_modules, so a config anywhere can import 'e2e' and
-# '@e2e-dev/web' without an install. A project's own node_modules still wins.
+# PATH, and /node_modules (the last folder Node.js looks in) links to them, so
+# a config anywhere can import 'e2e' and '@e2e-dev/web' without an install. A
+# project's own node_modules still wins. (/node_modules is a real folder: the
+# top level of a template's file system may only gain folders.)
 #
 # @e2e-dev/web pins its own playwright-core. When that Playwright's Chromium
 # build is already in /opt/ms-playwright (from the browser template's
@@ -29,7 +30,9 @@ RUN set -eu \
     && printf '{"name":"qr-e2e","private":true}\n' > package.json \
     && npm install --no-fund --no-audit --save-exact "e2e@${E2E_VERSION}" "@e2e-dev/web@${E2E_WEB_VERSION}" \
     && npm cache clean --force \
-    && ln -s /opt/e2e/node_modules /node_modules \
+    && mkdir -p /node_modules \
+    && ln -s /opt/e2e/node_modules/e2e /node_modules/e2e \
+    && ln -s /opt/e2e/node_modules/@e2e-dev /node_modules/@e2e-dev \
     && ln -s /opt/e2e/node_modules/.bin/e2e /usr/local/bin/e2e \
     && export PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
     && pw=$(cd /opt/e2e/node_modules/@e2e-dev/web && node -p "require.resolve('playwright-core/package.json')") \

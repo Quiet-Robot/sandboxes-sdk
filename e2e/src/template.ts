@@ -17,18 +17,28 @@ export async function buildTemplate(
     if (e instanceof SandboxesError && e.status === 404) return null;
     throw e;
   });
+  let templateId: string;
+  let buildId: string | undefined;
   if (!existing) {
     log(`Building template ${name}...`);
     const t = await client.createTemplate({ name, dockerfile: TEMPLATE_DOCKERFILE, description: DESCRIPTION, wait: false });
-    return client.waitForTemplate(t.id, opts.timeoutMs);
+    templateId = t.id;
+    buildId = t.builds?.[0]?.id ?? (await client.template(t.id)).builds?.[0]?.id;
+  } else {
+    // A template keeps serving its last good image while a rebuild runs, so wait on the build itself.
+    log(`Rebuilding template ${name} (${existing.id})...`);
+    templateId = existing.id;
+    buildId = (await client.rebuildTemplate(existing.id, TEMPLATE_DOCKERFILE)).id;
   }
-  // A template keeps serving its last good image while a rebuild runs, so wait on the build itself.
-  log(`Rebuilding template ${name} (${existing.id})...`);
-  const build = await client.rebuildTemplate(existing.id, TEMPLATE_DOCKERFILE);
+  if (!buildId) return client.waitForTemplate(templateId, opts.timeoutMs);
   const deadline = Date.now() + (opts.timeoutMs ?? 30 * 60_000);
-  for (let b = build; ; b = await client.templateBuild(build.id)) {
-    if (b.status === "ready") return client.template(existing.id);
-    if (b.status === "failed" || b.status === "cancelled") throw new SandboxesError(422, "build_failed", b.error ?? `Template ${name} failed to build`);
+  for (;;) {
+    const b = await client.templateBuild(buildId);
+    if (b.status === "ready") return client.template(templateId);
+    if (b.status === "failed" || b.status === "cancelled") {
+      const tail = (b.log ?? "").trim().split("\n").slice(-40).join("\n");
+      throw new SandboxesError(422, "build_failed", `${b.error ?? `Template ${name} failed to build`}${tail ? `\n${tail}` : ""}`);
+    }
     if (Date.now() > deadline) throw new SandboxesError(408, "build_timeout", `Template ${name} is still building`);
     await new Promise((r) => setTimeout(r, 5000));
   }
