@@ -5,26 +5,33 @@ One tag releases everything at one version:
 | What | Where | Package |
 | --- | --- | --- |
 | TypeScript SDK | npm | `@quietrobot/sandboxes` |
+| MCP server | npm | `@quietrobot/sandboxes-mcp` |
+| Agent framework tools | npm | `@quietrobot/sandboxes-ai` |
 | Python SDK and the `qr` CLI | PyPI | `quietrobot-sandboxes` |
 | Standalone `qr` binaries (Linux x64/arm64, macOS arm64/x64, Windows x64) | GitHub release | `qr-<platform>`, with `SHA256SUMS.txt` |
+| GitHub Action | this repository | `Quiet-Robot/sandboxes-sdk/action@v0`: the `v0` tag moves to each full release |
 
 The workflow is `.github/workflows/release.yml`. Every pull request runs the
 same builds in `check.yml`, so a release does not find a broken build.
 
-A release refuses to start unless both packages carry the tag's version and
+A release refuses to start unless every package carries the tag's version and
 the SDKs' default address answers `/api/v1/openapi.json`. To change that
 address, run `scripts/set-sdk-base-url.sh https://new-address` and merge it
 before tagging.
 
 ## One-time setup
 
-1. **npm**: the `@quietrobot` organization owns the package. npm only lets a
-   package use trusted publishing once it exists, so the first publish uses a
-   granular access token (read and write on `@quietrobot`, "bypass two-factor
-   authentication" on, short expiry) saved as the Actions secret `NPM_TOKEN`.
-   Then add a trusted publisher on the package's settings page (GitHub
-   Actions, organization `Quiet-Robot`, repository `sandboxes-sdk`, workflow
-   `release.yml`, environment `npm`) and delete the secret and the token.
+0. **Make this repository public** first: npm provenance, the standalone
+   binaries' download links and `uses: Quiet-Robot/sandboxes-sdk/action@v0`
+   all need it.
+1. **npm**: the `@quietrobot` organization owns the three packages. npm only
+   lets a package use trusted publishing once it exists, so the first publish
+   uses a granular access token (read and write on `@quietrobot`, "bypass
+   two-factor authentication" on, 7-day expiry) saved as the Actions secret
+   `NPM_TOKEN`. Then, on each package's settings page, add a trusted publisher
+   (GitHub Actions, organization `Quiet-Robot`, repository `sandboxes-sdk`,
+   workflow `release.yml`, environment `npm`) and delete the secret and the
+   token.
 2. **PyPI**: add a trusted publisher (a pending one before the first release)
    for project `quietrobot-sandboxes`, owner `Quiet-Robot`, repository
    `sandboxes-sdk`, workflow `release.yml`, environment `pypi`. No token is
@@ -52,7 +59,21 @@ tag (so `npm install` still gets the last full release) and is marked as a
 pre-release on GitHub. PyPI treats it as a pre-release on its own.
 
 A published version can't be replaced on either registry. To fix a bad
-release, publish the next version.
+release, publish the next version. A release that failed halfway can be
+re-run: packages already at that version are skipped.
+
+## Check a release
+
+```sh
+npm view @quietrobot/sandboxes version
+npm view @quietrobot/sandboxes-mcp version
+npm view @quietrobot/sandboxes-ai version
+pip index versions quietrobot-sandboxes
+```
+
+Before tagging, `QR_API_KEY=... bash tests/fresh-install.sh` installs every
+package from the files a release would publish into empty folders and runs
+QUICKSTART.md word for word against the live API.
 
 ## Not done yet
 

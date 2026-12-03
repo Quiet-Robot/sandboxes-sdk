@@ -235,3 +235,16 @@ jobs:
           NOTES
           gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "SDKs and CLI $VERSION" --notes-file notes.md "${pre[@]}"
+      - name: Point the action's major tag (v0, v1, ...) at this release
+        if: ${{ !contains(needs.check.outputs.version, '-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          major="v${VERSION%%.*}"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$major" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$major" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$major" -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          echo "$major -> $GITHUB_SHA (uses: $GITHUB_REPOSITORY/action@$major)"
