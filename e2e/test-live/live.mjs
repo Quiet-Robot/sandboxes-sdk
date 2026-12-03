@@ -106,6 +106,42 @@ try {
       assert(title === "Example Domain", `title ${title}`);
       return `title "${title}"; a host outside the allowlist: ${blocked.slice(0, 80)}`;
     });
+    // Where a WebSocket stops: the edge's answer to a raw handshake, then the gateway's from inside.
+    const wsPath = ws ? new URL(ws).pathname : "/devtools/browser/x";
+    await step("diag: the edge's answer to a raw WebSocket handshake with the token", async () => {
+      const https = await import("node:https");
+      const t0 = Date.now();
+      const out = await new Promise((resolve) => {
+        const r = https.request({ host, path: wsPath, headers: { Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==", "X-QR-Preview-Token": port.token } });
+        r.on("upgrade", (res, sock) => (sock.destroy(), resolve(`101 after ${Date.now() - t0} ms`)));
+        r.on("response", (res) => {
+          let b = "";
+          res.on("data", (c) => (b += c));
+          res.on("end", () => resolve(`${res.statusCode} after ${Date.now() - t0} ms; server ${res.headers.server ?? "-"}; cf-ray ${res.headers["cf-ray"] ? "yes" : "no"}; body ${JSON.stringify(b.slice(0, 200))}`));
+        });
+        r.on("error", (e) => resolve(`error ${e.message} after ${Date.now() - t0} ms`));
+        r.setTimeout(40_000, () => r.destroy(new Error("timeout")));
+        r.end();
+      });
+      console.log(`  ${out}`);
+      assert(out.startsWith("101"), out);
+      return out;
+    });
+    await step("diag: the gateway's upgrade inside the sandbox, sent the way the agent sends it", async () => {
+      const e = await sbx.exec(`curl -sS -i --max-time 3 -H 'Host: 127.0.0.1:9223' -H 'X-QR-Tunnel: open' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Connection: Upgrade' -H 'Upgrade: websocket' http://127.0.0.1:9223${wsPath} 2>&1 | head -4; tail -n 5 /tmp/qr-cdp/gateway.log 2>/dev/null`);
+      const out = (e.stdout ?? "").replace(/\r/g, "");
+      console.log(out);
+      assert(/^HTTP\/1\.1 101/m.test(out), out.split("\n")[0]);
+      return out.split("\n")[0];
+    });
+    await step("diag: Chromium in the sandbox loads example.com", async () => {
+      const js = `const { chromium } = require('/opt/e2e/node_modules/playwright-core'); (async () => { const b = await chromium.connectOverCDP('http://127.0.0.1:9222'); const p = await b.contexts()[0].newPage(); try { await p.goto('https://example.com', { timeout: 20000 }); console.log('title', await p.title()); } catch (e) { console.log('goto', e.message.split('\\n')[0]); } await b.close(); })();`;
+      await sbx.files.write("/tmp/goto.cjs", js);
+      const e = await sbx.exec("node /tmp/goto.cjs 2>&1; ps -eo args | grep -o -- '--proxy-server=[a-z]*://[^ ]*' | sed 's#//[^@ ]*@#//***@#' | head -1; echo \"proxy env: $(echo ${HTTPS_PROXY:-none} | sed 's#//[^@]*@#//***@#')\"; curl -sS -o /dev/null -w 'curl %{http_code}\\n' https://example.com 2>&1 | tail -1", { timeoutMs: 60_000 });
+      console.log(e.stdout);
+      assert(/title Example Domain/.test(e.stdout ?? ""), (e.stdout ?? "").split("\n")[0]);
+      return "ok";
+    });
     // The older address, <port>-<sandbox id>.<domain>, is still served: does its WebSocket go through?
     const old = `9223-${sbx.id.replace("_", "-")}.${host.split(".").slice(1).join(".")}`;
     await step("the older address <port>-<sandbox> carries the WebSocket with the token", async () => {
