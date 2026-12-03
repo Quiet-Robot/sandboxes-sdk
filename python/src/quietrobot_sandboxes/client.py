@@ -244,7 +244,10 @@ class Sandboxes:
         volumes: Optional[List[Json]] = None,
     ) -> "Sandbox":
         """Starts a sandbox. egress is {"mode": "deny"|"allowlist"|"open", "allow": [...], "deny": [...],
-        "maxMode": ...}. Rules are domains, IP addresses or CIDR ranges with an optional port.
+        "lock": bool, "maxMode": ...}. Rules are domains, IP addresses or CIDR ranges with an optional
+        port. Left out, your organization's default is used (allowlist with package sites for new
+        organizations). The rules can later be widened with set_egress to anything your plan allows,
+        unless lock is true (copies keep the lock) or maxMode sets a narrower ceiling.
 
         run is a first command (a string, or {"cmd", "cwd", "env", "timeoutMs"})
         run in the same request; its result is in sandbox.info["run"].
@@ -757,13 +760,30 @@ class Sandbox:
         name: Optional[str] = None,
         env: Optional[Dict[str, str]] = None,
         timeout_sec: Optional[int] = None,
+        cpu_class: Optional[str] = None,
+        cpus: Optional[int] = None,
+        memory_mb: Optional[int] = None,
+        egress: Optional[Json] = None,
     ) -> Json:
         """Snapshots this sandbox (or uses snapshot_id) and starts up to 10 copies.
+        cpu_class, cpus and memory_mb give the copies a different size: this is how a
+        sandbox is resized (fork, then destroy the original). egress replaces the network
+        rules, for example wider than a locked original allows.
         Returns {"snapshot", "sandboxes": [Sandbox, ...], "errors"}."""
         r = self._client.request(
             "POST",
             f"/sandboxes/{_q(self.id)}/fork",
-            {"count": count, "snapshotId": snapshot_id, "name": name, "env": env, "timeoutSec": timeout_sec},
+            {
+                "count": count,
+                "snapshotId": snapshot_id,
+                "name": name,
+                "env": env,
+                "timeoutSec": timeout_sec,
+                "cpuClass": cpu_class,
+                "cpus": cpus,
+                "memoryMb": memory_mb,
+                "egress": egress,
+            },
         )
         r["sandboxes"] = [Sandbox(self._client, s) for s in r.get("sandboxes") or []]
         return r
@@ -800,7 +820,9 @@ class Sandbox:
         allow: Optional[List[str]] = None,
         deny: Optional[List[str]] = None,
     ) -> Json:
-        """Changes the network rules while the sandbox runs. Arguments left out keep their value."""
+        """Changes the network rules while the sandbox runs. Arguments left out keep their value.
+        Can widen up to the sandbox's maxMode; past it (a locked sandbox) the API answers
+        409 egress_too_wide: fork it with the new egress instead."""
         body: Json = {}
         if mode is not None:
             body["mode"] = mode

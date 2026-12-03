@@ -47,7 +47,8 @@ export interface SandboxInfo {
   warmStart: boolean;
   cpus: number;
   memoryMb: number;
-  egress: { mode: EgressMode; allow: string[]; deny: string[]; maxMode: EgressMode };
+  /** maxMode: the widest mode the rules can be switched to. locked: started with egress.lock, so it can never be widened. */
+  egress: { mode: EgressMode; allow: string[]; deny: string[]; maxMode: EgressMode; locked?: boolean };
   /** Names of the secrets this sandbox may use through the gateway. */
   secrets: string[];
   identity: { hosts: string[] };
@@ -184,7 +185,7 @@ export interface CodeRun {
 export interface CreateOptions {
   name?: string;
   template?: string;
-  /** standard = shared CPU (cheaper), performance = dedicated CPU (Team plan). */
+  /** standard = shared CPU (cheaper), performance = dedicated CPU (Pay as you go with a card). */
   cpuClass?: "standard" | "performance";
   cpus?: 1 | 2 | 4 | 8 | 16;
   memoryMb?: number;
@@ -207,9 +208,13 @@ export interface CreateOptions {
   /**
    * Network rules. allow and deny take domains (pypi.org, *.github.com), IP
    * addresses and CIDR ranges, with an optional port (db.example.com:5432).
-   * maxMode is the widest mode the sandbox may be switched to later.
+   * Left out, your organization's default (allowlist with package sites for
+   * new organizations). By default the rules can later be widened with
+   * setEgress to anything your plan allows; lock: true fixes them to what
+   * these rules need so they never can be (copies keep the lock). maxMode
+   * sets a narrower ceiling instead. Send lock or maxMode, not both.
    */
-  egress?: { mode?: EgressMode; allow?: string[]; deny?: string[]; maxMode?: EgressMode };
+  egress?: { mode?: EgressMode; allow?: string[]; deny?: string[]; maxMode?: EgressMode; lock?: boolean };
   env?: Record<string, string>;
   /**
    * Secrets (added with secrets.set) this sandbox may use without holding
@@ -755,9 +760,24 @@ export class Sandbox {
     return this.client.request<SnapshotInfo>("POST", this.path("/snapshots"), { name });
   }
 
-  /** Snapshots this sandbox (or uses snapshotId) and starts up to 10 copies of it. */
+  /**
+   * Snapshots this sandbox (or uses snapshotId) and starts up to 10 copies of it.
+   * cpuClass, cpus and memoryMb give the copies a different size: this is how a
+   * sandbox is resized (fork, then destroy the original). egress replaces the
+   * network rules, for example wider than a locked original allows.
+   */
   async fork(
-    opts: { count?: number; snapshotId?: string; name?: string; env?: Record<string, string>; timeoutSec?: number } = {},
+    opts: {
+      count?: number;
+      snapshotId?: string;
+      name?: string;
+      env?: Record<string, string>;
+      timeoutSec?: number;
+      cpuClass?: CreateOptions["cpuClass"];
+      cpus?: CreateOptions["cpus"];
+      memoryMb?: number;
+      egress?: CreateOptions["egress"];
+    } = {},
   ): Promise<{ snapshot: SnapshotInfo; sandboxes: Sandbox[]; errors: unknown[] }> {
     const r = await this.client.request<{ snapshot: SnapshotInfo; sandboxes: SandboxInfo[]; errors: unknown[] }>("POST", this.path("/fork"), opts);
     return { snapshot: r.snapshot, sandboxes: r.sandboxes.map((s) => new Sandbox(this.client, s)), errors: r.errors ?? [] };
@@ -771,7 +791,10 @@ export class Sandbox {
     return r;
   }
 
-  /** Changes the network rules while the sandbox runs. Fields left out keep their value. */
+  /**
+   * Changes the network rules while the sandbox runs. Fields left out keep their value.
+   * Can widen up to the sandbox's maxMode; past it (a locked sandbox), 409 egress_too_wide: fork it with the new egress.
+   */
   async setEgress(egress: { mode?: EgressMode; allow?: string[]; deny?: string[] }) {
     this.info = await this.client.request<SandboxInfo>("PUT", this.path("/egress"), egress);
     return this.info;
