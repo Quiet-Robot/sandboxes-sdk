@@ -103,12 +103,14 @@ apply.
 `qr-cdp start` runs in the sandbox as it boots: headless Chromium with
 DevTools on `127.0.0.1:9222`, and a small gateway on port `9223`. The provider
 exposes port 9223 as a private [preview link](https://quietrobot.ai/docs/sandboxes/commands-and-files)
-and the lease's `cdpEndpoint` is `wss://9223-<sandbox>.quietrobot.dev/devtools/browser/<id>`.
+and the lease's `cdpEndpoint` is `wss://<link host>/devtools/browser/<id>`, on the
+link's own `*.quietrobot.dev` address.
 The link's token is not in the lease: it goes on the CDP handshake as the
 `X-QR-Preview-Token` header, resolved in each worker. The gateway passes
 requests on with `Host` set to `127.0.0.1` (Chromium refuses DevTools requests
 for a domain name), drops `Origin`, and rewrites the WebSocket URLs in `/json`
-answers to the preview link.
+answers to the preview link. Right after DevTools accepts a WebSocket it sends
+one ping frame, so the link's tunnel opens before Chromium has anything to say.
 
 ## Downloads
 
