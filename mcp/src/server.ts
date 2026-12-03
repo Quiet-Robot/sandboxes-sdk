@@ -13,7 +13,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CommandDeniedError, type Execution, Sandbox, Sandboxes, SandboxesError } from "@quietrobot/sandboxes";
 import { z } from "zod";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.2.1";
 const MAX = 30_000;
 
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -92,13 +92,52 @@ export function createServer(opts: ServerOptions = {}) {
   const sid = z.string().optional().describe("Sandbox id (sbx_...). Left out: the current sandbox, or a new one.");
 
   server.registerTool(
+    "list_templates",
+    {
+      title: "List templates",
+      description: "Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, base, minimal) and the organization's own. Pass a name as create_sandbox's template.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      try {
+        const r = await qr().templates();
+        return json({
+          official: r.official,
+          yours: r.templates.map((t) => ({ name: t.name, status: t.status, base: t.base, description: t.description })),
+        });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "sandbox_report",
+    {
+      title: "Report on a sandbox",
+      description: "What happened in a sandbox, from its audit log: counts, every approval and who decided it, hosts reached and blocked, files changed, and the timeline.",
+      inputSchema: { sandboxId: z.string().optional().describe("Defaults to the current sandbox") },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        if (!a.sandboxId && !current) return text("No current sandbox.", true);
+        return json(await (await sandbox(a.sandboxId)).report());
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "create_sandbox",
     {
       title: "Start a sandbox",
       description: "Starts a new sandbox and makes it the current one. Returns its id and settings.",
       inputSchema: {
         name: z.string().optional(),
-        template: z.string().optional().describe("base (default), minimal, or one of your own templates by name or id"),
+        template: z.string().optional().describe("base (default), or one of ours: minimal, code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres. Or one of your own by name or id (see list_templates)"),
         cpus: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8), z.literal(16)]).optional().describe("vCPUs; the plan sets the maximum"),
         memoryMb: z.number().int().optional().describe("Memory in MB, a multiple of 256"),
         timeoutSec: z.number().int().min(10).optional().describe("Session length in seconds"),

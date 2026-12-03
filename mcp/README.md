@@ -55,6 +55,7 @@ and run the tests".
 | --- | --- |
 | `create_sandbox` | Starts a sandbox (template, including your own, region, size, network rules, secrets, or from a snapshot) |
 | `list_sandboxes` | Lists your sandboxes |
+| `list_templates` | Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres) and your own |
 | `run_command` | Runs a shell command and returns exit code and output; `background: true` starts a server or long job |
 | `get_command` / `stop_command` | Reads a background command's new output, or stops it |
 | `run_code` | Runs Python in a notebook-style kernel (variables persist; charts come back as images) |
@@ -62,6 +63,7 @@ and run the tests".
 | `expose_port` | Returns a preview URL for a web server in the sandbox |
 | `snapshot_sandbox` / `rewind_sandbox` | Saves the sandbox, or puts its files back as a snapshot had them |
 | `pause_sandbox` / `resume_sandbox` | Freezes it (paused time isn't billed) and picks up again |
+| `sandbox_report` | What happened in a sandbox, from its audit log: approvals, hosts reached and blocked, files, timeline |
 | `destroy_sandbox` | Deletes it |
 
 A command a policy rule holds doesn't block the agent: the tool answers that

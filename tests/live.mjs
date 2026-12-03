@@ -103,6 +103,41 @@ try {
     const m = await sbx.metrics(1);
     ok("metrics", typeof m === "object" && m !== null);
   });
+
+  await step("templates", 30_000, async () => {
+    const t = await qr.templates();
+    ok("templates", Array.isArray(t.templates) && t.official.some((o) => o.name === "code-interpreter"), JSON.stringify(t.official.map((o) => o.name)));
+  });
+
+  await step("report + image", 60_000, async () => {
+    const r = await sbx.report();
+    const pdf = await sbx.reportPdf();
+    const img = await sbx.image();
+    ok("report", typeof r === "object" && r !== null);
+    ok("report pdf", pdf.length > 100 && String.fromCharCode(...pdf.slice(0, 4)) === "%PDF", String(pdf.length));
+    ok("image", typeof img === "object" && img !== null);
+  });
+
+  await step("learn mode", 60_000, async () => {
+    await sbx.learnEgress();
+    const l = await sbx.learnedEgress();
+    ok("learn mode", Array.isArray(l.suggestions), JSON.stringify(l).slice(0, 200));
+    await sbx.stopLearningEgress();
+  });
+
+  await step("spend cap", 30_000, async () => {
+    const i = await sbx.setSpendCap(1);
+    ok("spend cap", i.id === sbx.id, JSON.stringify(i).slice(0, 200));
+  });
+
+  await step("undo", 120_000, async () => {
+    await sbx.exec("echo keep > undo.txt");
+    const rm = await sbx.exec("rm undo.txt");
+    const r = await qr.undo(rm.id);
+    const back = await qr.get(r.sandbox.id);
+    const got = await back.files.readText("undo.txt").catch((e) => String(e));
+    ok("undo", got.trim() === "keep", got.slice(0, 200));
+  });
 } catch (e) {
   ok("no exception", false, String(e?.stack ?? e));
 } finally {

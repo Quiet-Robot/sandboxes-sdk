@@ -30,6 +30,55 @@ function homePath(p?: string): string | undefined {
 
 export type EgressMode = "deny" | "allowlist" | "open";
 
+/** Our templates. Any name you gave one of your own templates works too. */
+export type OfficialTemplate =
+  | "base" | "minimal" | "code-interpreter" | "browser" | "desktop" | "coding-agent"
+  | "fullstack-js" | "go" | "rust" | "postgres";
+
+/** A template you built from a Dockerfile (POST /templates). */
+export interface TemplateInfo {
+  id: string;
+  name: string;
+  description: string | null;
+  /** ready once a build has finished; a template keeps its last good image while a rebuild runs. */
+  status: "building" | "ready" | "failed";
+  /** Which of our templates it's built on. */
+  base: OfficialTemplate | null;
+  sizeBytes: number | null;
+  warnings?: string[];
+  builds?: TemplateBuild[];
+  [k: string]: unknown;
+}
+
+export interface TemplateBuild {
+  id: string;
+  templateId: string | null;
+  status: "queued" | "building" | "sealing" | "ready" | "failed" | "cancelled";
+  base: string;
+  error: string | null;
+  sizeBytes: number | null;
+  /** The end of the build output (templateBuild() only). */
+  log?: string;
+  createdAt: string;
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
+/** One of our templates, with its default size and the helper that starts its long-running part. */
+export interface OfficialTemplateInfo {
+  name: OfficialTemplate;
+  title?: string;
+  [k: string]: unknown;
+}
+
+/** What learn mode has seen, as allow rules. */
+export interface EgressSuggestions {
+  since: string | null;
+  how: "open" | "watch" | null;
+  suggestions: { rule: string; [k: string]: unknown }[];
+  [k: string]: unknown;
+}
+
 export interface SandboxInfo {
   id: string;
   name: string | null;
@@ -184,7 +233,8 @@ export interface CodeRun {
 
 export interface CreateOptions {
   name?: string;
-  template?: string;
+  /** One of ours ("base" by default, or "code-interpreter", "browser", ...) or the name of one you built. */
+  template?: OfficialTemplate | (string & {});
   /** standard = shared CPU (cheaper), performance = dedicated CPU (Pay as you go with a card). */
   cpuClass?: "standard" | "performance";
   cpus?: 1 | 2 | 4 | 8 | 16;
@@ -417,6 +467,72 @@ export class Sandboxes {
 
   async execution(id: string): Promise<Execution> {
     return this.request<Execution>("GET", `/executions/${enc(id)}`);
+  }
+
+  /** Your templates, and ours that can start now. */
+  async templates(): Promise<{ templates: TemplateInfo[]; official: OfficialTemplateInfo[] }> {
+    return this.request("GET", "/templates");
+  }
+
+  /** One of your templates by id or name, with its recent builds. */
+  async template(idOrName: string): Promise<TemplateInfo> {
+    return this.request<TemplateInfo>("GET", `/templates/${enc(idOrName)}`);
+  }
+
+  /**
+   * Builds your own template from a Dockerfile. Its last stage must start FROM
+   * one of ours (quietrobot/base, quietrobot/browser, ...). There is no build
+   * context: fetch files with RUN or ADD a URL. Builds are billed at Standard
+   * rates. wait: true (the default) waits until the build is ready or fails.
+   */
+  async createTemplate(opts: { name: string; dockerfile: string; description?: string; warmPool?: number; wait?: boolean; timeoutMs?: number }): Promise<TemplateInfo> {
+    const { wait = true, timeoutMs, ...body } = opts;
+    const t = await this.request<TemplateInfo>("POST", "/templates", body);
+    return wait ? this.waitForTemplate(t.id, timeoutMs) : t;
+  }
+
+  /** Builds a template again, with a new Dockerfile or the same one. */
+  async rebuildTemplate(idOrName: string, dockerfile?: string): Promise<TemplateBuild> {
+    return this.request<TemplateBuild>("POST", `/templates/${enc(idOrName)}/builds`, dockerfile === undefined ? {} : { dockerfile });
+  }
+
+  async updateTemplate(idOrName: string, changes: { description?: string | null; warmPool?: number }): Promise<TemplateInfo> {
+    return this.request<TemplateInfo>("PATCH", `/templates/${enc(idOrName)}`, changes);
+  }
+
+  async deleteTemplate(idOrName: string): Promise<TemplateInfo> {
+    return this.request<TemplateInfo>("DELETE", `/templates/${enc(idOrName)}`);
+  }
+
+  /** A build and the end of its log. */
+  async templateBuild(id: string): Promise<TemplateBuild> {
+    return this.request<TemplateBuild>("GET", `/template-builds/${enc(id)}`);
+  }
+
+  /** Waits until a template's build is ready (returns it) or failed (throws with the build's error). Default 30 minutes. */
+  async waitForTemplate(idOrName: string, timeoutMs = 30 * 60_000): Promise<TemplateInfo> {
+    const deadline = Date.now() + timeoutMs;
+    let delay = 2000;
+    for (;;) {
+      const t = await this.template(idOrName);
+      if (t.status === "ready") return t;
+      if (t.status === "failed") {
+        const b = t.builds?.[0];
+        throw new SandboxesError(422, "build_failed", b?.error ?? `Template ${t.name} failed to build`);
+      }
+      if (Date.now() > deadline) throw new SandboxesError(408, "build_timeout", `Template ${t.name} is still building`);
+      await sleep(delay);
+      delay = Math.min(delay * 1.5, 10_000);
+    }
+  }
+
+  /**
+   * Undoes a command: puts the sandbox's files back as they were just before
+   * it ran (from the automatic checkpoint). The current files are saved as a
+   * snapshot first.
+   */
+  async undo(executionId: string): Promise<{ sandbox: SandboxInfo; savedSnapshot: SnapshotInfo | null }> {
+    return this.request("POST", `/executions/${enc(executionId)}/undo`);
   }
 
   /** This month's usage and limits, or the last `days` days. */
@@ -798,6 +914,57 @@ export class Sandbox {
   async setEgress(egress: { mode?: EgressMode; allow?: string[]; deny?: string[] }) {
     this.info = await this.client.request<SandboxInfo>("PUT", this.path("/egress"), egress);
     return this.info;
+  }
+
+  /**
+   * Learn mode: records the hosts the sandbox reaches so you can turn them
+   * into allow rules. Then read learnedEgress() and either applyLearnedEgress()
+   * or stopLearningEgress() to put the old rules back.
+   */
+  async learnEgress(): Promise<SandboxInfo> {
+    this.info = await this.client.request<SandboxInfo>("POST", this.path("/egress/learn"));
+    return this.info;
+  }
+
+  async learnedEgress(): Promise<EgressSuggestions> {
+    return this.client.request("GET", this.path("/egress/learn"));
+  }
+
+  /** Stops learn mode and puts the old rules back. */
+  async stopLearningEgress(): Promise<SandboxInfo> {
+    this.info = await this.client.request<SandboxInfo>("DELETE", this.path("/egress/learn"));
+    return this.info;
+  }
+
+  /** Stops learn mode and allows only these hosts (by default, every suggestion). */
+  async applyLearnedEgress(allow?: string[]): Promise<SandboxInfo> {
+    if (!allow) allow = (await this.learnedEgress()).suggestions.map((s) => s.rule);
+    this.info = await this.client.request<SandboxInfo>("POST", this.path("/egress/learn/apply"), { allow });
+    return this.info;
+  }
+
+  /**
+   * Caps what this sandbox may spend, in dollars (null for none). An API key
+   * may only lower the cap; raising or removing it needs a person in the dashboard.
+   */
+  async setSpendCap(capUsd: number | null): Promise<SandboxInfo> {
+    this.info = await this.client.request<SandboxInfo>("PUT", this.path("/spend-cap"), { capUsd });
+    return this.info;
+  }
+
+  /** What the agent did: counts, every approval and who decided it, hosts reached and blocked, files and the timeline. Written from the audit log, no AI model. */
+  async report(): Promise<Record<string, unknown>> {
+    return this.client.request("GET", this.path("/report"));
+  }
+
+  /** The same report as a PDF file. */
+  async reportPdf(): Promise<Uint8Array> {
+    return this.client.request<Uint8Array>("GET", this.path(`/report${query({ format: "pdf" })}`), undefined, true);
+  }
+
+  /** The sandbox's image and the exact package versions in it. */
+  async image(): Promise<Record<string, unknown>> {
+    return this.client.request("GET", this.path("/image"));
   }
 
   /** Resets the deadline to now + timeoutSec. */
