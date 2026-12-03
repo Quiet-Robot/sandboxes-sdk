@@ -85,8 +85,6 @@ const { entries } = await sbx.files.list("data");
 await sbx.spawn("python3 -m http.server 8000");
 const port = await sbx.ports.expose(8000);           // private: port.shareUrl signs a browser in
 await sbx.ports.expose(3000, "public");              // anyone with the URL
-await sbx.ports.expose(5173, "public", { expiresIn: "24h" }); // stops answering in 24 hours
-const link = await sbx.ports.link(8000, { expiresIn: "1h" }); // a private link that works for an hour
 console.log(sbx.host(8000));                          // 8000-sbx-....quietrobot.dev
 
 await sbx.pause();                                    // memory and processes kept, not billed
