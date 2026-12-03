@@ -331,13 +331,25 @@ export function createServer(opts: ServerOptions = {}) {
     {
       title: "Share a web server",
       description:
-        "Gives a port a preview URL (https://<port>-<id>.quietrobot.dev). Private (default): the URL needs a token, and shareUrl signs a browser in. Public: anyone with the URL. Start the server first, bound to 0.0.0.0.",
-      inputSchema: { sandboxId: sid, port: z.number().int().min(1).max(65535), public: z.boolean().optional() },
+        "Gives a port a readable preview address (https://<name>-<6 characters>.quietrobot.dev). Private (default): give people shareUrl, a short link that signs a browser in and lands on the clean address. Public: anyone with the URL. Set name to pick the words of the address, and expiresIn or expiresAt to have it stop answering then. Start the server first, bound to 0.0.0.0.",
+      inputSchema: {
+        sandboxId: sid,
+        port: z.number().int().min(1).max(65535),
+        public: z.boolean().optional(),
+        name: z.string().max(100).optional().describe('Words for the address, such as "meeting-meter". Default: the address the port has, or the sandbox\'s name'),
+        expiresIn: z
+          .union([z.string(), z.number().int().positive()])
+          .optional()
+          .describe('How long the URL works: "30m", "1h", "24h", "7d" (a minute to a year) or seconds. Default: no expiry, or the expiry the port already had'),
+        expiresAt: z.string().nullable().optional().describe("When the URL stops working, as an ISO time; null lifts an expiry. Use expiresIn or expiresAt, not both"),
+      },
     },
     async (a) => {
       try {
-        const p = await (await sandbox(a.sandboxId)).ports.expose(a.port, a.public ? "public" : "private");
-        return json({ url: p.url, access: p.access, shareUrl: p.shareUrl ?? undefined });
+        if (a.expiresIn !== undefined && a.expiresAt !== undefined) return text("Error: give expiresIn or expiresAt, not both", true);
+        const p = await (await sandbox(a.sandboxId)).ports.expose(a.port, a.public ? "public" : "private", { name: a.name, expiresIn: a.expiresIn, expiresAt: a.expiresAt });
+        // A private port's shareUrl is the link to give people; url alone asks them to sign in.
+        return json({ shareUrl: p.shareUrl ?? undefined, url: p.url, access: p.access, expiresAt: p.expiresAt ?? undefined });
       } catch (e) {
         return failure(e);
       }

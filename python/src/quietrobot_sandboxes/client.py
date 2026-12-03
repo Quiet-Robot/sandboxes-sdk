@@ -83,6 +83,17 @@ class CommandDeniedError(SandboxesError):
         self.execution = execution
 
 
+def _iso(t: Any) -> Any:
+    """A datetime as an ISO time (naive ones taken as UTC); anything else as is."""
+    import datetime as _dt
+
+    if isinstance(t, _dt.datetime):
+        if t.tzinfo is None:
+            t = t.replace(tzinfo=_dt.timezone.utc)
+        return t.isoformat()
+    return t
+
+
 def _q(path: str) -> str:
     return urllib.parse.quote(path, safe="")
 
@@ -630,9 +641,12 @@ class Files:
 
 
 class Ports:
-    """Preview URLs for web servers in the sandbox: https://<port>-<id>.quietrobot.dev.
-    Private ports need the token (header X-QR-Preview-Token) or the share link;
-    public ones are open to anyone."""
+    """Preview URLs for web servers in the sandbox. Each port gets a readable
+    address, https://<name>.quietrobot.dev. Private ports open with their short
+    share link (https://s.quietrobot.dev/...) or the token (header
+    X-QR-Preview-Token); public ones are open to anyone. A port or a link can expire: expires_in is a
+    duration ("30m", "1h", "24h", "7d", "2w") or seconds, expires_at an ISO time
+    or datetime. Nothing expires unless you say so."""
 
     def __init__(self, sbx: "Sandbox"):
         self._s = sbx
@@ -646,15 +660,50 @@ class Ports:
         return self._keep(self._s._client.request("GET", f"/sandboxes/{_q(self._s.id)}/ports"))
 
     def set(self, ports: List[Json], rotate: Optional[bool] = None) -> List[Json]:
-        """Replaces the exposed ports: [{"port": 3000, "access": "private" | "public"}].
+        """Replaces the exposed ports: [{"port": 3000, "access": "private" | "public",
+        "name": "meeting-meter", "expiresIn": "24h"} or "expiresAt": "<ISO time>" | None].
+        A port already shared that gives neither keeps its expiry; "expiresAt": None
+        lifts it. name picks the words of its address; left out, it keeps its address.
         rotate=True revokes every private link shared before."""
-        body = {"ports": [{"port": p["port"], "access": p.get("access", "private")} for p in ports], "rotate": rotate}
+        out = []
+        for p in ports:
+            row: Json = {"port": p["port"], "access": p.get("access", "private")}
+            if p.get("name") is not None:
+                row["name"] = p["name"]
+            for k in ("expiresIn", "expiresAt"):
+                if k in p:
+                    row[k] = _iso(p[k])
+            out.append(row)
+        body = {"ports": out, "rotate": rotate}
         return self._keep(self._s._client.request("PUT", f"/sandboxes/{_q(self._s.id)}/ports", body))
 
-    def expose(self, port: int, access: str = "private") -> Json:
-        """Exposes one port (keeping the others) and returns it with its url."""
+    def expose(self, port: int, access: str = "private", expires_in: Any = None, expires_at: Any = None, name: Optional[str] = None) -> Json:
+        """Exposes one port (keeping the others and their expiry) and returns it with
+        its url and shareUrl. name ("meeting-meter") picks the words of its address."""
         cur = [{"port": p["port"], "access": p["access"]} for p in self.list() if p["port"] != port]
-        return next(p for p in self.set(cur + [{"port": port, "access": access}]) if p["port"] == port)
+        new: Json = {"port": port, "access": access}
+        if name is not None:
+            new["name"] = name
+        if expires_in is not None:
+            new["expiresIn"] = expires_in
+        if expires_at is not None:
+            new["expiresAt"] = expires_at
+        return next(p for p in self.set(cur + [new]) if p["port"] == port)
+
+    def link(self, port: int, expires_in: Any = None, expires_at: Any = None) -> Json:
+        """A private short link to one port that stops working at its own time (never
+        later than the port's): {code, url, shareUrl, token, expiresAt}. revoke_link or
+        rotate revokes it."""
+        body = {"expiresIn": expires_in, "expiresAt": _iso(expires_at)}
+        return self._s._client.request("POST", f"/sandboxes/{_q(self._s.id)}/ports/{int(port)}/links", body)
+
+    def links(self, port: int) -> List[Json]:
+        """A private port's short links: its standing one (its shareUrl) and any made with link()."""
+        return self._s._client.request("GET", f"/sandboxes/{_q(self._s.id)}/ports/{int(port)}/links")["links"]
+
+    def revoke_link(self, port: int, code: str) -> Json:
+        """Revokes one short link at once, also for browsers it already signed in."""
+        return self._s._client.request("DELETE", f"/sandboxes/{_q(self._s.id)}/ports/{int(port)}/links/{_q(code)}")
 
     def close(self, port: int) -> List[Json]:
         """Stops exposing one port."""
