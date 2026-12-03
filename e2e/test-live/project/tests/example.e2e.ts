@@ -3,7 +3,7 @@ import { expect } from 'e2e';
 
 test('the page opens', async ({ app, screen }) => {
   await app.open('/');
-  await expect(screen.getByRole('heading')).toContainText('Example Domain');
+  await expect(screen.getByText('use in documentation examples')).toBeVisible();
 });
 
 test('a link is there', async ({ app, screen }) => {
