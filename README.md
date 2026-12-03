@@ -14,6 +14,7 @@ reach, and commands your rules hold wait for a person to approve them.
 | `qr` command line | `pipx install quietrobot-sandboxes`, or a standalone binary from [Releases](../../releases) | [python/](python/README.md#command-line) |
 | MCP server (Claude Code, Cursor, Claude Desktop, any MCP client) | `npx -y @quietrobot/sandboxes-mcp` | [mcp/](mcp/README.md) |
 | Agent framework tools (Vercel AI SDK, OpenAI Agents SDK, LangChain, Mastra, ComputeSDK) | `npm install @quietrobot/sandboxes-ai` | [ai/](ai/README.md) |
+| LangGraph: a sandbox per node, approvals as graph interrupts, rewind on retry | `pip install langgraph-quietrobot` | [langgraph/](langgraph/README.md) |
 | GitHub Action | `uses: Quiet-Robot/sandboxes-sdk/action@v0` | [action/](action/README.md) |
 | Starter templates: coding agent, browser agent, data notebook | copy a folder | [templates/](templates/) |
 

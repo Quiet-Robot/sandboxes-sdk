@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "langgraph-quietrobot"
+dynamic = ["version"]
+description = "LangGraph nodes and tools that run in Quiet Robot Sandboxes, with approvals as graph interrupts"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = [
+    "quietrobot-sandboxes>=0.2.1",
+    "langgraph>=1.0",
+    "langchain-core>=1.0",
+]
+keywords = ["langgraph", "langchain", "sandbox", "ai-agents", "human-in-the-loop", "quietrobot"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Libraries",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.urls]
+Homepage = "https://quietrobot.ai/sandboxes"
+Documentation = "https://quietrobot.ai/docs"
+Source = "https://github.com/Quiet-Robot/sandboxes-sdk/tree/main/langgraph"
+
+[tool.setuptools.dynamic]
+version = { attr = "langgraph_quietrobot.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
