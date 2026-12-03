@@ -321,7 +321,7 @@ export class Sandboxes {
   constructor(opts: ClientOptions = {}) {
     const env = typeof process !== "undefined" && process ? process.env : ({} as Record<string, string | undefined>);
     this.apiKey = opts.apiKey ?? env.QR_API_KEY ?? "";
-    if (!this.apiKey) throw new Error("Pass apiKey or set QR_API_KEY");
+    if (!this.apiKey) throw new Error("No API key. Set QR_API_KEY (or pass apiKey). Create a key at https://quietrobot.ai/app/dashboard/keys");
     this.base = (opts.baseUrl ?? env.QR_BASE_URL ?? DEFAULT_BASE_URL).replace(/\/$/, "") + "/api/v1";
     this.f = opts.fetch ?? fetch;
   }

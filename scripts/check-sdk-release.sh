@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks run before any SDK or CLI release (and on every pull request that
 # touches typescript/ or python/):
-#   * the TypeScript and Python packages carry the same version,
+#   * every package (TypeScript SDK, MCP server, adapters, Python) carries the
+#     same version, and the MCP server and adapters ask for that SDK version,
 #   * a release tag, if given, is v<that version>,
 #   * both SDKs default to the same address.
 # With --require-live it also requires that address to answer, so a release
@@ -16,6 +17,11 @@ tag="${1:-}"
 
 ts_version=$(sed -nE 's/^  "version": "([^"]+)".*/\1/p' typescript/package.json | head -1)
 py_version=$(sed -nE 's/^__version__ = "([^"]+)"/\1/p' python/src/quietrobot_sandboxes/__init__.py)
+mcp_version=$(sed -nE 's/^  "version": "([^"]+)".*/\1/p' mcp/package.json | head -1)
+ai_version=$(sed -nE 's/^  "version": "([^"]+)".*/\1/p' ai/package.json | head -1)
+mcp_const=$(sed -nE 's/^export const VERSION = "([^"]+)";/\1/p' mcp/src/server.ts)
+mcp_dep=$(sed -nE 's/.*"@quietrobot\/sandboxes": "([^"]+)".*/\1/p' mcp/package.json)
+ai_dep=$(sed -nE 's/.*"@quietrobot\/sandboxes": "([^"]+)".*/\1/p' ai/package.json)
 ts_url=$(sed -nE 's/^export const DEFAULT_BASE_URL = "([^"]+)";/\1/p' typescript/src/index.ts)
 py_url=$(sed -nE 's/^DEFAULT_BASE_URL = "([^"]+)"/\1/p' python/src/quietrobot_sandboxes/client.py)
 
@@ -24,6 +30,18 @@ if [[ -z "$ts_version" || "$ts_version" != "$py_version" ]]; then
   echo "::error::Versions differ: typescript/package.json has '$ts_version', the Python package has '$py_version'. Run scripts/set-sdk-version.sh."
   fail=1
 fi
+for pair in "mcp/package.json:$mcp_version" "ai/package.json:$ai_version" "mcp/src/server.ts VERSION:$mcp_const"; do
+  if [[ "${pair##*:}" != "$ts_version" ]]; then
+    echo "::error::${pair%:*} has '${pair##*:}', the SDK has '$ts_version'. Run scripts/set-sdk-version.sh."
+    fail=1
+  fi
+done
+for pair in "mcp:$mcp_dep" "ai:$ai_dep"; do
+  if [[ "${pair#*:}" != "^$ts_version" ]]; then
+    echo "::error::${pair%%:*}/package.json asks for @quietrobot/sandboxes '${pair#*:}', expected '^$ts_version'. Run scripts/set-sdk-version.sh."
+    fail=1
+  fi
+done
 if [[ -n "$tag" && "$tag" != "v$ts_version" ]]; then
   echo "::error::Tag '$tag' does not match the package version; expected v$ts_version."
   fail=1
