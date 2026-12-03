@@ -112,7 +112,7 @@ describe("qr-cdp gateway", () => {
     const socket = net.connect(gw, "127.0.0.1");
     await new Promise((r) => socket.once("connect", r));
     let got = "";
-    socket.on("data", (c) => (got += c));
+    socket.on("data", (c: Buffer) => (got += c.toString("latin1")));
     // The first frame rides in the same packet as the handshake, as a fast client sends it.
     socket.write(
       "GET /devtools/browser/b-1 HTTP/1.1\r\nHost: 9223-sbx-abc.quietrobot.dev\r\nOrigin: https://x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
@@ -120,6 +120,8 @@ describe("qr-cdp gateway", () => {
     );
     await expect.poll(() => got, { timeout: 2000 }).toContain("FIRST-FRAME");
     expect(got).toMatch(/^HTTP\/1\.1 101/);
+    // A ping right after the handshake, so a preview tunnel answers before Chromium says anything.
+    expect(got.indexOf("\r\n\r\n\x89\x00")).toBeGreaterThan(0);
     socket.write("SECOND");
     await expect.poll(() => got, { timeout: 2000 }).toContain("SECOND");
     socket.destroy();

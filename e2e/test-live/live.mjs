@@ -55,8 +55,9 @@ if (process.env.E2E_LIVE_DIAG) {
 
 try {
   await step("template builds", async () => {
-    // A build from this run's Dockerfile in the last 3 hours is reused: a rebuild takes ~8 minutes.
-    const have = await qr.template("e2e").catch(() => null);
+    // With E2E_LIVE_REUSE=1, a ready build from the last 3 hours is reused (a rebuild takes ~8 minutes).
+    // Only when the template's files haven't changed since: the API doesn't say which Dockerfile a build used.
+    const have = process.env.E2E_LIVE_REUSE === "1" ? await qr.template("e2e").catch(() => null) : null;
     const fresh = have?.status === "ready" && have.latestBuild?.status === "ready" && Date.now() - Date.parse(have.latestBuild.endedAt ?? 0) < 3 * 3600_000;
     const t = fresh ? have : await buildTemplate({ log: (l) => console.log(l), timeoutMs: 25 * 60_000 });
     if (fresh) console.log(`Reusing build ${have.latestBuild.id} from ${have.latestBuild.endedAt}`);

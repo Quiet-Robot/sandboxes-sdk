@@ -140,6 +140,8 @@ const UPSTREAM_PORT = Number(process.env.QR_CDP_PORT ?? 9222);
 const LISTEN_PORT = Number(process.env.QR_CDP_GATEWAY_PORT ?? 9223);
 const LISTEN_HOST = process.env.QR_CDP_GATEWAY_HOST ?? "0.0.0.0";
 const UPSTREAM = `${UPSTREAM_HOST}:${UPSTREAM_PORT}`;
+/** A WebSocket ping frame from the server: FIN, opcode 9, no payload. */
+export const PING = Buffer.from([0x89, 0x00]);
 
 // Never passed to Chromium: the preview token is ours, and Origin and the
 // forwarding headers would only make DevTools refuse the request.
@@ -227,7 +229,23 @@ export function createGateway() {
       const lines = [`${req.method} ${req.url} HTTP/1.1`, ...upstreamHeaders(req.rawHeaders).map(([k, v]) => `${k}: ${v}`)];
       up.write(lines.join("\r\n") + "\r\n\r\n");
       if (head?.length) up.write(head);
-      up.pipe(socket);
+      // Chromium's answer to the handshake goes back first. After a 101 one
+      // WebSocket ping follows: DevTools says nothing until the client does,
+      // and a preview link's tunnel only answers the client once the program
+      // has sent a byte. The client answers with a pong, which Chromium ignores.
+      let buf = Buffer.alloc(0);
+      const onHead = (c) => {
+        buf = Buffer.concat([buf, c]);
+        const end = buf.indexOf("\r\n\r\n");
+        if (end < 0) return;
+        up.off("data", onHead);
+        const handshake = buf.subarray(0, end + 4);
+        socket.write(handshake);
+        if (/^HTTP\/1\.[01] 101/.test(handshake.toString("latin1"))) socket.write(PING);
+        if (buf.length > end + 4) socket.write(buf.subarray(end + 4));
+        up.pipe(socket);
+      };
+      up.on("data", onHead);
       socket.pipe(up);
     });
     const close = () => {
