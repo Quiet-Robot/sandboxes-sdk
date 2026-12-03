@@ -395,13 +395,23 @@ export function createServer(opts: ServerOptions = {}) {
     {
       title: "Share a web server",
       description:
-        "Gives a port a preview URL (https://<port>-<id>.quietrobot.dev). Private (default): the URL needs a token, and shareUrl signs a browser in. Public: anyone with the URL. Start the server first, bound to 0.0.0.0.",
-      inputSchema: { sandboxId: sid, port: z.number().int().min(1).max(65535), public: z.boolean().optional() },
+        "Gives a port a preview URL (https://<port>-<id>.quietrobot.dev). Private (default): the URL needs a token, and shareUrl signs a browser in. Public: anyone with the URL. Set expiresIn or expiresAt to have the URL stop answering then. Start the server first, bound to 0.0.0.0.",
+      inputSchema: {
+        sandboxId: sid,
+        port: z.number().int().min(1).max(65535),
+        public: z.boolean().optional(),
+        expiresIn: z
+          .union([z.string(), z.number().int().positive()])
+          .optional()
+          .describe('How long the URL works: "30m", "1h", "24h", "7d" (a minute to a year) or seconds. Default: no expiry, or the expiry the port already had'),
+        expiresAt: z.string().nullable().optional().describe("When the URL stops working, as an ISO time; null lifts an expiry. Use expiresIn or expiresAt, not both"),
+      },
     },
     async (a) => {
       try {
-        const p = await (await sandbox(a.sandboxId)).ports.expose(a.port, a.public ? "public" : "private");
-        return json({ url: p.url, access: p.access, shareUrl: p.shareUrl ?? undefined });
+        if (a.expiresIn !== undefined && a.expiresAt !== undefined) return text("Error: give expiresIn or expiresAt, not both", true);
+        const p = await (await sandbox(a.sandboxId)).ports.expose(a.port, a.public ? "public" : "private", { expiresIn: a.expiresIn, expiresAt: a.expiresAt });
+        return json({ url: p.url, access: p.access, shareUrl: p.shareUrl ?? undefined, expiresAt: p.expiresAt ?? undefined });
       } catch (e) {
         return failure(e);
       }

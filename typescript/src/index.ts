@@ -198,6 +198,18 @@ export interface PortInfo {
   /** Private ports: a link that signs a browser in. */
   shareUrl?: string | null;
   token?: string | null;
+  /** ISO time after which the port answers no one; null or absent: no expiry. */
+  expiresAt?: string | null;
+}
+
+/**
+ * When an exposed port stops answering. expiresIn is a duration from now
+ * ("30m", "1h", "24h", "7d", or seconds); expiresAt an ISO time, or null to
+ * lift an expiry. Leave both out to keep what the port had (none for a new one).
+ */
+export interface PortExpiry {
+  expiresIn?: string | number;
+  expiresAt?: string | null;
 }
 
 export interface WebhookInfo {
@@ -826,18 +838,21 @@ export class Sandbox {
       return r.ports;
     },
     /** Replaces the exposed ports. rotate: true revokes every private link shared before. */
-    set: async (ports: { port: number; access?: "private" | "public" }[], opts: { rotate?: boolean } = {}): Promise<PortInfo[]> => {
+    set: async (ports: ({ port: number; access?: "private" | "public" } & PortExpiry)[], opts: { rotate?: boolean } = {}): Promise<PortInfo[]> => {
       const r = await this.client.request<{ domain?: string; ports: PortInfo[] }>("PUT", this.path("/ports"), {
-        ports: ports.map((p) => ({ port: p.port, access: p.access ?? "private" })),
+        ports: ports.map((p) => ({ port: p.port, access: p.access ?? "private", expiresIn: p.expiresIn, expiresAt: p.expiresAt })),
         rotate: opts.rotate,
       });
       if (r.domain) this.client.previewDomain = r.domain;
       return r.ports;
     },
-    /** Exposes one port (keeping the others) and returns its URL. */
-    expose: async (port: number, access: "private" | "public" = "private"): Promise<PortInfo> => {
+    /**
+     * Exposes one port (keeping the others) and returns its URL. Pass
+     * { expiresIn: "24h" } or { expiresAt } to have it stop answering then.
+     */
+    expose: async (port: number, access: "private" | "public" = "private", expiry: PortExpiry = {}): Promise<PortInfo> => {
       const cur = (await this.ports.list()).filter((p) => p.port !== port).map((p) => ({ port: p.port, access: p.access }));
-      const next = await this.ports.set([...cur, { port, access }]);
+      const next = await this.ports.set([...cur, { port, access, ...expiry }]);
       return next.find((p) => p.port === port)!;
     },
     /** Stops exposing one port. */
