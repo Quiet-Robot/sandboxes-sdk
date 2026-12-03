@@ -47,6 +47,12 @@ export interface ServerOptions {
   keep?: boolean;
   /** Defaults for create_sandbox (and for the sandbox started when a tool needs one). */
   defaults?: Parameters<Sandboxes["create"]>[0];
+  /**
+   * Where the current sandbox is kept. Default: in this server's memory. A
+   * hosted server that answers each request with a new instance keeps it per
+   * client session instead.
+   */
+  current?: { get(): Promise<string | undefined>; set(id: string | undefined): Promise<void> };
 }
 
 export function createServer(opts: ServerOptions = {}) {
@@ -56,16 +62,30 @@ export function createServer(opts: ServerOptions = {}) {
   const started = new Map<string, Sandbox>();
   const known = new Map<string, Sandbox>();
   let current: string | undefined;
+  let loaded = !opts.current;
+  const store = opts.current;
+  async function load() {
+    if (!loaded) {
+      current = await store!.get();
+      loaded = true;
+    }
+    return current;
+  }
+  async function setCurrent(id: string | undefined) {
+    current = id;
+    loaded = true;
+    await store?.set(id);
+  }
 
   const defaults = { timeoutSec: Number(process.env.QR_MCP_TIMEOUT_SEC) || 1800, ...opts.defaults };
 
   async function sandbox(id?: string): Promise<Sandbox> {
-    const want = id ?? current;
+    const want = id ?? (await load());
     if (!want) {
       const s = await qr().create({ ...defaults, metadata: { startedBy: "mcp" } });
       started.set(s.id, s);
       known.set(s.id, s);
-      current = s.id;
+      await setCurrent(s.id);
       return s;
     }
     let s = known.get(want);
@@ -73,7 +93,7 @@ export function createServer(opts: ServerOptions = {}) {
       s = await qr().get(want);
       known.set(s.id, s);
     }
-    current = s.id;
+    if (s.id !== current) await setCurrent(s.id);
     return s;
   }
 
@@ -122,7 +142,7 @@ export function createServer(opts: ServerOptions = {}) {
     },
     async (a) => {
       try {
-        if (!a.sandboxId && !current) return text("No current sandbox.", true);
+        if (!a.sandboxId && !(await load())) return text("No current sandbox.", true);
         return json(await (await sandbox(a.sandboxId)).report());
       } catch (e) {
         return failure(e);
@@ -167,7 +187,7 @@ export function createServer(opts: ServerOptions = {}) {
         });
         if (!a.durable) started.set(s.id, s);
         known.set(s.id, s);
-        current = s.id;
+        await setCurrent(s.id);
         const i = s.info;
         return json({ id: i.id, status: i.status, region: i.region, cpus: i.cpus, memoryMb: i.memoryMb, egress: i.egress, deadlineAt: i.deadlineAt });
       } catch (e) {
@@ -372,14 +392,14 @@ export function createServer(opts: ServerOptions = {}) {
     },
     async (a) => {
       try {
-        if (!a.sandboxId && !current) return text("No current sandbox.", true);
+        if (!a.sandboxId && !(await load())) return text("No current sandbox.", true);
         const s = await sandbox(a.sandboxId);
         const copy = await s.resize({ cpus: a.cpus, memoryMb: a.memoryMb, cpuClass: a.cpuClass });
         const wasOurs = started.delete(s.id);
         known.delete(s.id);
         if (wasOurs) started.set(copy.id, copy);
         known.set(copy.id, copy);
-        current = copy.id;
+        await setCurrent(copy.id);
         return json({ previousId: s.id, id: copy.id, status: copy.info.status, cpus: copy.info.cpus, memoryMb: copy.info.memoryMb, cpuClass: copy.info.cpuClass });
       } catch (e) {
         return failure(e);
@@ -411,13 +431,13 @@ export function createServer(opts: ServerOptions = {}) {
   ] as const) {
     server.registerTool(name, { title, description: act, inputSchema: { sandboxId: sid }, annotations: name === "destroy_sandbox" ? { destructiveHint: true } : undefined }, async (a) => {
       try {
-        if (!a.sandboxId && !current) return text("No current sandbox.", true);
+        if (!a.sandboxId && !(await load())) return text("No current sandbox.", true);
         const s = await sandbox(a.sandboxId);
         const info = name === "pause_sandbox" ? await s.pause() : name === "resume_sandbox" ? await s.resume() : await s.destroy();
         if (name === "destroy_sandbox") {
           started.delete(s.id);
           known.delete(s.id);
-          if (current === s.id) current = undefined;
+          if (current === s.id) await setCurrent(undefined);
         }
         return json({ id: info.id, status: info.status });
       } catch (e) {
