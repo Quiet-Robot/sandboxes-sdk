@@ -1,6 +1,6 @@
 """`qr`: command-line tool for Quiet Robot Sandboxes.
 
-    export QR_API_KEY=qr_live_...
+    qr login                              # sign in with your browser (or: export QR_API_KEY=qr_live_...)
     qr create --egress allowlist --allow pypi.org
     qr exec sbx_123 "python3 -c 'print(42)'"
     qr ls
@@ -16,6 +16,8 @@
     qr flows export flw_123 -o flow.json  # the flow as JSON; edit it, then:
     qr flows validate flow.json           # check it (plan limits, Policies) without running
     qr flows draft "every Monday, summarize last week's issues and ask me before posting"
+    qr secrets roll OPENAI_API_KEY        # paste the new key; it's tested, then swapped in
+    qr approvals                          # commands waiting for a person
     qr rm sbx_123
 
 Add --json to any command for machine-readable output.
@@ -34,6 +36,7 @@ import threading
 from typing import Any, List, Optional
 
 from . import __version__
+from . import _cli_account
 from .client import CommandDeniedError, Sandbox, Sandboxes, SandboxesError
 
 
@@ -58,6 +61,88 @@ def _kv(pairs: Optional[List[str]], flag: str) -> Optional[dict]:
         k, v = p.split("=", 1)
         out[k] = v
     return out
+
+
+def _limit(text: str, flag: str) -> dict:
+    """requests=200,usd=2 -> {"requests": 200, "usd": 2.0}"""
+    out: dict = {}
+    for part in text.split(","):
+        k, _, v = part.strip().partition("=")
+        try:
+            if k == "requests":
+                out["requests"] = int(v)
+            elif k == "usd":
+                out["usd"] = float(v.lstrip("$"))
+            else:
+                raise ValueError
+        except ValueError:
+            raise SystemExit(f"{flag} expects requests=N and/or usd=X, got {text!r}")
+    return out
+
+
+def _secret_budgets(pairs: Optional[List[str]]) -> Optional[dict]:
+    if not pairs:
+        return None
+    out = {}
+    for p in pairs:
+        name, sep, rest = p.partition(":")
+        if not sep:
+            raise SystemExit(f"--secret-budget expects NAME:requests=N,usd=X, got {p!r}")
+        out[name] = _limit(rest, "--secret-budget")
+    return out
+
+
+def _rules(lines: List[str]) -> List[dict]:
+    """'POST,GET /v1/chat/completions /v1/models/*' -> {"methods": [...], "paths": [...]}"""
+    out = []
+    for line in lines:
+        words = line.split()
+        if len(words) < 2:
+            raise SystemExit(f"--rule expects methods then paths, like 'POST /v1/chat/completions', got {line!r}")
+        out.append({"methods": words[0].split(","), "paths": words[1:]})
+    return out
+
+
+def _describe_limit(lim: Optional[dict]) -> str:
+    if not lim:
+        return ""
+    parts = []
+    if lim.get("requests") is not None:
+        parts.append(f"{lim['requests']} calls")
+    if lim.get("usd") is not None:
+        parts.append(f"${lim['usd']:g}")
+    return " / ".join(parts)
+
+
+def cmd_secrets(qr: Sandboxes, a: argparse.Namespace) -> int:
+    if a.action == "limits":
+        return cmd_secret_limits(qr, a)
+    return _cli_account.cmd_secrets(qr, a, _describe_limit)
+
+
+def cmd_secret_limits(qr: Sandboxes, a: argparse.Namespace) -> int:
+    changes: dict = {}
+    if a.clear_rules:
+        changes["rules"] = None
+    elif a.rule:
+        changes["rules"] = _rules(a.rule)
+    if a.clear_budget:
+        changes["budget"] = None
+    else:
+        budget: dict = {}
+        if a.per_run:
+            budget["perRun"] = _limit(a.per_run, "--per-run")
+        if a.per_month:
+            budget["perMonth"] = _limit(a.per_month, "--per-month")
+        if a.usd_per_request is not None:
+            budget["usdPerRequest"] = a.usd_per_request
+        if budget:
+            current = next((s for s in qr.secrets() if s["name"] == a.name), None)
+            changes["budget"] = {**((current or {}).get("budget") or {}), **budget}
+    if not changes:
+        raise SystemExit("nothing to change: pass --rule, --per-run, --per-month, --usd-per-request, --clear-rules or --clear-budget")
+    _print(a, qr.update_secret(a.name, **changes), f"{a.name}: rules and budget saved")
+    return 0
 
 
 def cmd_create(qr: Sandboxes, a: argparse.Namespace) -> int:
@@ -85,6 +170,7 @@ def _create(qr: Sandboxes, a: argparse.Namespace) -> Sandbox:
         env=_kv(a.env, "--env"),
         metadata=_kv(a.meta, "--meta"),
         secrets=a.secret,
+        secret_budgets=_secret_budgets(a.secret_budget),
         ephemeral=a.ephemeral or None,
         auto_pause_sec=a.auto_pause,
     )
@@ -792,6 +878,12 @@ def cmd_flows(qr: Sandboxes, a: argparse.Namespace) -> int:
             return _follow(qr, a, r["id"])
         _print(a, r, r["id"])
         return 0
+    if a.action == "logs":
+        if a.follow:
+            return _follow(qr, a, a.id)
+        r = qr.runs.get(a.id)
+        _print(a, r, "\n".join([_run_line(r)] + [_step_line(st) for st in r.get("steps") or []]))
+        return _run_exit(r) if r.get("status") in ("done", "failed", "stopped", "cancelled") else 0
     if a.action in ("delete", "rm"):
         _print(a, qr.flows.delete(a.id), f"{a.id} deleted")
         return 0
@@ -889,6 +981,12 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument("--meta", action="append", metavar="KEY=VALUE")
         c.add_argument("--secret", action="append", metavar="NAME", help="a stored secret the sandbox may use (repeatable)")
         c.add_argument(
+            "--secret-budget",
+            action="append",
+            metavar="NAME:requests=N,usd=X",
+            help="a tighter limit on a secret for this sandbox's run; can only lower the secret's own budget (repeatable)",
+        )
+        c.add_argument(
             "--ephemeral",
             action="store_true",
             help="delete it when it stops (sandboxes are saved by default: files kept, deleted after 72 hours unused)",
@@ -959,12 +1057,15 @@ def parser() -> argparse.ArgumentParser:
     fu.add_argument("file", help="a flow JSON file (or - for stdin)")
     fu.add_argument("--name")
     fa.add_parser("schema", parents=[common], help="the flow JSON schema, for editors")
+    fl_logs = fa.add_parser("logs", parents=[common], help="a run's steps and what each printed (-f follows it until it ends)")
+    fl_logs.add_argument("id", help="a run id (run_…), as qr flows run prints it")
+    fl_logs.add_argument("-f", "--follow", action="store_true")
 
     rc = sub.add_parser("recipes", aliases=["recipe"], help="recipes: ready-made flows to start from")
     rc.set_defaults(fn=cmd_recipes)
     rc.add_subparsers(dest="action", required=True).add_parser("list", aliases=["ls"], parents=[common], help="the recipes, with their default guards")
 
-    sh = add("shell", cmd_shell, "open an interactive terminal in a sandbox", ["terminal"])
+    sh = add("shell", cmd_shell, "open an interactive terminal in a sandbox", ["terminal", "ssh"])
     sh.add_argument("id")
     sh.add_argument("cmd", nargs=argparse.REMAINDER, help="a program to run instead of a login shell")
 
@@ -1019,6 +1120,25 @@ def parser() -> argparse.ArgumentParser:
     m.add_argument("id")
     m.add_argument("--hours", type=int)
     add("volumes", cmd_volumes, "list volumes")
+
+    def limits_args(sl: argparse.ArgumentParser) -> None:
+        sl.add_argument("name")
+        sl.add_argument(
+            "--rule",
+            action="append",
+            metavar="'METHODS PATHS'",
+            help="an allowed call, like 'POST /v1/chat/completions' or 'GET,HEAD /v1/models/*'; * is one path part, ** any number. Once set, other calls are refused (repeatable; replaces the list)",
+        )
+        sl.add_argument("--clear-rules", action="store_true", help="allow any call to the secret's hosts again")
+        sl.add_argument("--per-run", metavar="requests=N,usd=X", help="limit for one sandbox, or one whole Playground run")
+        sl.add_argument("--per-month", metavar="requests=N,usd=X", help="limit for a calendar month (UTC)")
+        sl.add_argument("--usd-per-request", type=float, metavar="X", help="what one call costs, for services that don't report usage")
+        sl.add_argument("--clear-budget", action="store_true", help="remove the budget")
+
+    _cli_account.add_secrets_parser(sub, common, cmd_secrets, limits_args)
+    limits_args(add("secret-limits", cmd_secret_limits, "set which calls a stored secret may make and how much it may be used"))
+    _cli_account.add_approvals_parser(sub, common, _cli_account.cmd_approvals)
+    _cli_account.add_account_parsers(sub, common)
 
     for name, method, help in [("pause", "pause", "pause a sandbox"), ("resume", "resume", "resume a paused sandbox")]:
         add(name, cmd_simple(method), help).add_argument("id")
@@ -1088,6 +1208,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"qr {a.command}: give a command to run", file=sys.stderr)
             return 2
     try:
+        if getattr(a, "account", None):
+            return a.account(a)
         qr = Sandboxes(api_key=a.api_key, base_url=a.base_url)
         return a.fn(qr, a)
     except ValueError as err:

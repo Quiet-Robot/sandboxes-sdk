@@ -238,6 +238,10 @@ export function createServer(opts: ServerOptions = {}) {
         allow: z.array(z.string()).optional().describe("Domains, IPs or CIDR ranges to allow (allowlist mode)"),
         snapshotId: z.string().optional().describe("Start with this snapshot's files"),
         secrets: z.array(z.string()).optional().describe("Names of stored secrets the sandbox may use without holding them"),
+        secretBudgets: z
+          .record(z.string(), z.object({ requests: z.number().int().min(1).optional(), usd: z.number().min(0.01).optional() }))
+          .optional()
+          .describe("Tighter limits for this sandbox's secrets, by name, e.g. {\"OPENAI_KEY\": {\"requests\": 200, \"usd\": 2}}. Can only lower a secret's own budget; calls past it are refused"),
         ephemeral: z
           .boolean()
           .optional()
@@ -256,6 +260,7 @@ export function createServer(opts: ServerOptions = {}) {
           memoryMb: a.memoryMb,
           cpuClass: a.cpuClass,
           secrets: a.secrets,
+          secretBudgets: a.secretBudgets,
           timeoutSec: a.timeoutSec ?? defaults.timeoutSec,
           region: a.region,
           snapshotId: a.snapshotId,

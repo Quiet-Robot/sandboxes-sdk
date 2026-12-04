@@ -26,6 +26,8 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable, Dict, List, Optional, Union
 
+from . import _credentials
+
 # The hosted service. Change it with scripts/set-sdk-base-url.sh so both SDKs
 # stay in step.
 DEFAULT_BASE_URL = "https://api.quietrobot.ai"
@@ -418,10 +420,15 @@ class Sandboxes:
     """
 
     def __init__(self, api_key: Optional[str] = None, base_url: Optional[str] = None, timeout: float = 120.0):
-        self.api_key = api_key or os.environ.get("QR_API_KEY", "")
-        if not self.api_key:
-            raise ValueError("No API key. Set QR_API_KEY (or pass api_key). Create a key at https://quietrobot.ai/app/dashboard/keys")
         root = (base_url or os.environ.get("QR_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
+        self.root = root
+        #: "argument", "env" or "login": where the key came from.
+        self.key_source = "argument" if api_key else "env" if os.environ.get("QR_API_KEY") else "login"
+        self.api_key = api_key or os.environ.get("QR_API_KEY", "") or _credentials.stored_key(root)
+        if not self.api_key:
+            raise ValueError(
+                "No API key. Run `qr login`, set QR_API_KEY (or pass api_key). Create a key at https://quietrobot.ai/app/dashboard/keys"
+            )
         self.base = root + "/api/v1"
         self.timeout = timeout
         u = urllib.parse.urlsplit(self.base)
@@ -533,6 +540,17 @@ class Sandboxes:
             data = json.dumps(body if keep_none else {k: v for k, v in body.items() if v is not None}).encode()
             headers["Content-Type"] = "application/json"
         status, res_headers, payload = self._send(method, path, data, headers)
+        if status == 401 and self.key_source == "login":
+            # The hour-long key from `qr login` ran out early or was replaced by
+            # another qr process: refresh once and send the request again.
+            p = _credentials.get(self.root) or {}
+            fresh = p.get("access_token") or ""
+            if p.get("kind") == "oauth" and fresh == self.api_key:
+                fresh = (_credentials.refresh(self.root, p) or {}).get("access_token") or ""
+            if fresh and fresh != self.api_key:
+                self.api_key = fresh
+                headers["Authorization"] = f"Bearer {fresh}"
+                status, res_headers, payload = self._send(method, path, data, headers)
         if status >= 400:
             try:
                 err = json.loads(payload).get("error") or {}
@@ -569,6 +587,7 @@ class Sandboxes:
         metadata: Optional[Dict[str, str]] = None,
         run: Optional[Union[str, Json]] = None,
         secrets: Optional[List[str]] = None,
+        secret_budgets: Optional[Dict[str, Json]] = None,
         identity_hosts: Optional[List[str]] = None,
         auto_pause_sec: Optional[int] = None,
         durable: Optional[bool] = None,
@@ -588,7 +607,9 @@ class Sandboxes:
         secrets names secrets (see set_secret) the sandbox may use without
         holding them. Each arrives as an env var with a stand-in value; send
         calls to $QR_GATEWAY_URL/<host>/<path> with the stand-in where the key
-        goes. Needs egress mode allowlist or open.
+        goes. Needs egress mode allowlist or open. secret_budgets sets tighter
+        per-run limits for them by name, e.g. {"OPENAI_KEY": {"requests": 200, "usd": 2}};
+        they can only lower a secret's own budget.
 
         identity_hosts gives the sandbox QR_IDENTITY_TOKEN, which the gateway
         swaps for a signed five-minute token those hosts can check.
@@ -620,6 +641,7 @@ class Sandboxes:
             "metadata": metadata,
             "run": {"cmd": run} if isinstance(run, str) else run,
             "secrets": secrets,
+            "secretBudgets": secret_budgets,
             "identity": {"hosts": identity_hosts} if identity_hosts else None,
             "autoPauseSec": auto_pause_sec,
             "durable": durable,
@@ -654,12 +676,77 @@ class Sandboxes:
         """Names, hosts and last use of the organization's secrets. Values never come back."""
         return self.request("GET", "/secrets")["secrets"]
 
-    def set_secret(self, name: str, value: str, hosts: List[str]) -> Json:
-        """Adds a secret, or replaces the value and hosts of one with the same name."""
-        return self.request("POST", "/secrets", {"name": name, "value": value, "hosts": hosts})
+    def set_secret(
+        self,
+        name: str,
+        value: str,
+        hosts: List[str],
+        rules: Optional[List[Json]] = None,
+        budget: Optional[Json] = None,
+    ) -> Json:
+        """Adds a secret, or replaces the value and hosts of one with the same name.
+
+        rules lists the only calls the key may make, e.g.
+        [{"methods": ["POST"], "paths": ["/v1/chat/completions"]}]; `*` matches one
+        path part and `**` any number. budget limits use per run (one sandbox, or
+        one whole Playground run) and per month: {"perRun": {"requests": 200,
+        "usd": 2}, "perMonth": {"usd": 50}, "usdPerRequest": 0.01}. Owners and
+        admins are told at 80%; at 100% calls are refused. Left out, both are kept.
+        """
+        body: Json = {"name": name, "value": value, "hosts": hosts}
+        if rules is not None:
+            body["rules"] = rules
+        if budget is not None:
+            body["budget"] = budget
+        return self.request("POST", "/secrets", body)
+
+    _KEEP: Any = object()
+
+    def update_secret(self, name: str, hosts: Any = _KEEP, rules: Any = _KEEP, budget: Any = _KEEP) -> Json:
+        """Changes a secret's hosts, call rules or budget without sending the value
+        again. Pass None to clear rules or budget; leave an argument out to keep it."""
+        body = {k: v for k, v in (("hosts", hosts), ("rules", rules), ("budget", budget)) if v is not self._KEEP}
+        return self.request("PATCH", f"/secrets/{_q(name)}", body, keep_none=True)
+
+    def roll_secret(self, name: str, value: str, hosts: Optional[List[str]] = None) -> Json:
+        """Replaces a secret's value (rolls the key), keeping its allowed hosts,
+        rules and budget unless hosts is given. Where the service can be checked
+        (Anthropic, OpenAI), the new value is tested first and refused with
+        SandboxesError code "key_rejected" if the service turns it down; the old
+        value then stays. Running sandboxes use the new value on their next call."""
+        body: Json = {"value": value}
+        if hosts is not None:
+            body["hosts"] = hosts
+        return self.request("PATCH", f"/secrets/{_q(name)}", body)
+
+    def test_secret(self, name: str, value: Optional[str] = None) -> Json:
+        """Checks a key with its service. Without value, tests the saved one (a
+        refusal marks it failing, a pass clears that). With value, tests that
+        candidate without saving it or changing anything. Returns {"tested",
+        "ok", "status", "service", "message"}; tested is False for hosts that
+        can't be checked automatically."""
+        return self.request("POST", f"/secrets/{_q(name)}/test", {"value": value} if value is not None else {})
 
     def delete_secret(self, name: str) -> Json:
         return self.request("DELETE", f"/secrets/{_q(name)}")
+
+    def approvals(self) -> List[Json]:
+        """Commands waiting for a person to approve or deny them, newest first.
+        Only a person signed in to the dashboard can decide; see approval_url()."""
+        return self.request("GET", "/approvals")["approvals"]
+
+    def dashboard_url(self) -> str:
+        """The dashboard that goes with this API address."""
+        if os.environ.get("QR_DASHBOARD_URL"):
+            return os.environ["QR_DASHBOARD_URL"].rstrip("/")
+        u = urllib.parse.urlsplit(self.root)
+        host = u.hostname or ""
+        if host.startswith("api."):
+            return f"https://www.{host[4:]}/app"
+        return f"{self.root}/app" if host in ("localhost", "127.0.0.1") else f"{u.scheme}://{u.netloc}/app"
+
+    def approval_url(self, execution_id: Optional[str] = None) -> str:
+        return self.dashboard_url() + "/dashboard/approvals" + (f"#{execution_id}" if execution_id else "")
 
     def reservations(self) -> List[Json]:
         return self.request("GET", "/reservations")["reservations"]

@@ -97,7 +97,8 @@ Other calls: `qr.get(id)` / `qr.connect(id)`, `qr.list(status)`,
 `sbx.set_timeout(sec)`, `sbx.set_egress(...)`, `sbx.metrics(hours)`,
 `sbx.sync_volumes()`, `sbx.executions()`, `sbx.audit()`, `qr.audit()`,
 `qr.usage(days)`, `qr.snapshots()`, `qr.reservations()`, secrets
-(`qr.secrets()`, `qr.set_secret()`), volumes (`qr.volumes()`,
+(`qr.secrets()`, `qr.set_secret()`, `qr.update_secret()` for a key's call
+rules and budget; `secret_budgets=` on create for tighter per-run limits), volumes (`qr.volumes()`,
 `qr.create_volume()`), webhooks (`qr.webhooks()`, `qr.create_webhook()` and
 the rest), and `verify_webhook(secret, headers, body)` to check a webhook's
 signature.
@@ -285,7 +286,23 @@ sandbox's settings, and call `.close()` (or use `with`) to destroy it.
 
 ## Command line
 
+Install `qr` on its own with one command (no Python needed), or use the one this package installs:
+
 ```sh
+curl -fsSL https://quietrobot.ai/install.sh | sh      # Linux and macOS
+irm https://quietrobot.ai/install.ps1 | iex           # Windows PowerShell
+npm install -g @quietrobot/cli                        # or from npm
+```
+
+```sh
+qr login                                      # sign in with your browser; or qr login --with-key
+qr whoami
+qr secrets roll OPENAI_API_KEY                # paste the new key: it's tested, then swapped in
+qr secrets test OPENAI_API_KEY                # exit 0 accepted, 1 refused, 3 can't be tested
+qr secrets set STRIPE_KEY --allowed-host api.stripe.com
+qr approvals                                  # commands waiting for a person
+qr approvals approve exe_456 --wait           # opens it in the dashboard, waits for the decision
+qr flows run flw_123 --wait && qr flows logs run_789
 qr run --upload . --download out -- pytest -q            # start, copy in, run, copy out, destroy
 qr create --egress allowlist --allow pypi.org --timeout 600   # prints the id
 qr exec sbx_123 python3 -c "print(42)"
@@ -311,6 +328,9 @@ qr learn sbx_123 start                        # then: show, apply or stop
 qr report sbx_123 --pdf report.pdf            # what the agent did
 qr undo exe_456                               # files back to before that command
 qr spend-cap sbx_123 5
+qr secrets                                    # stored keys: allowed hosts, rules, budgets, when rolled
+qr secret-limits OPENAI_KEY --rule 'POST /v1/chat/completions' --per-run requests=200,usd=2 --per-month usd=50
+qr create --secret OPENAI_KEY --secret-budget OPENAI_KEY:usd=1
 qr rm sbx_123
 ```
 
