@@ -750,10 +750,10 @@ export class Terminal extends Process {
   }
 }
 
-const KERNEL = "~/.qr/kernel1.py";
+const KERNEL = "~/.qr/kernel2.py";
+const NO_KERNEL = "QR_NO_KERNEL";
 
 export class Sandbox {
-  private kernelReady = false;
 
   constructor(private client: Sandboxes, public info: SandboxInfo) {}
 
@@ -837,17 +837,21 @@ export class Sandbox {
    * and any matplotlib figures as PNG.
    */
   async runCode(code: string, opts: ExecOptions = {}): Promise<CodeRun> {
-    if (!this.kernelReady) {
+    let tag = "QR_CELL";
+    while (code.includes(tag)) tag += "_";
+    const cell = `[ -f ${KERNEL} ] || { echo ${NO_KERNEL}; exit 0; }; python3 ${KERNEL} run <<'${tag}'\n${code}\n${tag}`;
+    // One command per cell: the cell runs straight away, and the kernel file
+    // is copied in only when the sandbox doesn't have it yet. A cell that
+    // raises exits 1, so the audit log counts it as failed.
+    let e = await this.exec(cell, { timeoutMs: 300_000, ...opts });
+    if (e.status === "completed" && (e.stdout ?? "").trim() === NO_KERNEL) {
       await this.exec(`mkdir -p ~/.qr && echo '${KERNEL_B64}' | base64 -d > ${KERNEL}.tmp && mv ${KERNEL}.tmp ${KERNEL}`, {
         waitForApproval: opts.waitForApproval,
         approvalTimeoutMs: opts.approvalTimeoutMs,
         onPending: opts.onPending,
       });
-      this.kernelReady = true;
+      e = await this.exec(cell, { timeoutMs: 300_000, ...opts });
     }
-    let tag = "QR_CELL";
-    while (code.includes(tag)) tag += "_";
-    const e = await this.exec(`python3 ${KERNEL} run <<'${tag}'\n${code}\n${tag}`, { timeoutMs: 300_000, ...opts });
     const line = (e.stdout ?? "").trim().split("\n").pop() ?? "";
     let r: Omit<CodeRun, "execution">;
     try {
@@ -861,7 +865,7 @@ export class Sandbox {
 
   /** Starts a fresh kernel for runCode(): variables are cleared. */
   async restartCode(): Promise<void> {
-    if (this.kernelReady) await this.exec(`python3 ${KERNEL} restart`);
+    await this.exec(`[ ! -f ${KERNEL} ] || python3 ${KERNEL} restart`);
   }
 
   readonly files = {
@@ -1011,7 +1015,6 @@ export class Sandbox {
   async rewind(opts: { snapshotId?: string; saveCurrent?: boolean } = {}): Promise<RewindResult> {
     const r = await this.client.request<RewindResult>("POST", this.path("/rewind"), opts);
     this.info = r.sandbox;
-    this.kernelReady = false;
     return r;
   }
 

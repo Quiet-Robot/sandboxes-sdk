@@ -78,19 +78,24 @@ and run the tests".
 
 | Tool | What it does |
 | --- | --- |
-| `create_sandbox` | Starts a sandbox (template, including your own, region, size, network rules, secrets, or from a snapshot) |
-| `list_sandboxes` | Lists your sandboxes |
-| `list_templates` | Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres) and your own |
+| `create_sandbox` | Starts a sandbox (template, including your own, region, size, CPU class, network rules, secrets, or from a snapshot). Answers with what it got: template, CPU class, size, image, whether it came from the warm pool, and its deadline |
+| `list_sandboxes` | Lists your running and paused sandboxes, newest first (`status: "all"` or `"stopped"` for the rest), as `{ sandboxes, shown, total }` |
+| `list_templates` | Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner, base, minimal) and your own |
 | `run_command` | Runs a shell command and returns exit code and output; `background: true` starts a server or long job |
-| `get_command` / `stop_command` | Reads a background command's new output, or stops it |
-| `run_code` | Runs Python in a notebook-style kernel (variables persist; charts come back as images) |
+| `get_command` / `stop_command` | Reads a background command's new output, or stops it and everything it started; `stop_command` waits up to 10 s and returns the final exit code, or `stopping` if it hasn't ended yet |
+| `run_code` | Runs Python in a notebook-style kernel (variables persist; charts come back as images). Each cell is one command in the audit log, and a cell that raises counts as failed |
 | `read_file` / `write_file` / `list_files` | Files in the sandbox |
 | `expose_port` | Returns a preview URL for a web server in the sandbox, optionally one that stops working after `expiresIn` ("1h", "24h", "7d") or at `expiresAt` |
-| `snapshot_sandbox` / `rewind_sandbox` | Saves the sandbox, or puts its files back as a snapshot had them |
+| `snapshot_sandbox` / `rewind_sandbox` | Saves the sandbox's files, or puts them back as a snapshot had them |
+| `list_snapshots` / `delete_snapshot` | Lists your saved snapshots (they outlive their sandbox), or deletes one you no longer need |
 | `resize_sandbox` | More or fewer vCPUs or memory, running or paused: a copy at the new size replaces it |
 | `pause_sandbox` / `resume_sandbox` | Freezes it (paused time isn't billed) and picks up again |
 | `sandbox_report` | What happened in a sandbox, from its audit log: approvals, hosts reached and blocked, files, timeline |
 | `destroy_sandbox` | Deletes it |
+
+That's 20 tools. Every result carries `_meta["quietrobot/serverMs"]`, the time
+the server spent on the call, so you can tell it apart from time your client
+spends (approval prompts, the model thinking).
 
 A command a policy rule holds doesn't block the agent: the tool answers that
 it is waiting for approval, with its execution id, and `get_command` shows the
@@ -104,6 +109,40 @@ result once a person decides.
 | `QR_BASE_URL` | `https://api.quietrobot.ai` | |
 | `QR_MCP_TIMEOUT_SEC` | `1800` | Lifetime of sandboxes the server starts, in seconds |
 | `QR_MCP_KEEP` | | `1` keeps the sandboxes it started when the client exits; by default they are destroyed |
+
+## When it doesn't start
+
+- **nvm, fnm, asdf or Volta:** many clients start servers without your shell's
+  setup, so `npx` isn't on their PATH and the client reports "No such file or
+  directory" (OS error 2). Give the full path to `npx` (run `which npx` to find
+  it) as the command, and the folder it's in as `PATH` in the server's
+  environment. In Codex's `~/.codex/config.toml`:
+
+  ```toml
+  [mcp_servers.quietrobot-sandboxes]
+  command = "/home/you/.nvm/versions/node/v24.11.0/bin/npx"
+  args = ["-y", "@quietrobot/sandboxes-mcp"]
+  env = { PATH = "/home/you/.nvm/versions/node/v24.11.0/bin:/usr/bin:/bin" }
+  env_vars = ["QR_API_KEY"]
+  startup_timeout_sec = 60
+  ```
+
+- **Preview links fail from scripts your agent runs:** Codex and some other
+  clients run shell commands in their own sandbox with no network, so a
+  `curl` or Python request to a `*.quietrobot.dev` link fails on DNS before it
+  reaches us. Open the link in your browser, or allow network access for that
+  command.
+
+## Clean-up
+
+When the client closes the server (it ends its stdin, or sends SIGINT or
+SIGTERM), the server destroys the sandboxes it started, unless `QR_MCP_KEEP=1`
+or they were made `durable`. That takes a few seconds once the client lets go;
+some clients keep the server open for a while after you quit them. If the
+server is killed outright (SIGKILL, a crash, a closed laptop), its sandboxes
+stop at their time limit instead (`QR_MCP_TIMEOUT_SEC`, 30 minutes by
+default). Sandboxes it starts are labelled `startedBy: mcp`, with the client's
+name in `mcpClient`, in their metadata.
 
 ## In your own server
 

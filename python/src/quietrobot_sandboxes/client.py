@@ -33,7 +33,8 @@ DEFAULT_BASE_URL = "https://api.quietrobot.ai"
 # Where preview URLs live until an API answer says otherwise.
 DEFAULT_PREVIEW_DOMAIN = "quietrobot.dev"
 
-_KERNEL = "~/.qr/kernel1.py"
+_KERNEL = "~/.qr/kernel2.py"
+_NO_KERNEL = "QR_NO_KERNEL"
 
 # A kept-alive connection idle for longer than this is replaced rather than
 # reused, so a request is not sent on a socket the server may already have
@@ -718,7 +719,6 @@ class Sandbox:
         self.info = info
         self.files = Files(self)
         self.ports = Ports(self)
-        self._kernel_ready = False
 
     @property
     def id(self) -> str:
@@ -836,16 +836,20 @@ class Sandbox:
         base64 PNG.
         """
         approval = {k: v for k, v in exec_kwargs.items() if k in ("wait_for_approval", "approval_timeout", "on_pending")}
-        if not self._kernel_ready:
+        tag = "QR_CELL"
+        while tag in code:
+            tag += "_"
+        cell = f"[ -f {_KERNEL} ] || {{ echo {_NO_KERNEL}; exit 0; }}; python3 {_KERNEL} run <<'{tag}'\n{code}\n{tag}"
+        # One command per cell: the kernel file is copied in only when the
+        # sandbox doesn't have it yet. A cell that raises exits 1, so the audit
+        # log counts it as failed.
+        e = self.exec(cell, timeout_ms=timeout_ms, **exec_kwargs)
+        if e.get("status") == "completed" and (e.get("stdout") or "").strip() == _NO_KERNEL:
             from pathlib import Path
 
             b64 = base64.b64encode(Path(__file__).with_name("_kernel.py").read_bytes()).decode()
             self.exec(f"mkdir -p ~/.qr && echo '{b64}' | base64 -d > {_KERNEL}.tmp && mv {_KERNEL}.tmp {_KERNEL}", **approval)
-            self._kernel_ready = True
-        tag = "QR_CELL"
-        while tag in code:
-            tag += "_"
-        e = self.exec(f"python3 {_KERNEL} run <<'{tag}'\n{code}\n{tag}", timeout_ms=timeout_ms, **exec_kwargs)
+            e = self.exec(cell, timeout_ms=timeout_ms, **exec_kwargs)
         lines = (e.get("stdout") or "").strip().split("\n")
         try:
             r = json.loads(lines[-1])
@@ -858,8 +862,7 @@ class Sandbox:
 
     def restart_code(self) -> None:
         """Starts a fresh kernel for run_code(): variables are cleared."""
-        if self._kernel_ready:
-            self.exec(f"python3 {_KERNEL} restart")
+        self.exec(f"[ ! -f {_KERNEL} ] || python3 {_KERNEL} restart")
 
     def host(self, port: int) -> str:
         """The preview host for a port (no scheme), whether or not it is exposed yet."""
@@ -925,7 +928,6 @@ class Sandbox:
             "POST", f"/sandboxes/{_q(self.id)}/rewind", {"snapshotId": snapshot_id, "saveCurrent": save_current}
         )
         self.info = r["sandbox"]
-        self._kernel_ready = False
         return r
 
     def metrics(self, hours: Optional[int] = None) -> Json:
