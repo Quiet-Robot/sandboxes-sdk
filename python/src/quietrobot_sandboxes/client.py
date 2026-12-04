@@ -121,8 +121,10 @@ class Graphs:
     at most), written into the run's sandbox before the first step.
 
     A finished run (runs.get) has "results": {"output", "files": [{"path",
-    "bytes", "modified", "text", "cut"}], "moreFiles", "note"}: the files its
-    steps wrote, each with its first 24 KB of text.
+    "bytes", "modified", "text", "cut", "url"}], "moreFiles", "note", "link"}:
+    the files its steps wrote, each with its first 24 KB of text, and
+    "link": {"url", "entry", "zipUrl"}, a lasting result link to them all.
+    "serve": {"command", "port"} on a graph is how runs.preview starts an app it builds.
 
     Step kinds: "run" (a shell command, "cmd"), "code" (a script, "code" and
     "lang"), "model" (asks a model with your own key: "prompt", "output",
@@ -350,6 +352,24 @@ class Runs:
     def cancel(self, run_id: str) -> Json:
         """Stops a run; its sandboxes are deleted as usual."""
         return self._c.request("POST", f"/runs/{_q(run_id)}/cancel")
+
+    def link(self, run_id: str) -> Json:
+        """A new result link for the files a finished run kept: {"url", "entry"}. The old address stops working."""
+        return self._c.request("POST", f"/runs/{_q(run_id)}/page")
+
+    def unlink(self, run_id: str) -> Json:
+        """Turns a run's result link off at once."""
+        return self._c.request("DELETE", f"/runs/{_q(run_id)}/page")
+
+    def preview(self, run_id: str, command: Optional[str] = None, port: Optional[int] = None) -> Json:
+        """Starts what a finished run built from its last checkpoint and shares its port for an hour:
+        {"sandboxId", "command", "port", "url", "expiresAt"}. Left out: the flow's graph serve, else a guess."""
+        body: Json = {}
+        if command:
+            body["command"] = command
+        if port:
+            body["port"] = port
+        return self._c.request("POST", f"/runs/{_q(run_id)}/preview", body)
 
     def wait(
         self,

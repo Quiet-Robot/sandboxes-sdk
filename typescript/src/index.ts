@@ -690,10 +690,28 @@ export interface RunResults {
   /** The last step's output. */
   output: { step: string; label: string | null; text: string } | null;
   /** The files the run's steps wrote or changed in its main sandbox, newest first (at most 20; dot folders, package folders and the flow's own files are left out). */
-  files: { path: string; bytes: number; modified: string; text: string | null; cut: boolean }[];
+  files: { path: string; bytes: number; modified: string; text: string | null; cut: boolean; saved?: boolean; url?: string | null }[];
   moreFiles: number;
   /** Why there are no files, when there are none. */
   note: string | null;
+  /** The run's lasting result link: the files it kept, at https://<name>.quietrobot.dev/, opening at entry (an HTML page) when it wrote one. Anyone with the link can open it. */
+  link?: { url: string; entry: string | null; files: number; bytes: number; zipUrl: string } | null;
+  keptFiles?: number;
+  keptNote?: string | null;
+  /** localhost addresses a step printed: they only worked inside the run's sandbox. */
+  localLinks?: string[];
+  /** The flow's graph.serve, which runs.preview uses. */
+  serve?: { command: string; port: number } | null;
+}
+
+/** A live preview: a sandbox from the run's last checkpoint running the app, and a private link to its port that expires. */
+export interface RunPreview {
+  sandboxId: string;
+  executionId: string | null;
+  command: string;
+  port: number;
+  url: string;
+  expiresAt: string | null;
 }
 
 export interface Run {
@@ -1041,6 +1059,12 @@ export class Sandboxes {
     get: (id: string): Promise<Run> => this.request<Run>("GET", `/runs/${enc(id)}`),
     /** Stops a run; its sandboxes are deleted as usual. */
     cancel: (id: string): Promise<Run> => this.request<Run>("POST", `/runs/${enc(id)}/cancel`),
+    /** Makes a new result link for the files a finished run kept (the old address stops working). */
+    link: (id: string): Promise<{ url: string | null; entry: string | null }> => this.request("POST", `/runs/${enc(id)}/page`),
+    /** Turns a run's result link off at once. */
+    unlink: (id: string): Promise<{ url: string | null; entry: string | null }> => this.request("DELETE", `/runs/${enc(id)}/page`),
+    /** Starts what a finished run built from its last checkpoint and shares its port for an hour. Left out: the flow's graph.serve, else a guess from its files. */
+    preview: (id: string, opts: { command?: string; port?: number } = {}): Promise<RunPreview> => this.request<RunPreview>("POST", `/runs/${enc(id)}/preview`, opts),
     /** Polls the run every second until it is done, failed, stopped or cancelled, and returns it. */
     wait: async (id: string, opts: WaitOptions = {}): Promise<Run> => {
       const deadline = Date.now() + (opts.timeoutMs ?? 30 * 60_000);
