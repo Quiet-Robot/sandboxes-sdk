@@ -85,7 +85,7 @@ and run the tests".
 | `get_command` / `stop_command` | Reads a background command's new output, or stops it |
 | `run_code` | Runs Python in a notebook-style kernel (variables persist; charts come back as images) |
 | `read_file` / `write_file` / `list_files` | Files in the sandbox |
-| `expose_port` | Returns a preview URL for a web server in the sandbox |
+| `expose_port` | Returns a preview URL for a web server in the sandbox, optionally one that stops working after `expiresIn` ("1h", "24h", "7d") or at `expiresAt` |
 | `snapshot_sandbox` / `rewind_sandbox` | Saves the sandbox, or puts its files back as a snapshot had them |
 | `resize_sandbox` | More or fewer vCPUs or memory, running or paused: a copy at the new size replaces it |
 | `pause_sandbox` / `resume_sandbox` | Freezes it (paused time isn't billed) and picks up again |
