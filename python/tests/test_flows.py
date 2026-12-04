@@ -1,0 +1,292 @@
+"""Flows, their versions and triggers, and recipes in the Python SDK and the qr
+CLI, against the stand-in API in langgraph/tests/fake_api.py (standard library
+only).
+
+    pip install -e python pytest && pytest python/tests
+"""
+
+import json
+import os
+import sys
+import threading
+import time
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "langgraph", "tests"))
+from fake_api import FakeApi  # noqa: E402
+
+from quietrobot_sandboxes import Sandboxes, SandboxesError  # noqa: E402
+from quietrobot_sandboxes.cli import main  # noqa: E402
+
+GRAPH = {
+    "name": "Triage, then fix",
+    "start": "test",
+    "nodes": [
+        {"id": "test", "kind": "run", "cmd": "python3 test.py"},
+        {"id": "found", "kind": "branch", "cmd": "test -s failures.txt"},
+        {"id": "triage", "kind": "model", "prompt": "Tests said:\n{{steps.test.output}}", "output": "decision", "choices": ["code", "flaky"]},
+        {"id": "ok", "kind": "approval", "label": "Ask first", "ask": "Apply the fix?"},
+        {"id": "fix", "kind": "code", "lang": "python", "code": "print('fixed')", "network": "none"},
+        {"id": "pause", "kind": "wait", "seconds": 5},
+        {"id": "done", "kind": "end"},
+    ],
+    "edges": [
+        {"from": "test", "to": "found", "when": "always"},
+        {"from": "found", "to": "triage"},
+        {"from": "found", "to": "done", "when": "fail"},
+        {"from": "triage", "to": "ok", "when": "choice:code"},
+        {"from": "triage", "to": "pause", "when": "choice:flaky"},
+        {"from": "ok", "to": "fix"},
+        {"from": "pause", "to": "test"},
+    ],
+}
+
+
+@pytest.fixture
+def api():
+    a = FakeApi()
+    yield a
+    a.stop()
+
+
+@pytest.fixture
+def qr(api):
+    return Sandboxes(api_key="qr_test", base_url=api.url)
+
+
+def test_recipes_list_and_get(api, qr):
+    (r,) = qr.recipes.list()
+    assert r["id"] == "fix-until-pass" and r["category"] == "Coding" and r["guards"]["maxLoops"] == 5
+    assert qr.recipes.get("fix-until-pass")["graph"]["start"] == "test"
+    assert api.calls[-2:] == [("GET", "/recipes"), ("GET", "/recipes/fix-until-pass")]
+    with pytest.raises(SandboxesError) as err:
+        qr.recipes.get("nope")
+    assert err.value.status == 404 and err.value.code == "not_found"
+
+
+def test_create_from_a_graph_a_recipe_and_blank(api, qr):
+    a = qr.flows.create(GRAPH, name="Mine", guards={"maxLoops": 3}, layout={"test": {"x": 10, "y": 20}})
+    assert a["id"].startswith("flw_") and a["name"] == "Mine" and a["runnable"] is True and a["problem"] is None
+    assert a["guards"]["maxLoops"] == 3 and a["layout"] == {"test": {"x": 10, "y": 20}} and a["recipe"] is None
+    assert [n["kind"] for n in a["graph"]["nodes"]] == ["run", "branch", "model", "approval", "code", "wait", "end"]
+    b = qr.flows.create(recipe="fix-until-pass")
+    assert b["recipe"] == "fix-until-pass" and b["name"] == "Fix until tests pass"
+    c = qr.flows.create()
+    assert c["name"] == "Untitled flow" and len(c["graph"]["nodes"]) == 1
+    with pytest.raises(ValueError, match="graph or a recipe id"):
+        qr.flows.create(GRAPH, recipe="fix-until-pass")
+    with pytest.raises(SandboxesError) as err:
+        qr.flows.create(recipe="nope")
+    assert err.value.status == 400 and err.value.code == "invalid_request"
+
+
+def test_list_get_update_delete(api, qr):
+    a = qr.flows.create(GRAPH)
+    b = qr.flows.create(recipe="fix-until-pass", name="Second")
+    rows = qr.flows.list()
+    assert [f["id"] for f in rows] == [b["id"], a["id"]]
+    assert rows[1]["steps"] == 7 and "graph" not in rows[1] and rows[0]["recipe"] == "fix-until-pass"
+    assert qr.flows.get(a["id"])["graph"]["start"] == "test"
+    saved = qr.flows.update(a["id"], name="Renamed", guards={"maxLoops": 2, "timeSec": 60, "budgetUsd": 1})
+    assert saved["name"] == "Renamed" and saved["guards"]["budgetUsd"] == 1 and saved["graph"]["start"] == "test", "fields left out keep their value"
+    assert api.calls[-1] == ("PUT", f"/flows/{a['id']}")
+    draft = qr.flows.update(a["id"], graph={**GRAPH, "nodes": []})
+    assert draft["runnable"] is False and "Add a step" in draft["problem"]
+    assert qr.flows.delete(a["id"]) == {"id": a["id"], "deleted": True}
+    with pytest.raises(SandboxesError) as err:
+        qr.flows.get(a["id"])
+    assert err.value.status == 404
+
+
+def test_versions_list_get_save_restore(api, qr):
+    f = qr.flows.create(GRAPH)
+    qr.flows.update(f["id"], graph={**GRAPH, "nodes": GRAPH["nodes"][:1], "edges": []})
+    assert qr.flows.save_version(f["id"], "One step") == 2
+    assert qr.flows.save_version(f["id"]) == 3
+    versions = qr.flows.versions(f["id"])
+    assert [(v["version"], v["note"], v["steps"]) for v in versions] == [(3, None, 1), (2, "One step", 1), (1, "Created", 7)]
+    assert "graph" not in versions[0]
+    one = qr.flows.version(f["id"], 1)
+    assert len(one["graph"]["nodes"]) == 7 and one["guards"]["maxLoops"] == 5
+    back = qr.flows.restore(f["id"], 1)
+    assert len(back["graph"]["nodes"]) == 7
+    assert qr.flows.versions(f["id"])[0]["note"] == "Restored version 1"
+    with pytest.raises(SandboxesError) as err:
+        qr.flows.version(f["id"], 99)
+    assert err.value.status == 404 and "newest 50" in err.value.message
+
+
+def test_run_a_flow(api, qr):
+    f = qr.flows.create(recipe="fix-until-pass", guards=None)
+    a = qr.flows.run(f["id"], guards={"maxLoops": 2}, metadata={"who": "test"})
+    assert a["status"] == "queued" and a["flowId"] == f["id"] and a["flowVersion"] == 1
+    assert a["guards"]["maxLoops"] == 2 and a["metadata"] == {"who": "test"}
+    assert api.calls[-1] == ("POST", f"/flows/{f['id']}/runs")
+    b = qr.flows.run(f["id"])
+    assert b["guards"] == f["guards"], "guards left out are the flow's"
+    c = qr.runs.create(flow=f["id"], size={"cpus": 2})
+    assert c["flowId"] == f["id"] and c["size"] == {"cpus": 2}
+    assert api.calls[-1] == ("POST", "/runs")
+    other = qr.runs.create(recipe="fix-until-pass")
+    assert other["flowId"] is None and other["recipe"] == "fix-until-pass"
+    assert [r["id"] for r in qr.flows.runs(f["id"])] == [c["id"], b["id"], a["id"]]
+    assert [r["id"] for r in qr.flows.runs(f["id"], limit=1)] == [c["id"]]
+    with pytest.raises(ValueError, match="just one"):
+        qr.runs.create(GRAPH, flow=f["id"])
+    with pytest.raises(SandboxesError) as err:
+        qr.flows.run("flw_nope")
+    assert err.value.status == 404
+
+
+def test_simulate_a_flow_and_a_recipe(api, qr):
+    f = qr.flows.create(GRAPH, guards={"maxLoops": 3})
+    sim = qr.flows.simulate(f["id"], size={"cpus": 2})
+    assert sim["graph"] == "Triage, then fix" and sim["guards"]["maxLoops"] == 3 and sim["size"] == {"cpus": 2}
+    assert sim["forecast"]["trials"] == 2000 and set(sim["forecast"]["estimates"]) == {n["id"] for n in GRAPH["nodes"]}
+    assert qr.graphs.simulate(flow=f["id"], guards={"maxLoops": 9})["guards"]["maxLoops"] == 9
+    assert qr.graphs.simulate(recipe="fix-until-pass")["recipe"] == "fix-until-pass"
+    with pytest.raises(SandboxesError) as err:
+        qr.flows.simulate("flw_nope")
+    assert err.value.status == 404
+
+
+def test_triggers(api, qr):
+    f = qr.flows.create(GRAPH)
+    hook = qr.flows.create_trigger(f["id"], "webhook")
+    assert hook["secret"] == "qrt_shown_once" and hook["trigger"]["url"].endswith(f"/hooks/flows/{hook['trigger']['id']}")
+    daily = qr.flows.create_trigger(f["id"], "schedule", schedule={"every": "day", "hour": 9, "minute": 0})
+    assert "secret" not in daily and daily["trigger"]["schedule"]["every"] == "day" and daily["trigger"]["url"] is None
+    gh = qr.flows.create_trigger(f["id"], "github", events=["push", "release"], repo="acme/app")
+    assert gh["trigger"]["events"] == ["push", "release"] and gh["trigger"]["repo"] == "acme/app"
+    assert [t["kind"] for t in qr.flows.triggers(f["id"])] == ["webhook", "schedule", "github"]
+    off = qr.flows.update_trigger(f["id"], daily["trigger"]["id"], enabled=False)
+    assert off["enabled"] is False
+    assert api.calls[-1] == ("PATCH", f"/flows/{f['id']}/triggers/{daily['trigger']['id']}")
+    assert qr.flows.delete_trigger(f["id"], hook["trigger"]["id"]) == {"id": hook["trigger"]["id"], "deleted": True}
+    assert len(qr.flows.triggers(f["id"])) == 2
+
+
+def test_triggers_turned_off_answer_404(api, qr):
+    f = qr.flows.create(GRAPH)
+    api.triggers_on = False
+    for call in (lambda: qr.flows.triggers(f["id"]), lambda: qr.flows.create_trigger(f["id"], "webhook")):
+        with pytest.raises(SandboxesError) as err:
+            call()
+        assert err.value.status == 404 and err.value.code == "not_found"
+
+
+# -- the CLI -------------------------------------------------------------------
+
+
+@pytest.fixture
+def env(api, monkeypatch):
+    monkeypatch.setenv("QR_API_KEY", "qr_test")
+    monkeypatch.setenv("QR_BASE_URL", api.url)
+    return api
+
+
+def test_cli_recipes_list(env, capsys):
+    assert main(["recipes", "list"]) == 0
+    out = capsys.readouterr().out
+    assert "fix-until-pass" in out and "Coding" in out and "Test, fix, test again." in out and "5 loops, 300 s, $0.25" in out
+    assert main(["recipes", "list", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)[0]["id"] == "fix-until-pass"
+
+
+def test_cli_flows_create_list_get_delete(env, tmp_path, capsys):
+    assert main(["flows", "list"]) == 0
+    assert "no flows yet" in capsys.readouterr().out
+    assert main(["flows", "create", "--recipe", "fix-until-pass"]) == 0
+    first = capsys.readouterr().out.strip()
+    assert env.flows[first]["recipe"] == "fix-until-pass"
+    f = tmp_path / "flow.json"
+    f.write_text(json.dumps({"graph": GRAPH, "guards": {"maxLoops": 2}, "layout": {"test": {"x": 1, "y": 2}}}))
+    assert main(["flows", "create", str(f), "--name", "Mine"]) == 0
+    second = capsys.readouterr().out.strip()
+    saved = env.flows[second]
+    assert saved["name"] == "Mine" and saved["guards"]["maxLoops"] == 2 and saved["layout"] == {"test": {"x": 1, "y": 2}}
+    g = tmp_path / "graph.json"
+    g.write_text(json.dumps(GRAPH))
+    assert main(["flows", "create", str(g), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["name"] == "Triage, then fix"
+    assert main(["flows", "create"]) == 0
+    blank = capsys.readouterr().out.strip()
+    assert env.flows[blank]["name"] == "Untitled flow"
+    with pytest.raises(SystemExit, match="graph file or --recipe ID, not both"):
+        main(["flows", "create", str(g), "--recipe", "fix-until-pass"])
+
+    assert main(["flows", "list"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 4 and lines[0].startswith(blank) and lines[-1].startswith(first)
+    assert "ready" in lines[-1] and "2 steps" in lines[-1] and "(from fix-until-pass)" in lines[-1]
+    assert main(["flows", "get", second]) == 0
+    out = capsys.readouterr().out
+    assert "Mine" in out and "guards: 2 loops, 300 s, $0.25" in out and "triage" in out and "model" in out and "Ask first" in out
+    assert main(["flow", "get", second, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["graph"]["start"] == "test"
+    assert main(["flows", "delete", second]) == 0
+    assert capsys.readouterr().out.strip() == f"{second} deleted"
+    assert second not in env.flows
+    assert main(["flows", "get", second]) == 1, "a flow that is gone exits 1"
+    assert "[404 not_found]" in capsys.readouterr().err
+
+
+def test_cli_flows_create_says_when_it_saved_a_draft(env, tmp_path, capsys):
+    f = tmp_path / "empty.json"
+    f.write_text(json.dumps({"name": "Empty", "start": "a", "nodes": [], "edges": []}))
+    assert main(["flows", "create", str(f)]) == 0
+    io = capsys.readouterr()
+    assert io.out.strip() in env.flows and "saved as a draft: Add a step" in io.err
+    assert main(["flows", "list"]) == 0
+    assert "draft" in capsys.readouterr().out
+
+
+def test_cli_flows_run(env, capsys):
+    assert main(["flows", "create", "--recipe", "fix-until-pass"]) == 0
+    fid = capsys.readouterr().out.strip()
+    assert main(["flows", "run", fid, "--max-loops", "3", "--cpus", "2", "--meta", "k=v"]) == 0
+    rid = capsys.readouterr().out.strip()
+    run = env.runs[rid]
+    assert run["flowId"] == fid and run["flowVersion"] == 1 and run["guards"]["maxLoops"] == 3
+    assert run["size"] == {"cpus": 2} and run["metadata"] == {"k": "v"}
+    assert main(["flows", "run", fid, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["flowId"] == fid
+    assert main(["flows", "run", "flw_nope"]) == 1
+
+
+def test_cli_flows_run_wait_prints_steps(env, capsys):
+    assert main(["flows", "create", "--recipe", "fix-until-pass"]) == 0
+    fid = capsys.readouterr().out.strip()
+
+    def play():
+        for _ in range(100):
+            if env.runs:
+                break
+            time.sleep(0.02)
+        rid = next(iter(env.runs))
+        env.advance(rid, [{"node": "test", "status": "fail", "message": "1 failed"}])
+        time.sleep(1.2)
+        env.advance(rid, [{"node": "fix", "status": "ok"}, {"node": "test", "status": "ok"}], "done")
+
+    threading.Thread(target=play).start()
+    assert main(["flows", "run", fid, "--wait"]) == 0
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.strip()]
+    assert "test" in lines[1] and "fail" in lines[1] and "1 failed" in lines[1]
+    assert "fix" in lines[2] and "done" in lines[-1]
+
+
+def test_cli_run_start_and_simulate_take_a_flow_or_a_recipe(env, capsys):
+    assert main(["flows", "create", "--recipe", "fix-until-pass"]) == 0
+    fid = capsys.readouterr().out.strip()
+    assert main(["run", "start", "--flow", fid, "--budget", "0.5"]) == 0
+    run = env.runs[capsys.readouterr().out.strip()]
+    assert run["flowId"] == fid and run["guards"]["budgetUsd"] == 0.5
+    assert main(["run", "start", "--recipe", "fix-until-pass"]) == 0
+    assert env.runs[capsys.readouterr().out.strip()]["recipe"] == "fix-until-pass"
+    assert main(["graph", "simulate", "--flow", fid]) == 0
+    assert "Forecast from 2000 simulated runs" in capsys.readouterr().out
+    assert main(["graph", "simulate", "--recipe", "fix-until-pass", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["recipe"] == "fix-until-pass"
+    with pytest.raises(SystemExit, match="graph file, --recipe ID or --flow ID"):
+        main(["graph", "simulate", "--flow", fid, "--recipe", "fix-until-pass"])

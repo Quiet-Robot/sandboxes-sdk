@@ -11,6 +11,8 @@
     qr run --upload . -- npm test         # start, upload, run, clean up
     qr graph simulate fix.json            # what a graph will cost before it runs
     qr run start fix.json --wait          # run a graph, print its steps as they happen
+    qr flows create --recipe fix-until-pass   # save a flow from a recipe (qr recipes list)
+    qr flows run flw_123 --wait           # run a saved flow
     qr rm sbx_123
 
 Add --json to any command for machine-readable output.
@@ -578,7 +580,13 @@ RUN_ACTIONS = ("start", "list", "ls", "show", "cancel")
 
 def _graph_args(c: argparse.ArgumentParser) -> None:
     c.add_argument("file", nargs="?", help="a graph as JSON (or - for stdin)")
-    c.add_argument("--template", metavar="ID", help="one of the playground's graphs instead of a file (qr graph templates)")
+    c.add_argument("--recipe", metavar="ID", help="a recipe instead of a file (qr recipes list)")
+    c.add_argument("--flow", metavar="ID", help="a saved flow instead of a file (qr flows list)")
+    c.add_argument("--template", metavar="ID", help="the old name for --recipe")
+    _guard_args(c)
+
+
+def _guard_args(c: argparse.ArgumentParser) -> None:
     c.add_argument("--max-loops", type=int, help="guard: stop after this many loops (default 5)")
     c.add_argument("--time-sec", type=int, help="guard: stop after this many seconds (default 300)")
     c.add_argument("--budget", type=float, metavar="DOLLARS", help="guard: stop once it has spent this much (default 0.25)")
@@ -587,25 +595,35 @@ def _graph_args(c: argparse.ArgumentParser) -> None:
     c.add_argument("--memory-mb", type=int)
 
 
-def _graph_source(a: argparse.Namespace) -> dict:
-    """{graph | template, guards, size} from a file or --template and the flags.
-    A file holds a graph, or {"graph": ..., "guards": ...}."""
-    if bool(a.file) == bool(a.template):
-        raise SystemExit("qr: give a graph file or --template ID")
-    out: dict = {"template": a.template}
-    guards: dict = {}
-    if a.file:
-        data = json.load(sys.stdin if a.file == "-" else open(a.file))
-        if isinstance(data, dict) and "graph" in data and "nodes" not in data:
-            guards.update(data.get("guards") or {})
-            data = data["graph"]
-        out["graph"] = data
+def _graph_file(path: str) -> dict:
+    """A file holds a graph, or {"graph": ..., "guards": ..., ...}. Returns the
+    second shape either way."""
+    data = json.load(sys.stdin if path == "-" else open(path))
+    if isinstance(data, dict) and "graph" in data and "nodes" not in data:
+        return data
+    return {"graph": data}
+
+
+def _guards_size(a: argparse.Namespace, guards: Optional[dict] = None) -> dict:
+    """{guards, size} from the flags, on top of the guards a file gave."""
+    guards = dict(guards or {})
     for key, val in (("maxLoops", a.max_loops), ("timeSec", a.time_sec), ("budgetUsd", a.budget)):
         if val is not None:
             guards[key] = val
     size = {k: v for k, v in (("cpuClass", a.cpu_class), ("cpus", a.cpus), ("memoryMb", a.memory_mb)) if v is not None}
-    out["guards"] = guards or None
-    out["size"] = size or None
+    return {"guards": guards or None, "size": size or None}
+
+
+def _graph_source(a: argparse.Namespace) -> dict:
+    """{graph | recipe | flow | template, guards, size} from a file or --recipe,
+    --flow or --template, and the flags."""
+    if sum(bool(v) for v in (a.file, a.recipe, a.flow, a.template)) != 1:
+        raise SystemExit("qr: give a graph file, --recipe ID or --flow ID")
+    out: dict = {"recipe": a.recipe, "flow": a.flow, "template": a.template}
+    data = _graph_file(a.file) if a.file else {}
+    if a.file:
+        out["graph"] = data["graph"]
+    out.update(_guards_size(a, data.get("guards")))
     return out
 
 
@@ -662,7 +680,7 @@ def cmd_graph(qr: Sandboxes, a: argparse.Namespace) -> int:
             lines.append(f"{t['id']:<22} {t.get('name') or (t.get('graph') or {}).get('name') or ''}")
             if t.get("description"):
                 lines.append(f"  {t['description']}")
-            lines.append(f"  guards: {g.get('maxLoops')} loops, {g.get('timeSec')} s, ${g.get('budgetUsd')}")
+            lines.append(f"  {_guards_text(g)}")
         _print(a, ts, "\n".join(lines) or "none")
         return 0
     r = qr.graphs.simulate(**_graph_source(a))
@@ -677,7 +695,7 @@ def run_parser() -> argparse.ArgumentParser:
     common.add_argument("--base-url", help="defaults to $QR_BASE_URL or the hosted service")
     p = argparse.ArgumentParser(prog="qr run", description="Runs of a graph. (qr run -- CMD runs a command in a new sandbox.)")
     sub = p.add_subparsers(dest="action", required=True)
-    st = sub.add_parser("start", parents=[common], help="start a run of a graph file or a playground graph")
+    st = sub.add_parser("start", parents=[common], help="start a run of a graph file, a recipe or a saved flow")
     _graph_args(st)
     st.add_argument("--wait", action="store_true", help="print its steps as they happen until it ends")
     st.add_argument("--meta", action="append", metavar="KEY=VALUE")
@@ -720,6 +738,66 @@ def cmd_graph_run(qr: Sandboxes, a: argparse.Namespace) -> int:
     steps = r.get("steps") or []
     _print(a, r, "\n".join([_run_line(r)] + [_step_line(s) for s in steps]))
     return _run_exit(r) if r.get("status") in ("done", "failed", "stopped", "cancelled") else 0
+
+
+# -- flows and recipes ---------------------------------------------------------
+
+
+def _guards_text(g: dict) -> str:
+    return f"guards: {g.get('maxLoops')} loops, {g.get('timeSec')} s, ${g.get('budgetUsd')}"
+
+
+def _flow_line(f: dict) -> str:
+    steps = f["steps"] if "steps" in f else len((f.get("graph") or {}).get("nodes") or [])
+    made = f"  (from {f['recipe']})" if f.get("recipe") else ""
+    return f"{f['id']:<22} {'ready' if f.get('runnable') else 'draft':<6} {steps:>2} steps  {f.get('name') or ''}{made}"
+
+
+def cmd_recipes(qr: Sandboxes, a: argparse.Namespace) -> int:
+    rs = qr.recipes.list()
+    lines = []
+    for r in rs:
+        lines.append(f"{r['id']:<22} {r.get('category') or '':<8} {r.get('name') or ''}")
+        if r.get("description"):
+            lines.append(f"  {r['description']}")
+        lines.append(f"  {_guards_text(r.get('guards') or {})}")
+    _print(a, rs, "\n".join(lines) or "none")
+    return 0
+
+
+def cmd_flows(qr: Sandboxes, a: argparse.Namespace) -> int:
+    if a.action in ("list", "ls"):
+        rows = qr.flows.list()
+        _print(a, rows, "\n".join(_flow_line(f) for f in rows) or "no flows yet (qr flows create --recipe ID)")
+        return 0
+    if a.action == "create":
+        if a.file and a.recipe:
+            raise SystemExit("qr: give a graph file or --recipe ID, not both")
+        data = _graph_file(a.file) if a.file else {}
+        f = qr.flows.create(data.get("graph"), recipe=a.recipe, name=a.name or data.get("name"), guards=data.get("guards"), layout=data.get("layout"))
+        if not f.get("runnable") and f.get("problem"):
+            print(f"qr: saved as a draft: {f['problem']}", file=sys.stderr)
+        _print(a, f, f["id"])
+        return 0
+    if a.action == "run":
+        r = qr.flows.run(a.id, metadata=_kv(a.meta, "--meta"), **_guards_size(a))
+        if a.wait:
+            print(f"qr: started {r['id']}", file=sys.stderr)
+            return _follow(qr, a, r["id"])
+        _print(a, r, r["id"])
+        return 0
+    if a.action in ("delete", "rm"):
+        _print(a, qr.flows.delete(a.id), f"{a.id} deleted")
+        return 0
+    f = qr.flows.get(a.id)
+    g = f.get("graph") or {}
+    lines = [_flow_line(f)]
+    if f.get("problem"):
+        lines.append(f"  can't run yet: {f['problem']}")
+    lines.append(f"  {_guards_text(f.get('guards') or {})}")
+    lines += [f"  {n.get('id', ''):<14} {n.get('kind') or 'run':<8} {n.get('label') or ''}".rstrip() for n in g.get("nodes") or []]
+    _print(a, f, "\n".join(lines))
+    return 0
 
 
 def parser() -> argparse.ArgumentParser:
@@ -783,9 +861,29 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--keep", action="store_true", help="don't destroy the sandbox afterwards")
     r.add_argument("cmd", nargs=argparse.REMAINDER, help="the command, after --")
 
-    gr = add("graph", cmd_graph, "loops and graphs: the playground's graphs, or forecast a graph's cost and time")
-    gr.add_argument("action", choices=["templates", "simulate"])
+    gr = add("graph", cmd_graph, "loops and graphs: forecast the cost and time of a graph, a recipe or a flow")
+    gr.add_argument("action", choices=["templates", "simulate"], help="templates is the old name for qr recipes list")
     _graph_args(gr)
+
+    fl = sub.add_parser("flows", aliases=["flow"], help="saved flows: list, get, create (from a graph file or a recipe), run, delete")
+    fl.set_defaults(fn=cmd_flows)
+    fa = fl.add_subparsers(dest="action", required=True)
+    fa.add_parser("list", aliases=["ls"], parents=[common], help="your flows, newest change first")
+    fa.add_parser("get", parents=[common], help="a flow and its steps (--json for its whole graph)").add_argument("id")
+    fc = fa.add_parser("create", parents=[common], help="save a new flow from a graph file or a recipe (blank with neither); prints its id")
+    fc.add_argument("file", nargs="?", help="a graph as JSON, or {graph, guards, layout, name} (or - for stdin)")
+    fc.add_argument("--recipe", metavar="ID", help="start from a recipe (qr recipes list)")
+    fc.add_argument("--name")
+    fr = fa.add_parser("run", parents=[common], help="run a flow; guards left out are the flow's")
+    fr.add_argument("id")
+    _guard_args(fr)
+    fr.add_argument("--wait", action="store_true", help="print its steps as they happen until it ends")
+    fr.add_argument("--meta", action="append", metavar="KEY=VALUE")
+    fa.add_parser("delete", aliases=["rm"], parents=[common], help="delete a flow and its versions (its runs stay)").add_argument("id")
+
+    rc = sub.add_parser("recipes", aliases=["recipe"], help="recipes: ready-made flows to start from")
+    rc.set_defaults(fn=cmd_recipes)
+    rc.add_subparsers(dest="action", required=True).add_parser("list", aliases=["ls"], parents=[common], help="the recipes, with their default guards")
 
     sh = add("shell", cmd_shell, "open an interactive terminal in a sandbox", ["terminal"])
     sh.add_argument("id")

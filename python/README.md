@@ -153,17 +153,14 @@ run = qr.runs.wait(run["id"], on_step=lambda s, r: print(s["node"], s["status"])
 print(run["status"], run["loops"], run["costUsd"])
 ```
 
-Also `qr.graphs.templates()` (the playground's graphs; pass
-`template="fix-until-pass"` instead of a graph), `qr.runs.list(limit)`,
-`qr.runs.get(id)` and `qr.runs.cancel(id)`. For a loop you play yourself,
-create the run with `mode="external"`, report each step with
-`qr.runs.report_step(id, node, status, sandbox_id=...)`, stop when the answer
-says `"stop": True`, and end it with `qr.runs.finish(id, "done")`. From the
-command line:
+Also `qr.runs.list(limit)`, `qr.runs.get(id)` and `qr.runs.cancel(id)`. For a
+loop you play yourself, create the run with `mode="external"`, report each
+step with `qr.runs.report_step(id, node, status, sandbox_id=...)`, stop when
+the answer says `"stop": True`, and end it with `qr.runs.finish(id, "done")`.
+From the command line:
 
 ```sh
-qr graph templates
-qr graph simulate fix.json --budget 0.10       # or --template fix-until-pass
+qr graph simulate fix.json --budget 0.10       # or --recipe fix-until-pass, or --flow flw_123
 qr run start fix.json --max-loops 3 --wait     # prints each step as it happens
 qr run list
 qr run show run_123
@@ -172,6 +169,58 @@ qr run cancel run_123
 
 `qr run start|list|show|cancel` manage graph runs; `qr run -- CMD` still runs
 a command in a new sandbox.
+
+Besides `run`, a step's `kind` can be `code` (a script in `lang`: python, node
+or bash), `model` (asks a model with your own key; with `"output":
+"decision"` it picks one of `choices` and the run follows the edge whose
+`when` is `choice:<label>`), `branch` (a yes or no check), `approval` (waits
+for a person), `wait`, `fork` and `judge` (copy the sandbox into lanes, keep
+the best) and `end`. A `model` step with `"provider": "local"` is a decision
+step, which may be turned off.
+
+### Flows and recipes
+
+A flow is a graph saved with its guards, from the Agent Playground's builder
+or from here. It keeps versions, and you run it by id. A recipe is a
+ready-made flow to start from.
+
+```python
+recipes = qr.recipes.list()                          # id, name, category, guards, graph
+flow = qr.flows.create(recipe="fix-until-pass")      # or qr.flows.create(graph, guards=..., name=...)
+
+qr.flows.update(flow["id"], guards={"maxLoops": 3})  # arguments left out keep their value
+qr.flows.save_version(flow["id"], "Three loops")
+
+forecast = qr.flows.simulate(flow["id"])["forecast"]
+run = qr.flows.run(flow["id"])                       # same as qr.runs.create(flow=flow["id"])
+run = qr.runs.wait(run["id"])
+print(run["status"], run["flowVersion"])
+```
+
+Also `qr.flows.list()`, `qr.flows.get(id)`, `qr.flows.delete(id)`,
+`qr.flows.runs(id, limit)`, `qr.recipes.get(id)`, and for versions
+`qr.flows.versions(id)`, `qr.flows.version(id, n)` and
+`qr.flows.restore(id, n)`. A flow may be a draft that can't run yet:
+`"runnable"` is false and `"problem"` says why. `qr.runs.create` and
+`qr.graphs.simulate` take `recipe="..."` or `flow="..."` in place of a graph;
+`template="..."` and `qr.graphs.templates()` are the old names for recipes and
+still work.
+
+Triggers start a flow on their own, from a webhook, a schedule or GitHub
+events: `qr.flows.triggers(id)`, `qr.flows.create_trigger(id, "schedule",
+schedule={"every": "day", "hour": 9, "minute": 0})`,
+`qr.flows.update_trigger(id, trigger_id, enabled=False)` and
+`qr.flows.delete_trigger(id, trigger_id)`. Triggers may be turned off; the
+calls then raise a 404.
+
+```sh
+qr recipes list
+qr flows create --recipe fix-until-pass        # or a graph file; prints the flow's id
+qr flows list
+qr flows get flw_123                           # --json for its whole graph
+qr flows run flw_123 --max-loops 3 --wait      # prints each step as it happens
+qr flows delete flw_123
+```
 
 ## E2B-compatible mode
 

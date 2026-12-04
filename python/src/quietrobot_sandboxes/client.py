@@ -102,40 +102,201 @@ def _q(path: str) -> str:
 RUN_FINISHED = ("done", "failed", "stopped", "cancelled")
 
 
-def _graph_body(graph: Optional[Json], template: Optional[str], **rest: Any) -> Json:
-    if (graph is None) == (template is None):
-        raise ValueError("Give a graph or a template id, not both")
-    return {"graph": graph, "template": template, **rest}
+def _graph_body(
+    graph: Optional[Json], template: Optional[str] = None, recipe: Optional[str] = None, flow: Optional[str] = None, **rest: Any
+) -> Json:
+    if sum(v is not None for v in (graph, template, recipe, flow)) != 1:
+        raise ValueError("Give just one of a graph, a recipe id or a flow id")
+    return {"graph": graph, "recipe": recipe, "flow": flow, "template": template, **rest}
 
 
 class Graphs:
-    """Loops and graphs: the playground's graphs, and what a graph will do and
-    cost before it runs. A graph is a dict: {"name", "template", "start",
-    "nodes": [{"id", "kind": "run"|"fork"|"judge"|"end", "cmd", ...}],
-    "edges": [{"from", "to", "when": "pass"|"fail"|"always"}], "rewindTo"}. An edge
-    with no "when" is taken only when the step passes."""
+    """Loops and graphs: what a graph will do and cost before it runs. A graph
+    is a dict: {"name", "template", "start", "nodes": [{"id", "kind", ...}],
+    "edges": [{"from", "to", "when": "pass"|"fail"|"always"|"choice:<label>"}],
+    "rewindTo", "secrets", "policy"}. An edge with no "when" is taken only when
+    the step passes. "template" is the sandbox template the run starts from.
+
+    Step kinds: "run" (a shell command, "cmd"), "code" (a script, "code" and
+    "lang"), "model" (asks a model with your own key: "prompt", "output",
+    "choices"), "branch" (a yes or no check, "cmd"), "approval" (waits for a
+    person, "ask"), "wait" ("seconds"), "fork" ("lanes": 2 to 10 names),
+    "judge" ("metric", "best") and "end". A model step with "provider": "local"
+    is a decision step; decision steps may be turned off, and a run with one
+    then raises SandboxesError 403 decision_steps_off (simulating still works)."""
 
     def __init__(self, client: "Sandboxes"):
         self._c = client
 
     def templates(self) -> List[Json]:
-        """The playground's graphs, each with its default guards."""
+        """The recipes under their old name. Use qr.recipes.list()."""
         return self._c.request("GET", "/graph-templates")["templates"]
 
     def simulate(
         self,
         graph: Optional[Json] = None,
         *,
+        recipe: Optional[str] = None,
+        flow: Optional[str] = None,
         template: Optional[str] = None,
         guards: Optional[Json] = None,
         size: Optional[Json] = None,
     ) -> Json:
-        """Plays the graph 2,000 times (seeded) without starting anything. Returns
-        {"graph", "template", "guards", "size", "forecast"}; the forecast says what it
-        will cost (costUsd p50/p90/max, worstCaseUsd), how long it takes, how many
-        loops it makes and which guard stops it. guards is {"maxLoops", "timeSec",
-        "budgetUsd"}; size is {"cpuClass", "cpus", "memoryMb"}."""
-        return self._c.request("POST", "/graphs/simulate", _graph_body(graph, template, guards=guards, size=size))
+        """Plays a graph, a recipe (by id) or a saved flow (by id) 2,000 times
+        (seeded) without starting anything. Returns {"graph" (its name), "recipe",
+        "guards", "size", "forecast"}; the forecast says what it will cost (costUsd
+        p50/p90/max, worstCaseUsd), how long it takes, how many loops it makes and
+        which guard stops it. guards is {"maxLoops", "timeSec", "budgetUsd"}; size is
+        {"cpuClass", "cpus", "memoryMb"}. template is the old name for recipe."""
+        return self._c.request("POST", "/graphs/simulate", _graph_body(graph, template, recipe, flow, guards=guards, size=size))
+
+
+class Recipes:
+    """Recipes: ready-made flows to start from, by category, each with its
+    default guards."""
+
+    def __init__(self, client: "Sandboxes"):
+        self._c = client
+
+    def list(self) -> List[Json]:
+        """Each is {"id", "name", "shape", "description", "category", "icon",
+        "guards", "graph"}."""
+        return self._c.request("GET", "/recipes")["recipes"]
+
+    def get(self, recipe_id: str) -> Json:
+        return self._c.request("GET", f"/recipes/{_q(recipe_id)}")
+
+
+class Flows:
+    """Flows: graphs saved from the playground's builder or sent here, with
+    their guards, layout and versions. A flow is {"id", "name", "graph",
+    "guards", "layout", "recipe", "runnable", "problem", "createdAt",
+    "updatedAt"}. It may be a draft that doesn't run yet; "problem" says why."""
+
+    def __init__(self, client: "Sandboxes"):
+        self._c = client
+
+    def list(self) -> List[Json]:
+        """Your flows, newest change first, without their graphs ("steps" is how
+        many steps each has)."""
+        return self._c.request("GET", "/flows")["flows"]
+
+    def get(self, flow_id: str) -> Json:
+        return self._c.request("GET", f"/flows/{_q(flow_id)}")
+
+    def create(
+        self,
+        graph: Optional[Json] = None,
+        *,
+        recipe: Optional[str] = None,
+        name: Optional[str] = None,
+        guards: Optional[Json] = None,
+        layout: Optional[Json] = None,
+    ) -> Json:
+        """Saves a new flow from a graph, from a recipe (recipe="fix-until-pass"),
+        or blank when neither is given. Recorded as version 1."""
+        if graph is not None and recipe is not None:
+            raise ValueError("Give a graph or a recipe id, not both")
+        return self._c.request("POST", "/flows", {"graph": graph, "recipe": recipe, "name": name, "guards": guards, "layout": layout})
+
+    def update(
+        self,
+        flow_id: str,
+        *,
+        name: Optional[str] = None,
+        graph: Optional[Json] = None,
+        guards: Optional[Json] = None,
+        layout: Optional[Json] = None,
+    ) -> Json:
+        """Saves the flow. Arguments left out keep their value. This doesn't record
+        a version: save_version and a run of a changed flow do."""
+        return self._c.request("PUT", f"/flows/{_q(flow_id)}", {"name": name, "graph": graph, "guards": guards, "layout": layout})
+
+    def delete(self, flow_id: str) -> Json:
+        """Deletes the flow and its versions. Its runs stay."""
+        return self._c.request("DELETE", f"/flows/{_q(flow_id)}")
+
+    def versions(self, flow_id: str) -> List[Json]:
+        """The flow's versions, newest first: {"version", "createdAt", "createdBy",
+        "note", "steps"}. The newest 50 are kept."""
+        return self._c.request("GET", f"/flows/{_q(flow_id)}/versions")["versions"]
+
+    def version(self, flow_id: str, version: int) -> Json:
+        """One version in full: its graph, guards and layout."""
+        return self._c.request("GET", f"/flows/{_q(flow_id)}/versions/{int(version)}")
+
+    def save_version(self, flow_id: str, note: Optional[str] = None) -> int:
+        """Saves the flow as it is now as a new version, with a note of up to 200
+        characters. Returns its number."""
+        return self._c.request("POST", f"/flows/{_q(flow_id)}/versions", {"note": note})["version"]
+
+    def restore(self, flow_id: str, version: int) -> Json:
+        """Puts a version back: the flow's graph, guards and layout become that
+        version's (the name stays), recorded as a new version. Returns the flow."""
+        return self._c.request("POST", f"/flows/{_q(flow_id)}/restore", {"version": int(version)})
+
+    def run(
+        self,
+        flow_id: str,
+        *,
+        guards: Optional[Json] = None,
+        size: Optional[Json] = None,
+        metadata: Optional[Dict[str, str]] = None,
+    ) -> Json:
+        """Runs the flow, like qr.runs.create(flow=flow_id). Guards left out are the
+        flow's. The run's "flowVersion" says which version it ran."""
+        return self._c.request("POST", f"/flows/{_q(flow_id)}/runs", {"guards": guards, "size": size, "metadata": metadata})
+
+    def runs(self, flow_id: str, limit: Optional[int] = None) -> List[Json]:
+        """The flow's runs, newest first (limit up to 100)."""
+        return self._c.request("GET", f"/flows/{_q(flow_id)}/runs" + (f"?limit={int(limit)}" if limit else ""))["runs"]
+
+    def simulate(self, flow_id: str, *, guards: Optional[Json] = None, size: Optional[Json] = None) -> Json:
+        """What a run of the flow will do and cost, like qr.graphs.simulate(flow=flow_id)."""
+        return self._c.request("POST", "/graphs/simulate", {"flow": flow_id, "guards": guards, "size": size})
+
+    def triggers(self, flow_id: str) -> List[Json]:
+        """What starts the flow on its own: a webhook, a schedule or GitHub events.
+        Triggers may be turned off; these calls then raise SandboxesError 404."""
+        return self._c.request("GET", f"/flows/{_q(flow_id)}/triggers")["triggers"]
+
+    def create_trigger(
+        self,
+        flow_id: str,
+        kind: str,
+        *,
+        schedule: Optional[Json] = None,
+        events: Optional[List[str]] = None,
+        repo: Optional[str] = None,
+    ) -> Json:
+        """Adds a trigger, up to 10 a flow. kind is "webhook", "schedule" (schedule
+        is {"every": "minutes", "minutes": 15}, {"every": "hour", "minute": 5},
+        {"every": "day", "hour": 9, "minute": 0} or {"every": "week", "weekday": 1,
+        "hour": 9, "minute": 0}, all UTC) or "github" (events from "push",
+        "pull_request" and "release"; repo limits it to one repository). Returns
+        {"trigger", "secret"}: the secret is in this answer only, a webhook's token
+        (sent as X-QR-Token) or the secret for GitHub's webhook form. May be turned
+        off (404)."""
+        return self._c.request("POST", f"/flows/{_q(flow_id)}/triggers", {"kind": kind, "schedule": schedule, "events": events, "repo": repo})
+
+    def update_trigger(
+        self,
+        flow_id: str,
+        trigger_id: str,
+        *,
+        enabled: Optional[bool] = None,
+        schedule: Optional[Json] = None,
+        events: Optional[List[str]] = None,
+        repo: Optional[str] = None,
+    ) -> Json:
+        """Changes a trigger; arguments left out keep their value. May be turned
+        off (404)."""
+        body = {"enabled": enabled, "schedule": schedule, "events": events, "repo": repo}
+        return self._c.request("PATCH", f"/flows/{_q(flow_id)}/triggers/{_q(trigger_id)}", body)
+
+    def delete_trigger(self, flow_id: str, trigger_id: str) -> Json:
+        """May be turned off (404)."""
+        return self._c.request("DELETE", f"/flows/{_q(flow_id)}/triggers/{_q(trigger_id)}")
 
 
 class Runs:
@@ -150,15 +311,19 @@ class Runs:
         self,
         graph: Optional[Json] = None,
         *,
+        recipe: Optional[str] = None,
+        flow: Optional[str] = None,
         template: Optional[str] = None,
         guards: Optional[Json] = None,
         size: Optional[Json] = None,
         mode: Optional[str] = None,
         metadata: Optional[Dict[str, str]] = None,
     ) -> Json:
-        """Starts a run of a graph, or of a playground graph by template id.
-        mode="external" makes a run whose steps you report yourself."""
-        body = _graph_body(graph, template, guards=guards, size=size, mode=mode, metadata=metadata)
+        """Starts a run of a graph, of a recipe (recipe="fix-until-pass") or of a
+        saved flow (flow="flw_..."; guards left out are the flow's).
+        mode="external" makes a run whose steps you report yourself. template is
+        the old name for recipe."""
+        body = _graph_body(graph, template, recipe, flow, guards=guards, size=size, mode=mode, metadata=metadata)
         return self._c.request("POST", "/runs", body)
 
     def list(self, limit: Optional[int] = None) -> List[Json]:
@@ -253,8 +418,12 @@ class Sandboxes:
         self._prefix = u.path
         self._local = threading.local()
         self.preview_domain = DEFAULT_PREVIEW_DOMAIN
-        #: Loops and graphs: templates and the simulator.
+        #: Loops and graphs: the simulator.
         self.graphs = Graphs(self)
+        #: Recipes: ready-made flows to start from.
+        self.recipes = Recipes(self)
+        #: Saved flows, their versions, runs and triggers.
+        self.flows = Flows(self)
         #: Runs of a graph: create, list, get, cancel, wait, report_step, finish.
         self.runs = Runs(self)
 

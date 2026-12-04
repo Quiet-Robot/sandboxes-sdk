@@ -44,8 +44,8 @@ def test_templates_and_simulate(api, qr):
     sim = qr.graphs.simulate(template="fix-until-pass", guards={"maxLoops": 3}, size={"cpus": 2})
     assert sim["template"] == "fix-until-pass" and sim["guards"]["maxLoops"] == 3 and sim["size"] == {"cpus": 2}
     assert sim["forecast"]["trials"] == 2000
-    assert qr.graphs.simulate(GRAPH)["graph"]["name"] == "Count to three"
-    with pytest.raises(ValueError, match="graph or a template"):
+    assert qr.graphs.simulate(GRAPH)["graph"] == "Count to three"
+    with pytest.raises(ValueError, match="just one of a graph, a recipe id or a flow id"):
         qr.graphs.simulate()
     with pytest.raises(ValueError):
         qr.graphs.simulate(GRAPH, template="fix-until-pass")
@@ -134,7 +134,7 @@ def test_cli_graph_templates_and_simulate(env, tmp_path, capsys):
     assert "Forecast from 2000 simulated runs" in out and "p90 $0.0014" in out and "worst case $0.0031" in out
     assert main(["graph", "simulate", "--template", "fix-until-pass", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["template"] == "fix-until-pass"
-    with pytest.raises(SystemExit, match="graph file or --template"):
+    with pytest.raises(SystemExit, match="graph file, --recipe ID or --flow ID"):
         main(["graph", "simulate"])
 
 

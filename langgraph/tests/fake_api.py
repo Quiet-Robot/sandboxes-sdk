@@ -31,6 +31,10 @@ class FakeApi:
         self.snapshots: Dict[str, Dict[str, Any]] = {}
         #: Graph runs by id, newest last. Managed runs stay queued until a test moves them on.
         self.runs: Dict[str, Dict[str, Any]] = {}
+        #: Saved flows by id, each with its "versions" (newest first) and "triggers".
+        self.flows: Dict[str, Dict[str, Any]] = {}
+        #: False: trigger routes answer 404, as when triggers are turned off.
+        self.triggers_on = True
         #: Every command that actually ran, in order: (sandbox id, cmd).
         self.ran: List[tuple] = []
         self.calls: List[tuple] = []
@@ -63,6 +67,9 @@ class FakeApi:
 
             def do_PUT(self) -> None:
                 self._go("PUT")
+
+            def do_PATCH(self) -> None:
+                self._go("PATCH")
 
             def do_DELETE(self) -> None:
                 self._go("DELETE")
@@ -115,8 +122,9 @@ class FakeApi:
 
     def handle(self, method: str, path: str, q: Dict[str, str], raw: bytes) -> "tuple[int, Any]":
         self.calls.append((method, path))
-        body = json.loads(raw) if raw and method in ("POST",) and raw[:1] == b"{" else {}
         parts = [p for p in path.split("/") if p]
+        as_json = method == "POST" or (method in ("PUT", "PATCH") and parts[:1] == ["flows"])
+        body = json.loads(raw) if raw and as_json and raw[:1] == b"{" else {}
         with self._lock:
             if parts == ["sandboxes"] and method == "POST":
                 sid = self.id("sbx")
@@ -135,6 +143,8 @@ class FakeApi:
                 if snap:
                     shutil.rmtree(snap["dir"], ignore_errors=True)
                 return 200, {"deleted": True}
+            if parts[:1] in (["recipes"], ["flows"]):
+                return self.saved(method, parts, q, body)
             if parts[:1] in (["graph-templates"], ["graphs"], ["runs"]):
                 return self.graphs(method, parts, q, body)
             if parts[:1] != ["sandboxes"] or len(parts) < 2:
@@ -215,8 +225,9 @@ class FakeApi:
         }
 
     def _source(self, body: Dict[str, Any]) -> "tuple[Optional[Dict[str, Any]], Optional[str]]":
-        if body.get("template"):
-            return (dict(self.TEMPLATE) if body["template"] == "fix-until-pass" else None), body["template"]
+        recipe = body.get("recipe") or body.get("template")
+        if recipe:
+            return (dict(self.TEMPLATE) if recipe == "fix-until-pass" else None), recipe
         g = body.get("graph")
         if not g or not g.get("nodes") or not g.get("start"):
             return None, None
@@ -229,18 +240,25 @@ class FakeApi:
         if parts == ["graph-templates"]:
             return 200, {"templates": [{"id": "fix-until-pass", "name": self.TEMPLATE["name"], "description": "Test, fix, test again.",
                                         "graph": self.TEMPLATE, "guards": self.GUARDS}]}
+        flow = None
+        if body.get("flow") and method == "POST":
+            flow = self.flows.get(body["flow"])
+            if flow is None:
+                return 404, {"error": {"code": "not_found", "message": "No flow with that id"}}
+            body = {**body, "graph": flow["graph"], "guards": body.get("guards") or flow["guards"]}
         if parts == ["graphs", "simulate"] and method == "POST":
             g, t = self._source(body)
             if g is None:
                 return bad
-            return 200, {"graph": g, "template": t, "guards": {**self.GUARDS, **(body.get("guards") or {})},
+            return 200, {"graph": g.get("name") or "Graph", "recipe": t, "template": t, "guards": {**self.GUARDS, **(body.get("guards") or {})},
                          "size": body.get("size") or {"cpuClass": "standard", "cpus": 1, "memoryMb": 2048}, "forecast": self.forecast(g)}
         if parts == ["runs"] and method == "POST":
             g, t = self._source(body)
             if g is None:
                 return bad
             rid = self.id("run")
-            run = {"id": rid, "name": g.get("name") or "Graph", "template": t, "mode": body.get("mode") or "managed",
+            run = {"id": rid, "name": g.get("name") or "Graph", "recipe": t, "template": t, "flowId": flow and flow["id"],
+                   "flowVersion": flow and flow["versions"][0]["version"], "mode": body.get("mode") or "managed",
                    "status": "running" if body.get("mode") == "external" else "queued",
                    "guards": {**self.GUARDS, **(body.get("guards") or {})}, "size": body.get("size"), "loops": 0, "costUsd": 0,
                    "elapsedSec": 0, "stopReason": None, "error": None, "sandboxes": {}, "graph": g, "forecast": self.forecast(g),
@@ -289,6 +307,117 @@ class FakeApi:
                 run.update(status="stopped", stopReason=reason, finishedAt="now")
                 return 200, {"step": step, "stop": True, "reason": reason}
             return 200, {"step": step, "stop": False, "reason": None}
+        return 404, {"error": {"code": "not_found", "message": "/".join(parts)}}
+
+    # -- recipes and saved flows -----------------------------------------
+
+    RECIPE = {"id": "fix-until-pass", "name": TEMPLATE["name"], "shape": "a loop", "category": "Coding", "icon": "loop",
+              "description": "Test, fix, test again.", "guards": GUARDS, "graph": TEMPLATE}
+    BLANK = {"name": "Untitled flow", "template": "base", "start": "start",
+             "nodes": [{"id": "start", "kind": "run", "label": "Start", "cmd": "echo 'Hello from a sandbox'"}], "edges": []}
+
+    def _flow(self, f: Dict[str, Any]) -> Dict[str, Any]:
+        problem = None if f["graph"].get("nodes") else "Add a step before this flow can run"
+        out = {k: v for k, v in f.items() if k not in ("versions", "triggers")}
+        return {**out, "starter": f["recipe"], "runnable": problem is None, "problem": problem}
+
+    def _record(self, f: Dict[str, Any], note: Optional[str]) -> int:
+        n = f["versions"][0]["version"] + 1 if f["versions"] else 1
+        f["versions"].insert(0, {"version": n, "createdAt": "now", "createdBy": "key", "note": note, "steps": len(f["graph"].get("nodes") or []),
+                                 "name": f["name"], "graph": f["graph"], "guards": f["guards"], "layout": f["layout"]})
+        return n
+
+    def saved(self, method: str, parts: List[str], q: Dict[str, str], body: Dict[str, Any]) -> "tuple[int, Any]":
+        def missing(what: str) -> "tuple[int, Any]":
+            return 404, {"error": {"code": "not_found", "message": f"No {what} with that id"}}
+
+        def invalid(message: str) -> "tuple[int, Any]":
+            return 400, {"error": {"code": "invalid_request", "message": message}}
+
+        if parts == ["recipes"]:
+            return 200, {"recipes": [self.RECIPE]}
+        if parts[0] == "recipes":
+            return (200, self.RECIPE) if parts[1:] == [self.RECIPE["id"]] else missing("recipe")
+        if parts == ["flows"] and method == "GET":
+            rows = [self._flow(f) for f in reversed(list(self.flows.values()))]
+            return 200, {"flows": [{**{k: v for k, v in f.items() if k not in ("graph", "guards", "layout")}, "steps": len(f["graph"].get("nodes") or [])}
+                                   for f in rows]}
+        if parts == ["flows"] and method == "POST":
+            recipe = body.get("recipe")
+            if recipe and body.get("graph"):
+                return invalid("Send graph or recipe, not both")
+            if recipe and recipe != self.RECIPE["id"]:
+                return invalid(f"No recipe called {recipe}")
+            g = self.TEMPLATE if recipe else body.get("graph") or self.BLANK
+            if not isinstance(g.get("nodes"), list):
+                return invalid("graph.nodes must be a list")
+            name = body.get("name") or g.get("name") or "Untitled flow"
+            f = {"id": self.id("flw"), "name": name, "graph": {**g, "name": name}, "guards": {**self.GUARDS, **(body.get("guards") or {})},
+                 "layout": body.get("layout") or {}, "recipe": recipe, "createdAt": "now", "updatedAt": "now", "versions": [], "triggers": []}
+            self._record(f, "Created")
+            self.flows[f["id"]] = f
+            return 201, self._flow(f)
+        f = self.flows.get(parts[1])
+        if f is None:
+            return missing("flow")
+        rest = parts[2:]
+        if not rest and method == "GET":
+            return 200, self._flow(f)
+        if not rest and method == "PUT":
+            f.update({k: body[k] for k in ("name", "graph", "guards", "layout") if k in body}, updatedAt="later")
+            return 200, self._flow(f)
+        if not rest and method == "DELETE":
+            del self.flows[f["id"]]
+            return 200, {"id": f["id"], "deleted": True}
+        if rest == ["versions"] and method == "GET":
+            return 200, {"versions": [{k: v[k] for k in ("version", "createdAt", "createdBy", "note", "steps")} for v in f["versions"]]}
+        if rest == ["versions"] and method == "POST":
+            return 201, {"version": self._record(f, body.get("note"))}
+        if rest[:1] == ["versions"] or rest == ["restore"]:
+            want = body.get("version") if rest == ["restore"] else rest[1]
+            v = next((v for v in f["versions"] if str(v["version"]) == str(want)), None)
+            if v is None:
+                return 404, {"error": {"code": "not_found", "message": f"This flow has no version {want}. Only the newest 50 are kept."}}
+            if rest != ["restore"]:
+                return 200, v
+            f.update(graph=v["graph"], guards=v["guards"], layout=v["layout"])
+            self._record(f, f"Restored version {v['version']}")
+            return 200, self._flow(f)
+        if rest == ["runs"] and method == "POST":
+            for k in ("flow", "graph", "recipe", "template", "mode"):
+                if k in body:
+                    return invalid(f"{k} isn't taken here: this runs the flow in the address")
+            return self.graphs("POST", ["runs"], q, {**body, "flow": f["id"]})
+        if rest == ["runs"]:
+            rows = [r for r in reversed(list(self.runs.values())) if r.get("flowId") == f["id"]][: int(q.get("limit") or 20)]
+            return 200, {"runs": [{k: v for k, v in r.items() if k != "steps"} for r in rows]}
+        if rest[:1] == ["triggers"]:
+            if not self.triggers_on:
+                return 404, {"error": {"code": "not_found", "message": "Triggers aren't turned on yet"}}
+            if len(rest) == 1 and method == "GET":
+                return 200, {"triggers": f["triggers"]}
+            if len(rest) == 1 and method == "POST":
+                kind = body.get("kind")
+                if kind not in ("webhook", "schedule", "github"):
+                    return invalid("kind must be webhook, schedule or github")
+                tid = self.id("trg")
+                sched = body.get("schedule")
+                t = {"id": tid, "flowId": f["id"], "kind": kind, "enabled": True,
+                     "schedule": {**sched, "description": f"Every {sched['every']}"} if sched else None, "nextFireAt": "soon" if sched else None,
+                     "events": body.get("events") or (["push"] if kind == "github" else []), "repo": body.get("repo"),
+                     "url": None if kind == "schedule" else f"{self.url}/api/v1/hooks/flows/{tid}",
+                     "lastFiredAt": None, "lastRunId": None, "lastError": None, "createdAt": "now"}
+                f["triggers"].append(t)
+                return 201, {"trigger": t, **({} if kind == "schedule" else {"secret": "qrt_shown_once"})}
+            t = next((t for t in f["triggers"] if t["id"] == rest[1]), None) if len(rest) == 2 else None
+            if t is None:
+                return missing("trigger")
+            if method == "PATCH":
+                t.update({k: body[k] for k in ("enabled", "events", "repo") if k in body})
+                return 200, t
+            if method == "DELETE":
+                f["triggers"].remove(t)
+                return 200, {"id": t["id"], "deleted": True}
         return 404, {"error": {"code": "not_found", "message": "/".join(parts)}}
 
     def advance(self, run_id: str, steps: List[Dict[str, Any]], status: Optional[str] = None) -> None:
