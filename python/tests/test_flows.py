@@ -290,3 +290,51 @@ def test_cli_run_start_and_simulate_take_a_flow_or_a_recipe(env, capsys):
     assert json.loads(capsys.readouterr().out)["recipe"] == "fix-until-pass"
     with pytest.raises(SystemExit, match="graph file, --recipe ID or --flow ID"):
         main(["graph", "simulate", "--flow", fid, "--recipe", "fix-until-pass"])
+
+
+def test_validate_export_import_schema(api, qr):
+    ok = qr.flows.validate({"graph": GRAPH, "guards": {"maxLoops": 3}})
+    assert ok["valid"] is True and ok["sandboxes"] == {"atOnce": 1, "limit": 3, "plan": "free"}
+    assert api.calls[-1] == ("POST", "/flows/validate")
+    wide = {**GRAPH, "nodes": GRAPH["nodes"] + [{"id": "split", "kind": "fork", "lanes": ["A", "B", "C"]}]}
+    no = qr.flows.validate({"graph": wide})
+    assert no["valid"] is False and no["problems"][0]["code"] == "plan_limit", "a problem is an answer, not an error"
+    assert qr.flows.validate(recipe="fix-until-pass")["valid"] is True
+    with pytest.raises(ValueError, match="just one"):
+        qr.flows.validate({"graph": GRAPH}, flow="flw_1")
+    f = qr.flows.create(GRAPH, name="Mine")
+    assert qr.flows.validate(flow=f["id"])["valid"] is True
+    doc = qr.flows.export(f["id"])
+    assert api.calls[-1] == ("GET", f"/flows/{f['id']}/export")
+    assert doc["name"] == "Mine" and "id" not in doc and "layout" not in doc and doc["$schema"].endswith("/flows/schema")
+    copy = qr.flows.import_flow(doc, name="Copy")
+    assert copy["name"] == "Copy" and copy["id"] != f["id"] and len(copy["graph"]["nodes"]) == 7
+    assert qr.flows.schema()["title"] == "Agent Playground flow"
+
+
+def test_cli_flows_validate_export_update(env, tmp_path, capsys):
+    good = tmp_path / "flow.json"
+    good.write_text(json.dumps({"name": "Mine", "graph": GRAPH}))
+    assert main(["flows", "validate", str(good)]) == 0
+    assert "valid: it will run" in capsys.readouterr().out
+    wide = tmp_path / "wide.json"
+    wide.write_text(json.dumps({"graph": {**GRAPH, "nodes": GRAPH["nodes"] + [{"id": "split", "kind": "fork", "lanes": ["A", "B", "C", "D"]}]}}))
+    assert main(["flows", "validate", str(wide)]) == 1
+    out = capsys.readouterr().out
+    assert "not valid" in out and "Pay as you go" in out and "sandboxes at once: 5 of 3" in out
+    assert main(["flows", "create", str(good)]) == 0
+    fid = capsys.readouterr().out.strip()
+    assert main(["flows", "validate", "--flow", fid, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["valid"] is True
+    out_file = tmp_path / "exported.json"
+    assert main(["flows", "export", fid, "-o", str(out_file)]) == 0
+    doc = json.loads(out_file.read_text())
+    assert doc["name"] == "Mine" and "id" not in doc
+    doc["name"] = "Edited"
+    out_file.write_text(json.dumps(doc))
+    assert main(["flows", "update", fid, str(out_file)]) == 0
+    assert capsys.readouterr().out.strip() == f"{fid} saved"
+    assert main(["flows", "get", fid, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["name"] == "Edited"
+    assert main(["flows", "schema"]) == 0
+    assert json.loads(capsys.readouterr().out)["title"] == "Agent Playground flow"

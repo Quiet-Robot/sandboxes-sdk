@@ -173,6 +173,30 @@ is false and `problem` says why. `qr.runs.create` and `qr.graphs.simulate`
 take `{ recipe: id }` or `{ flow: id }` in place of `graph`; `{ template: id }`
 and `qr.graphs.templates()` are the old names for recipes and still work.
 
+#### Flow JSON
+
+A flow as JSON is `{ name, graph, guards, layout }`: the same document the
+Playground's JSON editor shows. Export it, keep it in your repository, check
+it and save it back:
+
+```ts
+const doc = await qr.flows.export(flow.id);       // no ids or timestamps
+doc.guards = { ...doc.guards, maxLoops: 3 };
+
+const check = await qr.flows.validate(doc);       // or { flow: id } or { recipe: id }
+if (!check.valid) for (const p of check.problems) console.log(p.code, p.path, p.message);
+console.log(check.sandboxes, check.policy);        // sandboxes at once vs your plan, steps your Policies will hold
+
+const copy = await qr.flows.create(doc);          // a copy, here or in another organization
+```
+
+`validate` runs the same checks as a run (your plan's sandboxes at once,
+model keys, switched-off steps) without saving or starting anything; a flow
+that wouldn't run comes back with `valid: false` rather than an error. Each
+problem has a `code` (`invalid_flow`, `plan_limit`, `missing_secret`, ...)
+and, when it points at one, a `step` and a JSON `path` like
+`/graph/nodes/2/cmd`. `qr.flows.schema()` is the JSON Schema for editors.
+
 Triggers start a flow on their own, from a webhook, a schedule or GitHub
 events: `qr.flows.triggers(id)`, `qr.flows.createTrigger(id, { kind:
 "schedule", schedule: { every: "day", hour: 9, minute: 0 } })`,

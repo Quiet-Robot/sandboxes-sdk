@@ -213,8 +213,28 @@ schedule={"every": "day", "hour": 9, "minute": 0})`,
 `qr.flows.delete_trigger(id, trigger_id)`. Triggers may be turned off; the
 calls then raise a 404.
 
+Flow JSON is `{"name", "graph", "guards", "layout"}`, the same document the
+Playground's JSON editor shows:
+
+```python
+doc = qr.flows.export(flow["id"])                   # no ids or timestamps
+check = qr.flows.validate(doc)                      # or flow="flw_..." or recipe="..."
+if not check["valid"]:
+    for p in check["problems"]:
+        print(p["code"], p.get("path"), p["message"])
+copy = qr.flows.import_flow(doc, name="Copy")       # here or in another organization
+```
+
+`validate` runs the same checks as a run (your plan's sandboxes at once, model
+keys, the steps your Policies will likely hold) without saving or starting
+anything; a flow that wouldn't run comes back `valid` False with its problems,
+not as an error. `qr.flows.schema()` is the JSON Schema for editors.
+
 ```sh
 qr recipes list
+qr flows export flw_123 -o flow.json           # edit it, then
+qr flows validate flow.json                    # exits 1 with the problems when it wouldn't run
+qr flows update flw_123 flow.json              # save it back (or qr flows create flow.json for a new one)
 qr flows create --recipe fix-until-pass        # or a graph file; prints the flow's id
 qr flows list
 qr flows get flw_123                           # --json for its whole graph

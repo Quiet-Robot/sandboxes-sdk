@@ -79,6 +79,16 @@ function fake({ triggers = true } = {}) {
       flows.set(f.id, f);
       return json(201, shown(f));
     }
+    if (path === "/flows/schema") return json(200, { $id: "http://fake/api/v1/flows/schema", title: "Agent Playground flow" });
+    if (path === "/flows/validate") {
+      const g = body.flow ? flows.get(body.flow)?.graph : body.graph;
+      if (body.flow && !g) return json(404, notFound("flow"));
+      const lanes = (g?.nodes ?? []).find((n) => n.kind === "fork")?.lanes?.length ?? 0;
+      const problems = [];
+      if (!g?.nodes?.length) problems.push({ message: "graph.nodes must be a list of at least one step", code: "invalid_flow", path: "/graph/nodes" });
+      if (lanes + 1 > 3) problems.push({ message: `Needs Pay as you go: runs ${lanes + 1} sandboxes at once, and Free runs 3`, code: "plan_limit" });
+      return json(200, { valid: problems.length === 0, problems, sandboxes: { atOnce: lanes + 1, limit: 3, plan: "free" }, policy: { fix: "Has no network" } });
+    }
     if (!(r = path.match(/^\/flows\/([^/]+)(?:\/(.+))?$/))) return json(404, notFound("route"));
     const f = flows.get(r[1]);
     if (!f) return json(404, notFound("flow"));
@@ -99,6 +109,7 @@ function fake({ triggers = true } = {}) {
       record(f, `Restored version ${v.version}`);
       return json(200, shown(f));
     }
+    if (rest === "export") return json(200, { $schema: "http://fake/api/v1/flows/schema", name: f.name, graph: f.graph, guards: f.guards, ...(Object.keys(f.layout).length ? { layout: f.layout } : {}) });
     if (rest === "runs" && method === "POST") return json(201, start(f, body ?? {}));
     if (rest === "runs") return json(200, { runs: runs.filter((x) => x.flowId === f.id).reverse() });
     if (rest.startsWith("triggers") && !triggers) return json(404, { error: { code: "not_found", message: "Triggers aren't turned on yet" } });
@@ -246,4 +257,37 @@ test("flow triggers answer 404 while they are turned off", async () => {
   const f = await client.flows.create({ graph });
   await assert.rejects(client.flows.triggers(f.id), (e) => e instanceof SandboxesError && e.status === 404 && e.code === "not_found");
   await assert.rejects(client.flows.createTrigger(f.id, { kind: "webhook" }), (e) => e instanceof SandboxesError && e.status === 404);
+});
+
+test("flows.validate, export and schema: the flow JSON round trip", async () => {
+  const { client, calls } = fake();
+  const ok = await client.flows.validate({ graph, guards });
+  assert.equal(ok.valid, true);
+  assert.deepEqual(ok.sandboxes, { atOnce: 1, limit: 3, plan: "free" });
+  assert.equal(ok.policy.fix, "Has no network");
+  assert.deepEqual(calls.at(-1), { method: "POST", path: "/flows/validate", query: "", body: { graph, guards }, auth: "Bearer qr_test" });
+
+  // A problem is an answer, not an error: valid false with where it points.
+  const wide = { ...graph, nodes: [...graph.nodes, { id: "split", kind: "fork", lanes: ["A", "B", "C"] }] };
+  const no = await client.flows.validate({ graph: wide });
+  assert.equal(no.valid, false);
+  assert.equal(no.problems[0].code, "plan_limit");
+  const empty = await client.flows.validate({ graph: { start: "x", nodes: [], edges: [] } });
+  assert.equal(empty.problems[0].path, "/graph/nodes");
+
+  const f = await client.flows.create({ graph, guards, name: "Mine" });
+  assert.equal((await client.flows.validate({ flow: f.id })).valid, true);
+  assert.deepEqual(calls.at(-1).body, { flow: f.id });
+
+  const doc = await client.flows.export(f.id);
+  assert.equal(calls.at(-1).path, `/flows/${f.id}/export`);
+  assert.equal(doc.name, "Mine");
+  assert.equal("id" in doc, false);
+  assert.equal("layout" in doc, false);
+  const copy = await client.flows.create(doc);
+  assert.equal(copy.name, "Mine");
+  assert.equal(calls.at(-1).body.$schema, "http://fake/api/v1/flows/schema");
+
+  assert.equal((await client.flows.schema()).title, "Agent Playground flow");
+  assert.equal(calls.at(-1).path, "/flows/schema");
 });

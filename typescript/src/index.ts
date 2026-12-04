@@ -410,11 +410,13 @@ export interface TerminalOptions extends ApprovalOptions {
 
 /**
  * What a step does. run: a shell command. code: a script. model: asks a model
- * with your own key. branch: a yes or no check that picks the pass or fail
- * edge. approval: waits for a person. wait: pauses. fork: copies the sandbox
- * into lanes. judge: keeps the best lane. end: a place for edges to finish.
+ * with your own key. agent: Claude works toward a goal with tools in the
+ * sandbox. branch: a yes or no check that picks the pass or fail edge.
+ * approval: waits for a person. wait: pauses. team: steps working side by side
+ * in one sandbox. fork: copies the sandbox into lanes. judge: keeps the best
+ * lane. end: a place for edges to finish.
  */
-export type GraphNodeKind = "run" | "code" | "model" | "branch" | "approval" | "wait" | "fork" | "judge" | "end";
+export type GraphNodeKind = "run" | "code" | "model" | "agent" | "branch" | "approval" | "wait" | "team" | "fork" | "judge" | "end";
 
 /** A step of a graph. */
 export interface GraphNode {
@@ -469,8 +471,24 @@ export interface GraphNode {
   /** Decision steps: the score a yes or no pair needs to pick the first label (0.9 by default), and what each choice means. */
   threshold?: number;
   descriptions?: string[];
+  /** agent: what it should get done. Takes the same {{references}} as a prompt. */
+  goal?: string;
+  /** agent: the tools it may use ("shell", "files"; both by default). Every command goes through your Policies. */
+  tools?: ("shell" | "files")[];
+  /** agent: the most model calls (12 by default, at most 40) and the most model spend in dollars (0.50 by default) before it fails. */
+  maxTurns?: number;
+  maxUsd?: number;
+  /** agent: a shell check that must exit 0 for the step to pass, like "pytest -q". */
+  done?: string;
+  /** Hint for the simulator: about how many turns the agent takes (6 by default). */
+  estTurns?: number;
+  /** team: 2 to 6 agent, run or code steps working at once in the team's sandbox; all must pass, or any one. */
+  members?: string[];
+  need?: "all" | "any";
   /** "none" cuts the sandbox's network while this step runs and puts it back after. */
-  network?: "none";
+  network?: "none" | "inherit";
+  /** With network "none": also stop every program already running in the sandbox when the network goes off. */
+  strict?: boolean;
   /** true: a person approves this step before it runs. */
   approve?: boolean;
   /** fork: the lanes to make, 2 to 10 names like ["A", "B", "C"], one copy of the sandbox each. */
@@ -515,6 +533,42 @@ export interface Graph {
   secrets?: string[];
   policy?: FlowPolicy;
   [k: string]: unknown;
+}
+
+/**
+ * The flow JSON: the same document the playground's JSON editor shows,
+ * flows.export() returns and flows.create() takes. "$schema" points editors at
+ * the schema (flows.schema()); the API ignores it.
+ */
+export interface FlowDocument {
+  $schema?: string;
+  name?: string;
+  graph: Graph;
+  guards?: Partial<Guards>;
+  /** Where the canvas draws each step, step id to {x, y}. Laid out when left out. */
+  layout?: Record<string, { x: number; y: number }>;
+}
+
+/** One reason a flow wouldn't run. path is a JSON pointer into the flow JSON, like "/graph/nodes/2/cmd". */
+export interface FlowProblem {
+  message: string;
+  /** invalid_flow, plan_limit, missing_secret, secret_host, model_steps_off, agent_steps_off or decision_steps_off. */
+  code: string;
+  step?: string;
+  path?: string;
+}
+
+/** The answer to flows.validate: whether the flow would run, and why not. */
+export interface FlowValidation {
+  valid: boolean;
+  problems: FlowProblem[];
+  /** The most sandboxes the flow runs at once, and what your organization runs at once (Free runs 3). */
+  sandboxes: { atOnce: number | null; limit: number; plan: "free" | "paid" };
+  /** Step id to what your Policies will likely do there (hold it for a person, or no network). */
+  policy: Record<string, string>;
+  steps?: number;
+  guards?: Guards;
+  size?: RunSize;
 }
 
 /** Limits the server checks between steps. Defaults 5 loops, 300 s, $0.25; at most 50, 3600 s, $5. */
@@ -698,13 +752,13 @@ export interface Flow {
 
 /** A graph (with guards, layout and a name if you like), a recipe id, or nothing for a blank flow. */
 export type CreateFlowOptions =
-  | { graph?: Graph; guards?: Guards; layout?: FlowLayout; name?: string; recipe?: undefined }
+  | { graph?: Graph; guards?: Partial<Guards>; layout?: FlowLayout; name?: string; recipe?: undefined; $schema?: string }
   | { recipe: string; name?: string; graph?: undefined; guards?: undefined; layout?: undefined };
 
 export interface UpdateFlowOptions {
   name?: string;
   graph?: Graph;
-  guards?: Guards;
+  guards?: Partial<Guards>;
   layout?: FlowLayout;
 }
 
@@ -728,7 +782,7 @@ export interface FlowVersion extends FlowVersionSummary {
 
 export interface RunFlowOptions {
   /** The flow's own guards when left out. */
-  guards?: Guards;
+  guards?: Partial<Guards>;
   size?: RunSize;
   metadata?: Record<string, string>;
 }
@@ -941,6 +995,18 @@ export class Sandboxes {
     update: (id: string, opts: UpdateFlowOptions): Promise<Flow> => this.request<Flow>("PUT", `/flows/${enc(id)}`, opts),
     /** Deletes the flow and its versions. Its runs stay. */
     delete: (id: string): Promise<{ id: string; deleted: boolean }> => this.request("DELETE", `/flows/${enc(id)}`),
+    /**
+     * Checks a flow without saving or running it: a flow JSON, { flow: id } or
+     * { recipe: id }. The same checks as a save and a run, your plan's
+     * sandboxes at once, and the steps your Policies will likely hold.
+     * valid is false, with problems, when it wouldn't run; nothing throws for that.
+     */
+    validate: (opts: FlowDocument | { flow: string; size?: RunSize } | { recipe: string; guards?: Partial<Guards>; size?: RunSize }): Promise<FlowValidation> =>
+      this.request<FlowValidation>("POST", "/flows/validate", opts),
+    /** The flow JSON, without ids or timestamps. Pass it to create() to make a copy, here or in another organization. */
+    export: (id: string): Promise<FlowDocument> => this.request<FlowDocument>("GET", `/flows/${enc(id)}/export`),
+    /** The flow JSON's schema (JSON Schema 2020-12), for editors. */
+    schema: (): Promise<Record<string, unknown>> => this.request<Record<string, unknown>>("GET", "/flows/schema"),
     /** The flow's versions, newest first. The newest 50 are kept. */
     versions: async (id: string): Promise<FlowVersionSummary[]> =>
       (await this.request<{ versions: FlowVersionSummary[] }>("GET", `/flows/${enc(id)}/versions`)).versions,

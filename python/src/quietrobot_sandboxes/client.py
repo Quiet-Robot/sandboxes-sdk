@@ -217,6 +217,43 @@ class Flows:
         """Deletes the flow and its versions. Its runs stay."""
         return self._c.request("DELETE", f"/flows/{_q(flow_id)}")
 
+    def validate(
+        self,
+        document: Optional[Json] = None,
+        *,
+        flow: Optional[str] = None,
+        recipe: Optional[str] = None,
+        size: Optional[Json] = None,
+    ) -> Json:
+        """Checks a flow without saving or running it: a flow JSON document
+        ({"graph", "guards", "layout", "name"}), a saved flow (flow="flw_...")
+        or a recipe. The same checks as a save and a run, your plan's sandboxes
+        at once, and the steps your Policies will likely hold. Returns
+        {"valid", "problems", "sandboxes", "policy", ...}; a flow that wouldn't
+        run is valid False with its problems, not an error. Each problem has
+        "message", "code", and "step" and "path" when it points at one."""
+        if sum(x is not None for x in (document, flow, recipe)) != 1:
+            raise ValueError("Give a flow document, flow= or recipe=: just one")
+        body: Json = dict(document) if document is not None else {"flow": flow, "recipe": recipe}
+        if size is not None:
+            body["size"] = size
+        return self._c.request("POST", "/flows/validate", body)
+
+    def export(self, flow_id: str) -> Json:
+        """The flow JSON ({"$schema", "name", "graph", "guards", "layout"}) without
+        ids or timestamps. Pass it to import_flow() to make a copy, here or in
+        another organization."""
+        return self._c.request("GET", f"/flows/{_q(flow_id)}/export")
+
+    def import_flow(self, document: Json, *, name: Optional[str] = None) -> Json:
+        """Saves a flow JSON document (from export() or the playground's JSON
+        editor) as a new flow. Returns the flow."""
+        return self.create(document["graph"], name=name or document.get("name"), guards=document.get("guards"), layout=document.get("layout"))
+
+    def schema(self) -> Json:
+        """The flow JSON's schema (JSON Schema 2020-12), for editors."""
+        return self._c.request("GET", "/flows/schema")
+
     def versions(self, flow_id: str) -> List[Json]:
         """The flow's versions, newest first: {"version", "createdAt", "createdBy",
         "note", "steps"}. The newest 50 are kept."""

@@ -13,6 +13,8 @@
     qr run start fix.json --wait          # run a graph, print its steps as they happen
     qr flows create --recipe fix-until-pass   # save a flow from a recipe (qr recipes list)
     qr flows run flw_123 --wait           # run a saved flow
+    qr flows export flw_123 -o flow.json  # the flow as JSON; edit it, then:
+    qr flows validate flow.json           # check it (plan limits, Policies) without running
     qr rm sbx_123
 
 Add --json to any command for machine-readable output.
@@ -792,6 +794,41 @@ def cmd_flows(qr: Sandboxes, a: argparse.Namespace) -> int:
     if a.action in ("delete", "rm"):
         _print(a, qr.flows.delete(a.id), f"{a.id} deleted")
         return 0
+    if a.action == "validate":
+        if bool(a.file) == bool(a.flow):
+            raise SystemExit("qr: give a flow JSON file or --flow ID")
+        v = qr.flows.validate(_graph_file(a.file)) if a.file else qr.flows.validate(flow=a.flow)
+        lines = ["valid: it will run" if v.get("valid") else "not valid:"]
+        for p in v.get("problems") or []:
+            where = f" ({p['path']})" if p.get("path") else ""
+            lines.append(f"  {p['message']}{where}")
+        sb = v.get("sandboxes") or {}
+        if sb.get("atOnce") is not None:
+            lines.append(f"  sandboxes at once: {sb['atOnce']} of {sb.get('limit')}")
+        for step, note in (v.get("policy") or {}).items():
+            lines.append(f"  {step}: {note}")
+        _print(a, v, "\n".join(lines))
+        return 0 if v.get("valid") else 1
+    if a.action == "export":
+        doc = qr.flows.export(a.id)
+        text = json.dumps(doc, indent=2)
+        if a.output:
+            with open(a.output, "w") as fh:
+                fh.write(text + "\n")
+            print(f"qr: wrote {a.output}", file=sys.stderr)
+        else:
+            print(text)
+        return 0
+    if a.action == "update":
+        data = _graph_file(a.file)
+        f = qr.flows.update(a.id, name=a.name or data.get("name"), graph=data.get("graph"), guards=data.get("guards"), layout=data.get("layout"))
+        if not f.get("runnable") and f.get("problem"):
+            print(f"qr: saved as a draft: {f['problem']}", file=sys.stderr)
+        _print(a, f, f"{a.id} saved")
+        return 0
+    if a.action == "schema":
+        print(json.dumps(qr.flows.schema(), indent=2))
+        return 0
     f = qr.flows.get(a.id)
     g = f.get("graph") or {}
     lines = [_flow_line(f)]
@@ -874,7 +911,7 @@ def parser() -> argparse.ArgumentParser:
     gr.add_argument("action", choices=["templates", "simulate"], help="templates is the old name for qr recipes list")
     _graph_args(gr)
 
-    fl = sub.add_parser("flows", aliases=["flow"], help="saved flows: list, get, create (from a graph file or a recipe), run, delete")
+    fl = sub.add_parser("flows", aliases=["flow"], help="saved flows: list, get, create (from a JSON file or a recipe), update, validate, export, run, delete")
     fl.set_defaults(fn=cmd_flows)
     fa = fl.add_subparsers(dest="action", required=True)
     fa.add_parser("list", aliases=["ls"], parents=[common], help="your flows, newest change first")
@@ -889,6 +926,17 @@ def parser() -> argparse.ArgumentParser:
     fr.add_argument("--wait", action="store_true", help="print its steps as they happen until it ends")
     fr.add_argument("--meta", action="append", metavar="KEY=VALUE")
     fa.add_parser("delete", aliases=["rm"], parents=[common], help="delete a flow and its versions (its runs stay)").add_argument("id")
+    fv = fa.add_parser("validate", aliases=["check"], parents=[common], help="check a flow JSON file or a saved flow without running it; exits 1 when it wouldn't run")
+    fv.add_argument("file", nargs="?", help="a flow JSON file (or - for stdin)")
+    fv.add_argument("--flow", metavar="ID", help="a saved flow instead of a file")
+    fe = fa.add_parser("export", parents=[common], help="a flow as JSON, to keep, edit or copy (qr flows create FILE)")
+    fe.add_argument("id")
+    fe.add_argument("-o", "--output", metavar="FILE", help="write it to a file instead of printing it")
+    fu = fa.add_parser("update", parents=[common], help="save a flow JSON file over a flow (fields the file leaves out keep their value)")
+    fu.add_argument("id")
+    fu.add_argument("file", help="a flow JSON file (or - for stdin)")
+    fu.add_argument("--name")
+    fa.add_parser("schema", parents=[common], help="the flow JSON schema, for editors")
 
     rc = sub.add_parser("recipes", aliases=["recipe"], help="recipes: ready-made flows to start from")
     rc.set_defaults(fn=cmd_recipes)

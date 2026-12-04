@@ -357,10 +357,26 @@ class FakeApi:
             self._record(f, "Created")
             self.flows[f["id"]] = f
             return 201, self._flow(f)
+        if parts == ["flows", "schema"]:
+            return 200, {"$id": f"{self.url}/api/v1/flows/schema", "title": "Agent Playground flow"}
+        if parts == ["flows", "validate"]:
+            if body.get("flow") and body["flow"] not in self.flows:
+                return missing("flow")
+            g = self.flows[body["flow"]]["graph"] if body.get("flow") else self.TEMPLATE if body.get("recipe") else body.get("graph") or {}
+            lanes = max([len(n.get("lanes") or []) for n in g.get("nodes") or [] if n.get("kind") == "fork"] or [0])
+            problems = []
+            if not g.get("nodes"):
+                problems.append({"message": "graph.nodes must be a list of at least one step", "code": "invalid_flow", "path": "/graph/nodes"})
+            if lanes + 1 > 3:
+                problems.append({"message": f"Needs Pay as you go: runs {lanes + 1} sandboxes at once, and Free runs 3", "code": "plan_limit"})
+            return 200, {"valid": not problems, "problems": problems, "sandboxes": {"atOnce": lanes + 1, "limit": 3, "plan": "free"}, "policy": {}}
         f = self.flows.get(parts[1])
         if f is None:
             return missing("flow")
         rest = parts[2:]
+        if rest == ["export"]:
+            doc = {"$schema": f"{self.url}/api/v1/flows/schema", "name": f["name"], "graph": f["graph"], "guards": f["guards"]}
+            return 200, {**doc, **({"layout": f["layout"]} if f["layout"] else {})}
         if not rest and method == "GET":
             return 200, self._flow(f)
         if not rest and method == "PUT":
