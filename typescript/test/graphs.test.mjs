@@ -13,7 +13,7 @@ const graph = {
   ],
   edges: [
     { from: "test", to: "fix", when: "fail" },
-    { from: "fix", to: "test" },
+    { from: "fix", to: "test", when: "always" },
   ],
 };
 const forecast = { trials: 2000, costUsd: { p50: 0.0009, p90: 0.0014, max: 0.002, mean: 0.001 }, worstCaseUsd: 0.0031 };

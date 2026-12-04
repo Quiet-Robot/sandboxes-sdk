@@ -123,7 +123,7 @@ from the rate limit also sets `.retry_after` in seconds.
 
 ## Loops and graphs
 
-A graph is JSON: steps that run commands, edges that branch on pass or fail
+A graph is JSON: steps that run commands, edges that branch on pass (the default), fail or always
 and may loop back. A run plays it on real sandboxes, saves a checkpoint after
 each step that passes, and stops itself at a guard (loops, time, spend)
 checked on the server. Simulate it first to see what it will cost.
@@ -139,7 +139,7 @@ graph = {
     ],
     "edges": [
         {"from": "test", "to": "fix", "when": "fail"},
-        {"from": "fix", "to": "test"},
+        {"from": "fix", "to": "test", "when": "always"},
         {"from": "test", "to": "done", "when": "pass"},
     ],
 }

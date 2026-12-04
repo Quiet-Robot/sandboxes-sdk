@@ -62,7 +62,7 @@ def _q(s: str) -> str:
 
 def graph_of(app: Any, name: Optional[str] = None) -> Json:
     """The compiled graph as a Quiet Robot graph, for drawing: node ids and labels,
-    and edges. LangGraph's start becomes the graph's start; its end an "end" step."""
+    and edges (when "always"). LangGraph's start becomes the graph's start; its end an "end" step."""
     g = app.get_graph()
     nodes: List[Json] = []
     for nid, node in g.nodes.items():
@@ -72,7 +72,8 @@ def graph_of(app: Any, name: Optional[str] = None) -> Json:
             nodes.append({"id": END, "kind": "end", "label": "End"})
         else:
             nodes.append({"id": nid, "kind": "run", "label": str(getattr(node, "name", None) or nid)})
-    edges = [{"from": e.source, "to": e.target} for e in g.edges if e.source != START]
+    # LangGraph picks the next node itself, so every edge is drawn as "always".
+    edges = [{"from": e.source, "to": e.target, "when": "always"} for e in g.edges if e.source != START]
     firsts = [e.target for e in g.edges if e.source == START]
     start = firsts[0] if firsts else (nodes[0]["id"] if nodes else END)
     return {"name": name or getattr(app, "name", None) or "LangGraph", "start": start, "nodes": nodes, "edges": edges}

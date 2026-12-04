@@ -315,6 +315,7 @@ def test_graph_of_draws_nodes_and_edges(mgr):
     ]
     assert sorted((e["from"], e["to"]) for e in g["edges"]) == [("fix", "test"), ("test", "__end__"), ("test", "fix")]
     assert all("cmd" not in n for n in g["nodes"])
+    assert all(e["when"] == "always" for e in g["edges"])
 
 
 def test_untracked_graph_reports_nothing(api, mgr):

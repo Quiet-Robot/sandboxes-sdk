@@ -112,7 +112,8 @@ class Graphs:
     """Loops and graphs: the playground's graphs, and what a graph will do and
     cost before it runs. A graph is a dict: {"name", "template", "start",
     "nodes": [{"id", "kind": "run"|"fork"|"judge"|"end", "cmd", ...}],
-    "edges": [{"from", "to", "when": "pass"|"fail"}], "rewindTo"}."""
+    "edges": [{"from", "to", "when": "pass"|"fail"|"always"}], "rewindTo"}. An edge
+    with no "when" is taken only when the step passes."""
 
     def __init__(self, client: "Sandboxes"):
         self._c = client

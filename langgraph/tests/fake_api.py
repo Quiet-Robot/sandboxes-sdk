@@ -201,7 +201,7 @@ class FakeApi:
         "name": "Fix until tests pass",
         "start": "test",
         "nodes": [{"id": "test", "kind": "run", "cmd": "python3 test.py", "passRate": 0.4}, {"id": "fix", "kind": "run", "cmd": "./fix.sh"}],
-        "edges": [{"from": "test", "to": "fix", "when": "fail"}, {"from": "fix", "to": "test"}],
+        "edges": [{"from": "test", "to": "fix", "when": "fail"}, {"from": "fix", "to": "test", "when": "always"}],
     }
     GUARDS = {"maxLoops": 5, "timeSec": 300, "budgetUsd": 0.25}
 

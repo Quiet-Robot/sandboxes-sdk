@@ -413,11 +413,11 @@ export interface GraphNode {
   [k: string]: unknown;
 }
 
-/** An edge. `when` is "pass" or "fail"; left out, it is taken either way. */
+/** An edge, taken when the step passes ("pass", the default), fails ("fail"), or either way ("always"). */
 export interface GraphEdge {
   from: string;
   to: string;
-  when?: "pass" | "fail";
+  when?: "pass" | "fail" | "always";
 }
 
 export interface Graph {
