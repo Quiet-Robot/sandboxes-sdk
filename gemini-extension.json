@@ -1,0 +1,12 @@
+{
+  "name": "quietrobot-sandboxes",
+  "version": "0.1.0",
+  "description": "Governed Linux sandboxes for your agent: commands, code, files, preview links, snapshots and approvals.",
+  "mcpServers": {
+    "quietrobot-sandboxes": {
+      "httpUrl": "https://api.quietrobot.ai/mcp",
+      "oauth": { "enabled": true }
+    }
+  },
+  "contextFileName": "plugin/skills/sandboxes/SKILL.md"
+}
