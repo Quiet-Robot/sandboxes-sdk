@@ -1,5 +1,7 @@
 # @quietrobot/sandboxes-mcp
 
+[![mcptry](https://mcptry.com/badge/ai.quietrobot/sandboxes)](https://mcptry.com/servers/ai.quietrobot/sandboxes)
+
 An MCP server that lets Claude Code, Cursor, Claude Desktop, VS Code or any
 MCP client create and use Quiet Robot sandboxes: governed Linux microVMs where
 the agent can run commands and code, edit files and start web servers without
