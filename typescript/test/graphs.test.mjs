@@ -31,7 +31,7 @@ function fake({ finishAfterGets = 2 } = {}) {
     calls.push({ method: init.method, path, query: u.search, body, auth: init.headers?.Authorization });
     const m = (re) => path.match(re);
     if (path === "/graph-templates") return json(200, { templates: [{ id: "fix-until-pass", graph, guards: { maxLoops: 5, timeSec: 180, budgetUsd: 0.05 } }] });
-    if (path === "/graphs/simulate") return json(200, { graph: body.graph ?? graph, template: body.template ?? null, guards: body.guards ?? {}, size: {}, forecast });
+    if (path === "/graphs/simulate") return json(200, { graph: (body.graph ?? graph).name, recipe: body.template ?? null, template: body.template ?? null, guards: body.guards ?? {}, size: {}, forecast });
     if (path === "/runs" && init.method === "POST") {
       if (body.template === "nope") return json(404, { error: { code: "not_found", message: "No such template" } });
       const run = { id: `run_${runs.size + 1}`, status: "queued", mode: body.mode ?? "managed", graph: body.graph ?? graph, metadata: body.metadata, steps: [] };
@@ -74,7 +74,7 @@ test("graphs.templates and graphs.simulate", async () => {
     method: "POST", path: "/graphs/simulate", query: "", auth: "Bearer qr_test",
     body: { template: "fix-until-pass", guards: { maxLoops: 3 }, size: { cpus: 2 } },
   });
-  await client.graphs.simulate({ graph });
+  assert.equal((await client.graphs.simulate({ graph })).graph, "Fix until tests pass");
   assert.deepEqual(calls.at(-1).body, { graph });
 });
 

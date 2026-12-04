@@ -132,12 +132,53 @@ const done = await qr.runs.wait(run.id, { onStep: (s) => console.log(s.node, s.s
 console.log(done.status, done.loops, done.costUsd);
 ```
 
-Also `qr.graphs.templates()` (the playground's graphs; pass `{ template: id }`
-instead of `graph`), `qr.runs.list({ limit })`, `qr.runs.get(id)` and
-`qr.runs.cancel(id)`. For a loop you play yourself, create the run with
-`mode: "external"`, report each step with `qr.runs.reportStep(id, { node,
-status, sandboxId })` and stop when the answer says `stop: true`; end it with
+Also `qr.runs.list({ limit })`, `qr.runs.get(id)` and `qr.runs.cancel(id)`.
+For a loop you play yourself, create the run with `mode: "external"`, report
+each step with `qr.runs.reportStep(id, { node, status, sandboxId })` and stop
+when the answer says `stop: true`; end it with
 `qr.runs.finish(id, { status: "done" })`.
+
+Besides `run`, a step's `kind` can be `code` (a script in `lang`: python, node
+or bash), `model` (asks a model with your own key; with `output: "decision"`
+it picks one of `choices` and the run follows the edge whose `when` is
+`choice:<label>`), `branch` (a yes or no check), `approval` (waits for a
+person), `wait`, `fork` and `judge` (copy the sandbox into lanes, keep the
+best) and `end`. A `model` step with `provider: "local"` is a decision step,
+which may be turned off.
+
+### Flows and recipes
+
+A flow is a graph saved with its guards, from the Agent Playground's builder
+or from here. It keeps versions, and you run it by id. A recipe is a
+ready-made flow to start from.
+
+```ts
+const recipes = await qr.recipes.list();                        // id, name, category, guards, graph
+const flow = await qr.flows.create({ recipe: "fix-until-pass" }); // or { graph, guards, name }
+
+await qr.flows.update(flow.id, { guards: { maxLoops: 3 } });    // fields left out keep their value
+await qr.flows.saveVersion(flow.id, { note: "Three loops" });
+
+const { forecast } = await qr.flows.simulate(flow.id);
+const run = await qr.flows.run(flow.id);                        // same as qr.runs.create({ flow: flow.id })
+const done = await qr.runs.wait(run.id);
+console.log(done.status, done.flowVersion);
+```
+
+Also `qr.flows.list()`, `qr.flows.get(id)`, `qr.flows.delete(id)`,
+`qr.flows.runs(id, { limit })`, `qr.recipes.get(id)`, and for versions
+`qr.flows.versions(id)`, `qr.flows.version(id, n)` and
+`qr.flows.restore(id, n)`. A flow may be a draft that can't run yet: `runnable`
+is false and `problem` says why. `qr.runs.create` and `qr.graphs.simulate`
+take `{ recipe: id }` or `{ flow: id }` in place of `graph`; `{ template: id }`
+and `qr.graphs.templates()` are the old names for recipes and still work.
+
+Triggers start a flow on their own, from a webhook, a schedule or GitHub
+events: `qr.flows.triggers(id)`, `qr.flows.createTrigger(id, { kind:
+"schedule", schedule: { every: "day", hour: 9, minute: 0 } })`,
+`qr.flows.updateTrigger(id, triggerId, { enabled: false })` and
+`qr.flows.deleteTrigger(id, triggerId)`. Triggers may be turned off; the calls
+then throw a 404.
 
 ## Everything else
 

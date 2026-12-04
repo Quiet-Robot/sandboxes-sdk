@@ -386,24 +386,73 @@ export interface TerminalOptions extends ApprovalOptions {
 
 // -- loops and graphs ---------------------------------------------------------
 
-/** A step of a graph: run a command, fork the sandbox into lanes, judge the lanes, or end. */
+/**
+ * What a step does. run: a shell command. code: a script. model: asks a model
+ * with your own key. branch: a yes or no check that picks the pass or fail
+ * edge. approval: waits for a person. wait: pauses. fork: copies the sandbox
+ * into lanes. judge: keeps the best lane. end: a place for edges to finish.
+ */
+export type GraphNodeKind = "run" | "code" | "model" | "branch" | "approval" | "wait" | "fork" | "judge" | "end";
+
+/** A step of a graph. */
 export interface GraphNode {
   id: string;
   /** "run" when left out. */
-  kind?: "run" | "fork" | "judge" | "end";
+  kind?: GraphNodeKind;
   label?: string;
-  /** run: the command (exit 0 passes). Not needed in an external run. */
+  /** run: the command (exit 0 passes). branch: the check, like "test -s findings.txt". Not needed in an external run. */
   cmd?: string;
   cwd?: string;
   /** run: files written before the command, path to text. */
   files?: Record<string, string>;
   timeoutMs?: number;
-  /** run: the lane it runs in ("A", "B", ...) after a fork; the main sandbox otherwise. */
+  /** The lane it runs in ("A", "B", ...) after a fork; the main sandbox otherwise. */
   sandbox?: string;
-  /** run: false skips the checkpoint saved after it passes. */
+  /** false skips the checkpoint saved after it passes (branch, approval and wait save none by default). */
   checkpoint?: boolean;
-  /** fork: how many copies (2 to 10). */
-  lanes?: number;
+  /** code: the script, and what runs it ("python" when left out). Exit 0 passes. */
+  code?: string;
+  lang?: "python" | "node" | "bash";
+  /** approval: what the person is asked, up to 300 characters. Approve follows pass, Deny follows fail. */
+  ask?: string;
+  /** wait: how long to pause, 1 to 600 seconds. */
+  seconds?: number;
+  /**
+   * model: what to ask. {{steps.<id>.output}}, {{steps.<id>.status}},
+   * {{steps.<id>.choice}}, {{file:path}}, {{run.loop}} and {{trigger}} are
+   * filled in when the step runs.
+   */
+  prompt?: string;
+  /**
+   * model: who answers. "local" is a decision step, answered by a small model
+   * inside the sandbox with no key; decision steps may be turned off, and a
+   * run with one then answers 403 decision_steps_off (simulating still works).
+   */
+  provider?: "local" | (string & {});
+  /** model: the model id, and the saved secret that holds its key. List the secret in the graph's secrets. */
+  model?: string;
+  key?: string;
+  /** model: where the reply is written in the sandbox. */
+  out?: string;
+  /** model, output "text": a regular expression the reply must match to pass. */
+  expect?: string;
+  maxTokens?: number;
+  /** model: "text" (the default), "json" (must parse and hold schema's keys) or "decision" (picks one of choices). */
+  output?: "text" | "json" | "decision";
+  schema?: string[];
+  /** model, output "decision": 2 to 6 labels. The run follows the edge whose when is "choice:<label>". */
+  choices?: string[];
+  /** Hint for the simulator: how often each choice is picked, in the order of choices. */
+  choiceOdds?: number[];
+  /** Decision steps: the score a yes or no pair needs to pick the first label (0.9 by default), and what each choice means. */
+  threshold?: number;
+  descriptions?: string[];
+  /** "none" cuts the sandbox's network while this step runs and puts it back after. */
+  network?: "none";
+  /** true: a person approves this step before it runs. */
+  approve?: boolean;
+  /** fork: the lanes to make, 2 to 10 names like ["A", "B", "C"], one copy of the sandbox each. */
+  lanes?: string[];
   /** judge: the key read from each lane's last JSON line, and which value wins. */
   metric?: string;
   best?: "min" | "max";
@@ -413,11 +462,22 @@ export interface GraphNode {
   [k: string]: unknown;
 }
 
-/** An edge, taken when the step passes ("pass", the default), fails ("fail"), or either way ("always"). */
+/**
+ * An edge, taken when the step passes ("pass", the default), fails ("fail"),
+ * either way ("always"), or when a decision picked a label ("choice:<label>").
+ */
 export interface GraphEdge {
   from: string;
   to: string;
-  when?: "pass" | "fail" | "always";
+  when?: "pass" | "fail" | "always" | `choice:${string}`;
+}
+
+/** A flow's own rules, on top of the organization's, which always apply. */
+export interface FlowPolicy {
+  /** The network for every sandbox in the run. lock keeps anything in the run from widening it. */
+  network?: { mode: "deny" | "allowlist" | "open"; allow?: string[]; lock?: boolean };
+  /** Commands held for a person: up to 20 regular expressions (case-insensitive), each with why. */
+  hold?: { pattern: string; description?: string }[];
 }
 
 export interface Graph {
@@ -429,6 +489,9 @@ export interface Graph {
   edges: GraphEdge[];
   /** The step whose checkpoint the main sandbox is rewound to when a guard stops the run. */
   rewindTo?: string;
+  /** Saved secrets the run's sandboxes may use (a model step's key goes here). */
+  secrets?: string[];
+  policy?: FlowPolicy;
   [k: string]: unknown;
 }
 
@@ -446,14 +509,22 @@ export interface RunSize {
   memoryMb?: number;
 }
 
-export interface GraphTemplate {
+/** A recipe: a ready-made flow to start from. */
+export interface Recipe {
   id: string;
   name?: string;
+  /** Its shape in a few words, like "a loop". */
+  shape?: string;
   description?: string;
+  category?: "Coding" | "Data" | "Evals" | "Safety" | (string & {});
+  icon?: string;
   graph: Graph;
   guards: Guards;
   [k: string]: unknown;
 }
+
+/** The old name for Recipe. */
+export type GraphTemplate = Recipe;
 
 /** What the simulator expects a run to do and cost, from 2,000 seeded trials. */
 export interface Forecast {
@@ -468,12 +539,19 @@ export interface Forecast {
   worstCaseWhy: string;
   estimates: Record<string, { sec: number; passRate: number; source: string }>;
   hourlyUsd: number;
+  /** Model steps' cost per run at list prices, billed to your own key. Left out when there are none. */
+  modelCostUsd?: { p50: number; p90: number };
+  /** By step id: why the policy will likely touch it. Left out when none. */
+  policy?: Record<string, string>;
   [k: string]: unknown;
 }
 
-/** The answer to graphs.simulate: the graph and settings it played, and the forecast. */
+/** The answer to graphs.simulate: the name of the graph and the settings it played, and the forecast. */
 export interface Simulation {
-  graph: Graph;
+  /** The graph's name. */
+  graph: string;
+  /** The recipe it played, if any. template is its old name. */
+  recipe: string | null;
   template: string | null;
   guards: Guards;
   size: RunSize;
@@ -496,6 +574,12 @@ export interface RunStep {
   message: string | null;
   output: string | null;
   costUsd: number | null;
+  /** Model steps: tokens sent and back, and the call's cost at list prices. */
+  tokensIn?: number | null;
+  tokensOut?: number | null;
+  modelCostUsd?: number | null;
+  /** Decisions: the label it picked. */
+  choice?: string | null;
   startedAt: string | null;
   finishedAt: string | null;
   durationMs: number | null;
@@ -505,12 +589,20 @@ export interface RunStep {
 export interface Run {
   id: string;
   name: string;
+  /** The recipe it ran, if any. template is its old name. */
+  recipe: string | null;
   template: string | null;
+  /** The saved flow it ran and which of its versions, if any. */
+  flowId: string | null;
+  flowVersion: number | null;
   mode: "managed" | "external";
   status: RunStatus;
   guards: Guards;
+  size?: RunSize;
   loops: number;
   costUsd: number;
+  /** Model steps' cost at list prices, billed to your own key and counted toward budgetUsd. */
+  modelCostUsd?: number;
   elapsedSec: number;
   stopReason: string | null;
   error: string | null;
@@ -526,8 +618,15 @@ export interface Run {
   [k: string]: unknown;
 }
 
-/** A graph you give, or one of the playground's by id. */
-export type GraphSource = { graph: Graph; template?: undefined } | { template: string; graph?: undefined };
+/**
+ * What to play, just one of: a graph you give, a recipe by id, or a saved
+ * flow by id. template is the old name for recipe and still works.
+ */
+export type GraphSource =
+  | { graph: Graph; recipe?: undefined; flow?: undefined; template?: undefined }
+  | { recipe: string; graph?: undefined; flow?: undefined; template?: undefined }
+  | { flow: string; graph?: undefined; recipe?: undefined; template?: undefined }
+  | { template: string; graph?: undefined; recipe?: undefined; flow?: undefined };
 
 export type SimulateOptions = GraphSource & { guards?: Guards; size?: RunSize };
 
@@ -538,6 +637,124 @@ export type CreateRunOptions = GraphSource & {
   mode?: "managed" | "external";
   metadata?: Record<string, string>;
 };
+
+/** Where the builder draws each step, by step id. */
+export type FlowLayout = Record<string, { x: number; y: number }>;
+
+/** A flow in a list: without its graph. */
+export interface FlowSummary {
+  id: string;
+  name: string;
+  /** The recipe it was made from, if any. */
+  recipe: string | null;
+  /** How many steps it has. */
+  steps: number;
+  /** false for a draft that can't run yet; problem says why. */
+  runnable: boolean;
+  problem: string | null;
+  createdAt: string;
+  updatedAt: string;
+  [k: string]: unknown;
+}
+
+/** A saved flow: a graph with its guards and the layout the builder draws. */
+export interface Flow {
+  id: string;
+  name: string;
+  graph: Graph;
+  guards: Guards;
+  layout: FlowLayout;
+  /** The recipe it was made from, if any. */
+  recipe: string | null;
+  /** false for a draft that can't run yet; problem says why. */
+  runnable: boolean;
+  problem: string | null;
+  createdAt: string;
+  updatedAt: string;
+  [k: string]: unknown;
+}
+
+/** A graph (with guards, layout and a name if you like), a recipe id, or nothing for a blank flow. */
+export type CreateFlowOptions =
+  | { graph?: Graph; guards?: Guards; layout?: FlowLayout; name?: string; recipe?: undefined }
+  | { recipe: string; name?: string; graph?: undefined; guards?: undefined; layout?: undefined };
+
+export interface UpdateFlowOptions {
+  name?: string;
+  graph?: Graph;
+  guards?: Guards;
+  layout?: FlowLayout;
+}
+
+/** A version in a flow's history. */
+export interface FlowVersionSummary {
+  version: number;
+  createdAt: string;
+  createdBy: string | null;
+  note: string | null;
+  steps: number;
+  [k: string]: unknown;
+}
+
+/** One version in full. */
+export interface FlowVersion extends FlowVersionSummary {
+  name: string;
+  graph: Graph;
+  guards: Guards;
+  layout: FlowLayout;
+}
+
+export interface RunFlowOptions {
+  /** The flow's own guards when left out. */
+  guards?: Guards;
+  size?: RunSize;
+  metadata?: Record<string, string>;
+}
+
+/** When a schedule fires, in UTC. weekday 0 is Sunday. */
+export type FlowSchedule =
+  | { every: "minutes"; minutes: number }
+  | { every: "hour"; minute: number }
+  | { every: "day"; hour: number; minute: number }
+  | { every: "week"; weekday: number; hour: number; minute: number };
+
+export type FlowTriggerKind = "webhook" | "schedule" | "github";
+
+/** What starts a flow on its own. */
+export interface FlowTrigger {
+  id: string;
+  flowId: string;
+  kind: FlowTriggerKind;
+  enabled: boolean;
+  /** schedule: when it fires, with the same in words as description. */
+  schedule: (FlowSchedule & { description: string }) | null;
+  nextFireAt: string | null;
+  /** github: the events that start the flow, and the one repository it listens to (null for any). */
+  events: string[];
+  repo: string | null;
+  /** webhook and github: where to send. */
+  url: string | null;
+  lastFiredAt: string | null;
+  lastRunId: string | null;
+  /** Why the last fire didn't start a run. */
+  lastError: string | null;
+  createdAt: string;
+  [k: string]: unknown;
+}
+
+export interface CreateFlowTriggerOptions {
+  kind: FlowTriggerKind;
+  schedule?: FlowSchedule;
+  events?: ("push" | "pull_request" | "release")[];
+  repo?: string | null;
+}
+
+export interface UpdateFlowTriggerOptions {
+  enabled?: boolean;
+  schedule?: FlowSchedule;
+  events?: ("push" | "pull_request" | "release")[];
+  repo?: string | null;
+}
 
 /** One step of an external run, as you report it. */
 export interface StepReport {
@@ -669,16 +886,74 @@ export class Sandboxes {
       this.request("POST", `/webhooks/${enc(id)}/deliveries/${enc(deliveryId)}/redeliver`),
   };
 
-  /** Loops and graphs: the playground's graphs, and what a graph will do and cost before it runs. */
+  /** Loops and graphs: what a graph will do and cost before it runs. */
   readonly graphs = {
-    /** The playground's graphs, with their default guards. */
+    /** The recipes under their old name. Use recipes.list(). */
     templates: async (): Promise<GraphTemplate[]> => (await this.request<{ templates: GraphTemplate[] }>("GET", "/graph-templates")).templates,
     /**
-     * Plays the graph 2,000 times (seeded) without starting anything. The
-     * answer's forecast says what it will cost, how long it takes, how many
-     * loops it makes and which guard stops it.
+     * Plays a graph, a recipe or a saved flow 2,000 times (seeded) without
+     * starting anything. The answer's forecast says what it will cost, how
+     * long it takes, how many loops it makes and which guard stops it.
      */
     simulate: (opts: SimulateOptions): Promise<Simulation> => this.request<Simulation>("POST", "/graphs/simulate", opts),
+  };
+
+  /** Recipes: ready-made flows to start from, by category, each with its default guards. */
+  readonly recipes = {
+    list: async (): Promise<Recipe[]> => (await this.request<{ recipes: Recipe[] }>("GET", "/recipes")).recipes,
+    get: (id: string): Promise<Recipe> => this.request<Recipe>("GET", `/recipes/${enc(id)}`),
+  };
+
+  /**
+   * Flows: graphs saved from the playground's builder or sent here, with
+   * their guards, layout and versions. A flow may be a draft that doesn't run
+   * yet; its problem says why.
+   */
+  readonly flows = {
+    /** Your flows, newest change first, without their graphs. */
+    list: async (): Promise<FlowSummary[]> => (await this.request<{ flows: FlowSummary[] }>("GET", "/flows")).flows,
+    get: (id: string): Promise<Flow> => this.request<Flow>("GET", `/flows/${enc(id)}`),
+    /** Saves a new flow from a graph, from a recipe ({ recipe: id }), or blank. Recorded as version 1. */
+    create: (opts: CreateFlowOptions = {}): Promise<Flow> => this.request<Flow>("POST", "/flows", opts),
+    /** Saves the flow. Fields left out keep their value. This doesn't record a version: saveVersion and a run of a changed flow do. */
+    update: (id: string, opts: UpdateFlowOptions): Promise<Flow> => this.request<Flow>("PUT", `/flows/${enc(id)}`, opts),
+    /** Deletes the flow and its versions. Its runs stay. */
+    delete: (id: string): Promise<{ id: string; deleted: boolean }> => this.request("DELETE", `/flows/${enc(id)}`),
+    /** The flow's versions, newest first. The newest 50 are kept. */
+    versions: async (id: string): Promise<FlowVersionSummary[]> =>
+      (await this.request<{ versions: FlowVersionSummary[] }>("GET", `/flows/${enc(id)}/versions`)).versions,
+    /** One version in full: its graph, guards and layout. */
+    version: (id: string, version: number): Promise<FlowVersion> =>
+      this.request<FlowVersion>("GET", `/flows/${enc(id)}/versions/${enc(String(version))}`),
+    /** Saves the flow as it is now as a new version, with a note of up to 200 characters. Returns its number. */
+    saveVersion: async (id: string, opts: { note?: string } = {}): Promise<number> =>
+      (await this.request<{ version: number }>("POST", `/flows/${enc(id)}/versions`, opts)).version,
+    /** Puts a version back: the flow's graph, guards and layout become that version's (the name stays), recorded as a new version. */
+    restore: (id: string, version: number): Promise<Flow> => this.request<Flow>("POST", `/flows/${enc(id)}/restore`, { version }),
+    /** Runs the flow, like runs.create({ flow: id }). The run's flowVersion says which version it ran. */
+    run: (id: string, opts: RunFlowOptions = {}): Promise<Run> => this.request<Run>("POST", `/flows/${enc(id)}/runs`, opts),
+    /** The flow's runs, newest first (limit up to 100). */
+    runs: async (id: string, opts: { limit?: number } = {}): Promise<Run[]> =>
+      (await this.request<{ runs: Run[] }>("GET", `/flows/${enc(id)}/runs${query({ limit: opts.limit })}`)).runs,
+    /** What a run of the flow will do and cost, like graphs.simulate({ flow: id }). */
+    simulate: (id: string, opts: { guards?: Guards; size?: RunSize } = {}): Promise<Simulation> =>
+      this.request<Simulation>("POST", "/graphs/simulate", { flow: id, ...opts }),
+    /** What starts the flow on its own: a webhook, a schedule or GitHub events. Triggers may be turned off; these calls then answer 404. */
+    triggers: async (id: string): Promise<FlowTrigger[]> =>
+      (await this.request<{ triggers: FlowTrigger[] }>("GET", `/flows/${enc(id)}/triggers`)).triggers,
+    /**
+     * Adds a trigger, up to 10 a flow. secret is in this answer only: a
+     * webhook's token (sent as X-QR-Token) or the secret for GitHub's webhook
+     * form. May be turned off (404).
+     */
+    createTrigger: (id: string, opts: CreateFlowTriggerOptions): Promise<{ trigger: FlowTrigger; secret?: string }> =>
+      this.request("POST", `/flows/${enc(id)}/triggers`, opts),
+    /** Changes a trigger; fields left out keep their value. May be turned off (404). */
+    updateTrigger: (id: string, triggerId: string, opts: UpdateFlowTriggerOptions): Promise<FlowTrigger> =>
+      this.request<FlowTrigger>("PATCH", `/flows/${enc(id)}/triggers/${enc(triggerId)}`, opts),
+    /** May be turned off (404). */
+    deleteTrigger: (id: string, triggerId: string): Promise<{ id: string; deleted: boolean }> =>
+      this.request("DELETE", `/flows/${enc(id)}/triggers/${enc(triggerId)}`),
   };
 
   /**
@@ -687,6 +962,7 @@ export class Sandboxes {
    * play yourself (LangGraph and the like) and report with reportStep.
    */
   readonly runs = {
+    /** Starts a run of a graph, of a recipe ({ recipe: id }) or of a saved flow ({ flow: id }). */
     create: (opts: CreateRunOptions): Promise<Run> => this.request<Run>("POST", "/runs", opts),
     /** Recent runs, newest first (limit up to 100). */
     list: async (opts: { limit?: number } = {}): Promise<Run[]> =>
