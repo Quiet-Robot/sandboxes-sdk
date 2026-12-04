@@ -100,6 +100,8 @@ export interface SandboxInfo {
   egress: { mode: EgressMode; allow: string[]; deny: string[]; maxMode: EgressMode; locked?: boolean };
   /** Names of the secrets this sandbox may use through the gateway. */
   secrets: string[];
+  /** Per-run limits this sandbox adds to its secrets' own budgets, if any. */
+  secretBudgets?: Record<string, KeyLimit> | null;
   identity: { hosts: string[] };
   autoPauseSec: number | null;
   lastActiveAt: string | null;
@@ -346,6 +348,12 @@ export interface CreateOptions {
    * Needs egress mode allowlist or open.
    */
   secrets?: string[];
+  /**
+   * Tighter per-run limits for this sandbox's secrets, by name, e.g.
+   * { OPENAI_KEY: { requests: 200, usd: 2 } }. They can only lower a key's own
+   * budget, never raise it.
+   */
+  secretBudgets?: Record<string, KeyLimit>;
   /** Hosts this sandbox may prove itself to with QR_IDENTITY_TOKEN (checked against /api/v1/identity/jwks.json). */
   identity?: { hosts: string[] };
   /** Pause after this many seconds (60 to 86400) with no calls. Any command or file call wakes it again. */
@@ -357,13 +365,53 @@ export interface CreateOptions {
   run?: { cmd: string; cwd?: string; env?: Record<string, string>; timeoutMs?: number; background?: boolean };
 }
 
+/**
+ * A call a key may make. methods: GET, HEAD, POST, PUT, PATCH, DELETE or "*".
+ * paths: `*` matches one path part, `**` any number, e.g. "/v1/models/*" or "/v1/**".
+ */
+export interface KeyRule {
+  methods: string[];
+  paths: string[];
+}
+
+/** A request count, a dollar amount, or both. */
+export interface KeyLimit {
+  requests?: number;
+  usd?: number;
+}
+
+/**
+ * How much a key may be used. perRun covers one sandbox, or one whole
+ * Playground run; perMonth covers a calendar month (UTC). Owners and admins
+ * are told at 80%; at 100% the key's calls are refused. Claude and OpenAI
+ * calls are priced from the tokens they use; for other services set
+ * usdPerRequest, or use a request budget.
+ */
+export interface KeyBudget {
+  perRun?: KeyLimit;
+  perMonth?: KeyLimit;
+  usdPerRequest?: number;
+}
+
 export interface SecretInfo {
   name: string;
   /** The only hosts the value may be sent to. */
   hosts: string[];
+  /** The only calls the key may make; null means any call to its hosts. */
+  rules: KeyRule[] | null;
+  budget: KeyBudget | null;
+  /** This month's use, when the key has a monthly budget. */
+  usedThisMonth?: { requests: number; usd: number };
   createdAt: string;
   updatedAt: string;
   lastUsedAt: string | null;
+}
+
+export interface SecretOptions {
+  /** The only calls the key may make. Once set, any other call is refused. null clears them. */
+  rules?: KeyRule[] | null;
+  /** Request and dollar limits for each run and each month. null clears it. */
+  budget?: KeyBudget | null;
 }
 
 export interface ApprovalOptions {
@@ -478,8 +526,15 @@ export class Sandboxes {
    */
   readonly secrets = {
     list: async (): Promise<SecretInfo[]> => (await this.request<{ secrets: SecretInfo[] }>("GET", "/secrets")).secrets,
-    /** Adds a secret, or replaces the value and hosts of one with the same name. */
-    set: (name: string, value: string, hosts: string[]): Promise<SecretInfo> => this.request<SecretInfo>("POST", "/secrets", { name, value, hosts }),
+    /**
+     * Adds a secret, or replaces the value and hosts of one with the same name.
+     * Rules and budget are kept when left out.
+     */
+    set: (name: string, value: string, hosts: string[], opts: SecretOptions = {}): Promise<SecretInfo> =>
+      this.request<SecretInfo>("POST", "/secrets", { name, value, hosts, ...opts }),
+    /** Changes a secret's hosts, call rules or budget without sending the value again. */
+    update: (name: string, changes: SecretOptions & { hosts?: string[] }): Promise<SecretInfo> =>
+      this.request<SecretInfo>("PATCH", `/secrets/${enc(name)}`, changes),
     delete: (name: string): Promise<SecretInfo> => this.request<SecretInfo>("DELETE", `/secrets/${enc(name)}`),
   };
 

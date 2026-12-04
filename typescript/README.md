@@ -104,8 +104,13 @@ const fresh = await qr.create({ snapshotId: snap.id });
   `sbx.setTimeout(sec)`, `sbx.setEgress({...})`, `sbx.metrics(hours)`,
   `sbx.executions()`, `sbx.audit()`, `sbx.destroy()`.
 - Create options: `template`, `region`, `cpus`, `memoryMb`, `timeoutSec`,
-  `cpuClass`, `autoPauseSec`, `egress`, `secrets`, `env`, `snapshotId`, `name`, `ephemeral`,
+  `cpuClass`, `autoPauseSec`, `egress`, `secrets`, `secretBudgets`, `env`, `snapshotId`, `name`, `ephemeral`,
   `durable`, `ifExists`, `volumes`.
+- Key rules and budgets: `qr.secrets.set(name, value, hosts, { rules, budget })`
+  or `qr.secrets.update(name, { rules, budget })` limits which calls a key may
+  make (`[{ methods: ["POST"], paths: ["/v1/chat/completions"] }]`) and how
+  much it may be used per run and per month (`{ perRun: { requests: 200, usd: 2 },
+  perMonth: { usd: 50 } }`). Past the budget, its calls are refused.
 - Saved by default: a sandbox keeps its files through pauses and its time
   limit, and is deleted 72 hours after its last use. Pass `ephemeral: true`
   for a throwaway one that is deleted when it stops. Take a snapshot to keep

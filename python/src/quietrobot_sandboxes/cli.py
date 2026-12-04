@@ -53,6 +53,104 @@ def _kv(pairs: Optional[List[str]], flag: str) -> Optional[dict]:
     return out
 
 
+def _limit(text: str, flag: str) -> dict:
+    """requests=200,usd=2 -> {"requests": 200, "usd": 2.0}"""
+    out: dict = {}
+    for part in text.split(","):
+        k, _, v = part.strip().partition("=")
+        try:
+            if k == "requests":
+                out["requests"] = int(v)
+            elif k == "usd":
+                out["usd"] = float(v.lstrip("$"))
+            else:
+                raise ValueError
+        except ValueError:
+            raise SystemExit(f"{flag} expects requests=N and/or usd=X, got {text!r}")
+    return out
+
+
+def _secret_budgets(pairs: Optional[List[str]]) -> Optional[dict]:
+    if not pairs:
+        return None
+    out = {}
+    for p in pairs:
+        name, sep, rest = p.partition(":")
+        if not sep:
+            raise SystemExit(f"--secret-budget expects NAME:requests=N,usd=X, got {p!r}")
+        out[name] = _limit(rest, "--secret-budget")
+    return out
+
+
+def _rules(lines: List[str]) -> List[dict]:
+    """'POST,GET /v1/chat/completions /v1/models/*' -> {"methods": [...], "paths": [...]}"""
+    out = []
+    for line in lines:
+        words = line.split()
+        if len(words) < 2:
+            raise SystemExit(f"--rule expects methods then paths, like 'POST /v1/chat/completions', got {line!r}")
+        out.append({"methods": words[0].split(","), "paths": words[1:]})
+    return out
+
+
+def _describe_limit(lim: Optional[dict]) -> str:
+    if not lim:
+        return ""
+    parts = []
+    if lim.get("requests") is not None:
+        parts.append(f"{lim['requests']} calls")
+    if lim.get("usd") is not None:
+        parts.append(f"${lim['usd']:g}")
+    return " / ".join(parts)
+
+
+def cmd_secrets(qr: Sandboxes, a: argparse.Namespace) -> int:
+    rows = qr.secrets()
+    if a.json:
+        _print(a, rows)
+        return 0
+    for s in rows:
+        rules = "; ".join(f"{','.join(r['methods'])} {' '.join(r['paths'])}" for r in (s.get("rules") or [])) or "any call"
+        b = s.get("budget") or {}
+        budget = ", ".join(
+            x
+            for x in (
+                f"{_describe_limit(b.get('perRun'))} a run" if b.get("perRun") else "",
+                f"{_describe_limit(b.get('perMonth'))} a month" if b.get("perMonth") else "",
+            )
+            if x
+        ) or "no budget"
+        used = s.get("usedThisMonth")
+        used_txt = f" (used {used['requests']} calls, ${used['usd']:.2f} this month)" if used else ""
+        print(f"{s['name']:<24} {','.join(s['hosts'])}\n  calls: {rules}\n  budget: {budget}{used_txt}")
+    return 0
+
+
+def cmd_secret_limits(qr: Sandboxes, a: argparse.Namespace) -> int:
+    changes: dict = {}
+    if a.clear_rules:
+        changes["rules"] = None
+    elif a.rule:
+        changes["rules"] = _rules(a.rule)
+    if a.clear_budget:
+        changes["budget"] = None
+    else:
+        budget: dict = {}
+        if a.per_run:
+            budget["perRun"] = _limit(a.per_run, "--per-run")
+        if a.per_month:
+            budget["perMonth"] = _limit(a.per_month, "--per-month")
+        if a.usd_per_request is not None:
+            budget["usdPerRequest"] = a.usd_per_request
+        if budget:
+            current = next((s for s in qr.secrets() if s["name"] == a.name), None)
+            changes["budget"] = {**((current or {}).get("budget") or {}), **budget}
+    if not changes:
+        raise SystemExit("nothing to change: pass --rule, --per-run, --per-month, --usd-per-request, --clear-rules or --clear-budget")
+    _print(a, qr.update_secret(a.name, **changes), f"{a.name}: rules and budget saved")
+    return 0
+
+
 def cmd_create(qr: Sandboxes, a: argparse.Namespace) -> int:
     sbx = _create(qr, a)
     _print(a, sbx.info, sbx.id)
@@ -78,6 +176,7 @@ def _create(qr: Sandboxes, a: argparse.Namespace) -> Sandbox:
         env=_kv(a.env, "--env"),
         metadata=_kv(a.meta, "--meta"),
         secrets=a.secret,
+        secret_budgets=_secret_budgets(a.secret_budget),
         ephemeral=a.ephemeral or None,
         auto_pause_sec=a.auto_pause,
     )
@@ -603,6 +702,12 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument("--meta", action="append", metavar="KEY=VALUE")
         c.add_argument("--secret", action="append", metavar="NAME", help="a stored secret the sandbox may use (repeatable)")
         c.add_argument(
+            "--secret-budget",
+            action="append",
+            metavar="NAME:requests=N,usd=X",
+            help="a tighter limit on a secret for this sandbox's run; can only lower the secret's own budget (repeatable)",
+        )
+        c.add_argument(
             "--ephemeral",
             action="store_true",
             help="delete it when it stops (sandboxes are saved by default: files kept, deleted after 72 hours unused)",
@@ -692,6 +797,21 @@ def parser() -> argparse.ArgumentParser:
     m.add_argument("id")
     m.add_argument("--hours", type=int)
     add("volumes", cmd_volumes, "list volumes")
+
+    add("secrets", cmd_secrets, "list stored secrets with their call rules and budgets (never their values)")
+    sl = add("secret-limits", cmd_secret_limits, "set which calls a stored secret may make and how much it may be used")
+    sl.add_argument("name")
+    sl.add_argument(
+        "--rule",
+        action="append",
+        metavar="'METHODS PATHS'",
+        help="an allowed call, like 'POST /v1/chat/completions' or 'GET,HEAD /v1/models/*'; * is one path part, ** any number. Once set, other calls are refused (repeatable; replaces the list)",
+    )
+    sl.add_argument("--clear-rules", action="store_true", help="allow any call to the secret's hosts again")
+    sl.add_argument("--per-run", metavar="requests=N,usd=X", help="limit for one sandbox, or one whole Playground run")
+    sl.add_argument("--per-month", metavar="requests=N,usd=X", help="limit for a calendar month (UTC)")
+    sl.add_argument("--usd-per-request", type=float, metavar="X", help="what one call costs, for services that don't report usage")
+    sl.add_argument("--clear-budget", action="store_true", help="remove the budget")
 
     for name, method, help in [("pause", "pause", "pause a sandbox"), ("resume", "resume", "resume a paused sandbox")]:
         add(name, cmd_simple(method), help).add_argument("id")

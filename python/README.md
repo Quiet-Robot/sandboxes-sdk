@@ -97,7 +97,8 @@ Other calls: `qr.get(id)` / `qr.connect(id)`, `qr.list(status)`,
 `sbx.set_timeout(sec)`, `sbx.set_egress(...)`, `sbx.metrics(hours)`,
 `sbx.sync_volumes()`, `sbx.executions()`, `sbx.audit()`, `qr.audit()`,
 `qr.usage(days)`, `qr.snapshots()`, `qr.reservations()`, secrets
-(`qr.secrets()`, `qr.set_secret()`), volumes (`qr.volumes()`,
+(`qr.secrets()`, `qr.set_secret()`, `qr.update_secret()` for a key's call
+rules and budget; `secret_budgets=` on create for tighter per-run limits), volumes (`qr.volumes()`,
 `qr.create_volume()`), webhooks (`qr.webhooks()`, `qr.create_webhook()` and
 the rest), and `verify_webhook(secret, headers, body)` to check a webhook's
 signature.
@@ -184,6 +185,9 @@ qr learn sbx_123 start                        # then: show, apply or stop
 qr report sbx_123 --pdf report.pdf            # what the agent did
 qr undo exe_456                               # files back to before that command
 qr spend-cap sbx_123 5
+qr secrets                                    # stored keys, their call rules and budgets
+qr secret-limits OPENAI_KEY --rule 'POST /v1/chat/completions' --per-run requests=200,usd=2 --per-month usd=50
+qr create --secret OPENAI_KEY --secret-budget OPENAI_KEY:usd=1
 qr rm sbx_123
 ```
 

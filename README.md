@@ -50,7 +50,7 @@ somewhere other than `https://api.quietrobot.ai`. The full API is described at
 - **State**: pause and resume (memory and running processes kept, paused time
   not billed), snapshots, fork into copies, rewind to a snapshot.
 - **Governance**: per-sandbox network rules, secrets that never enter the
-  sandbox, approvals, and an audit log of every command.
+  sandbox (with call rules and budgets per key), approvals, and an audit log of every command.
 - **Volumes, metrics and webhooks** (signed, with `verifyWebhook()` /
   `verify_webhook()` to check them).
 

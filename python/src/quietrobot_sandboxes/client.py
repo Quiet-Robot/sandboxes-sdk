@@ -249,6 +249,7 @@ class Sandboxes:
         metadata: Optional[Dict[str, str]] = None,
         run: Optional[Union[str, Json]] = None,
         secrets: Optional[List[str]] = None,
+        secret_budgets: Optional[Dict[str, Json]] = None,
         identity_hosts: Optional[List[str]] = None,
         auto_pause_sec: Optional[int] = None,
         durable: Optional[bool] = None,
@@ -268,7 +269,9 @@ class Sandboxes:
         secrets names secrets (see set_secret) the sandbox may use without
         holding them. Each arrives as an env var with a stand-in value; send
         calls to $QR_GATEWAY_URL/<host>/<path> with the stand-in where the key
-        goes. Needs egress mode allowlist or open.
+        goes. Needs egress mode allowlist or open. secret_budgets sets tighter
+        per-run limits for them by name, e.g. {"OPENAI_KEY": {"requests": 200, "usd": 2}};
+        they can only lower a secret's own budget.
 
         identity_hosts gives the sandbox QR_IDENTITY_TOKEN, which the gateway
         swaps for a signed five-minute token those hosts can check.
@@ -300,6 +303,7 @@ class Sandboxes:
             "metadata": metadata,
             "run": {"cmd": run} if isinstance(run, str) else run,
             "secrets": secrets,
+            "secretBudgets": secret_budgets,
             "identity": {"hosts": identity_hosts} if identity_hosts else None,
             "autoPauseSec": auto_pause_sec,
             "durable": durable,
@@ -334,9 +338,37 @@ class Sandboxes:
         """Names, hosts and last use of the organization's secrets. Values never come back."""
         return self.request("GET", "/secrets")["secrets"]
 
-    def set_secret(self, name: str, value: str, hosts: List[str]) -> Json:
-        """Adds a secret, or replaces the value and hosts of one with the same name."""
-        return self.request("POST", "/secrets", {"name": name, "value": value, "hosts": hosts})
+    def set_secret(
+        self,
+        name: str,
+        value: str,
+        hosts: List[str],
+        rules: Optional[List[Json]] = None,
+        budget: Optional[Json] = None,
+    ) -> Json:
+        """Adds a secret, or replaces the value and hosts of one with the same name.
+
+        rules lists the only calls the key may make, e.g.
+        [{"methods": ["POST"], "paths": ["/v1/chat/completions"]}]; `*` matches one
+        path part and `**` any number. budget limits use per run (one sandbox, or
+        one whole Playground run) and per month: {"perRun": {"requests": 200,
+        "usd": 2}, "perMonth": {"usd": 50}, "usdPerRequest": 0.01}. Owners and
+        admins are told at 80%; at 100% calls are refused. Left out, both are kept.
+        """
+        body: Json = {"name": name, "value": value, "hosts": hosts}
+        if rules is not None:
+            body["rules"] = rules
+        if budget is not None:
+            body["budget"] = budget
+        return self.request("POST", "/secrets", body)
+
+    _KEEP: Any = object()
+
+    def update_secret(self, name: str, hosts: Any = _KEEP, rules: Any = _KEEP, budget: Any = _KEEP) -> Json:
+        """Changes a secret's hosts, call rules or budget without sending the value
+        again. Pass None to clear rules or budget; leave an argument out to keep it."""
+        body = {k: v for k, v in (("hosts", hosts), ("rules", rules), ("budget", budget)) if v is not self._KEEP}
+        return self.request("PATCH", f"/secrets/{_q(name)}", body, keep_none=True)
 
     def delete_secret(self, name: str) -> Json:
         return self.request("DELETE", f"/secrets/{_q(name)}")
