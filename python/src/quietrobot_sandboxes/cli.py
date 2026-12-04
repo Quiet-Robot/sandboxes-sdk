@@ -60,11 +60,17 @@ def cmd_create(qr: Sandboxes, a: argparse.Namespace) -> int:
 
 
 def _create(qr: Sandboxes, a: argparse.Namespace) -> Sandbox:
-    egress = None
-    if a.egress or a.allow or a.deny:
-        egress = {"mode": a.egress or "allowlist", "allow": a.allow or [], "deny": a.deny or []}
-    if a.lock:
-        egress = {**(egress or {}), "lock": True}
+    # Only what was asked for: everything left out comes from the organization's
+    # default network (the dashboard's Rules page). --allow alone means allowlist.
+    egress: dict = {}
+    if a.egress or a.allow:
+        egress["mode"] = a.egress or "allowlist"
+    if a.allow:
+        egress["allow"] = a.allow
+    if a.deny:
+        egress["deny"] = a.deny
+    if a.lock is not None:
+        egress["lock"] = a.lock
     return qr.create(
         name=a.name,
         template=a.template,
@@ -74,7 +80,7 @@ def _create(qr: Sandboxes, a: argparse.Namespace) -> Sandbox:
         timeout_sec=a.timeout,
         region=a.region,
         snapshot_id=a.snapshot,
-        egress=egress,
+        egress=egress or None,
         env=_kv(a.env, "--env"),
         metadata=_kv(a.meta, "--meta"),
         secrets=a.secret,
@@ -595,7 +601,8 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument("--egress", choices=["deny", "allowlist", "open"])
         c.add_argument("--allow", action="append", metavar="RULE", help="allowed domain, IP or CIDR range, optional :port (repeatable)")
         c.add_argument("--deny", action="append", metavar="RULE", help="blocked domain, IP or CIDR range (repeatable)")
-        c.add_argument("--lock", action="store_true", help="the network rules can never be widened later")
+        c.add_argument("--lock", action="store_true", default=None, help="the network rules can never be widened later")
+        c.add_argument("--no-lock", dest="lock", action="store_false", help="not locked, even if your default network is")
         c.add_argument("--env", action="append", metavar="KEY=VALUE")
         c.add_argument("--meta", action="append", metavar="KEY=VALUE")
         c.add_argument("--secret", action="append", metavar="NAME", help="a stored secret the sandbox may use (repeatable)")
