@@ -26,6 +26,8 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable, Dict, List, Optional, Union
 
+from . import _credentials
+
 # The hosted service. Change it with scripts/set-sdk-base-url.sh so both SDKs
 # stay in step.
 DEFAULT_BASE_URL = "https://api.quietrobot.ai"
@@ -99,6 +101,298 @@ def _q(path: str) -> str:
     return urllib.parse.quote(path, safe="")
 
 
+#: A run is over in these states.
+RUN_FINISHED = ("done", "failed", "stopped", "cancelled")
+
+
+def _graph_body(
+    graph: Optional[Json], template: Optional[str] = None, recipe: Optional[str] = None, flow: Optional[str] = None, **rest: Any
+) -> Json:
+    if sum(v is not None for v in (graph, template, recipe, flow)) != 1:
+        raise ValueError("Give just one of a graph, a recipe id or a flow id")
+    return {"graph": graph, "recipe": recipe, "flow": flow, "template": template, **rest}
+
+
+class Graphs:
+    """Loops and graphs: what a graph will do and cost before it runs. A graph
+    is a dict: {"name", "template", "start", "nodes": [{"id", "kind", ...}],
+    "edges": [{"from", "to", "when": "pass"|"fail"|"always"|"choice:<label>"}],
+    "rewindTo", "secrets", "policy"}. An edge with no "when" is taken only when
+    the step passes. "template" is the sandbox template the run starts from.
+
+    Step kinds: "run" (a shell command, "cmd"), "code" (a script, "code" and
+    "lang"), "model" (asks a model with your own key: "prompt", "output",
+    "choices"), "branch" (a yes or no check, "cmd"), "approval" (waits for a
+    person, "ask"), "wait" ("seconds"), "fork" ("lanes": 2 to 10 names),
+    "judge" ("metric", "best") and "end"."""
+
+    def __init__(self, client: "Sandboxes"):
+        self._c = client
+
+    def templates(self) -> List[Json]:
+        """The recipes under their old name. Use qr.recipes.list()."""
+        return self._c.request("GET", "/graph-templates")["templates"]
+
+    def simulate(
+        self,
+        graph: Optional[Json] = None,
+        *,
+        recipe: Optional[str] = None,
+        flow: Optional[str] = None,
+        template: Optional[str] = None,
+        guards: Optional[Json] = None,
+        size: Optional[Json] = None,
+    ) -> Json:
+        """Plays a graph, a recipe (by id) or a saved flow (by id) 2,000 times
+        (seeded) without starting anything. Returns {"graph" (its name), "recipe",
+        "guards", "size", "forecast"}; the forecast says what it will cost (costUsd
+        p50/p90/max, worstCaseUsd), how long it takes, how many loops it makes and
+        which guard stops it. guards is {"maxLoops", "timeSec", "budgetUsd"}; size is
+        {"cpuClass", "cpus", "memoryMb"}. template is the old name for recipe."""
+        return self._c.request("POST", "/graphs/simulate", _graph_body(graph, template, recipe, flow, guards=guards, size=size))
+
+
+class Recipes:
+    """Recipes: ready-made flows to start from, by category, each with its
+    default guards."""
+
+    def __init__(self, client: "Sandboxes"):
+        self._c = client
+
+    def list(self) -> List[Json]:
+        """Each is {"id", "name", "shape", "description", "category", "icon",
+        "guards", "graph"}."""
+        return self._c.request("GET", "/recipes")["recipes"]
+
+    def get(self, recipe_id: str) -> Json:
+        return self._c.request("GET", f"/recipes/{_q(recipe_id)}")
+
+
+class Flows:
+    """Flows: graphs saved from the playground's builder or sent here, with
+    their guards, layout and versions. A flow is {"id", "name", "graph",
+    "guards", "layout", "recipe", "runnable", "problem", "createdAt",
+    "updatedAt"}. It may be a draft that doesn't run yet; "problem" says why."""
+
+    def __init__(self, client: "Sandboxes"):
+        self._c = client
+
+    def list(self) -> List[Json]:
+        """Your flows, newest change first, without their graphs ("steps" is how
+        many steps each has)."""
+        return self._c.request("GET", "/flows")["flows"]
+
+    def get(self, flow_id: str) -> Json:
+        return self._c.request("GET", f"/flows/{_q(flow_id)}")
+
+    def create(
+        self,
+        graph: Optional[Json] = None,
+        *,
+        recipe: Optional[str] = None,
+        name: Optional[str] = None,
+        guards: Optional[Json] = None,
+        layout: Optional[Json] = None,
+    ) -> Json:
+        """Saves a new flow from a graph, from a recipe (recipe="fix-until-pass"),
+        or blank when neither is given. Recorded as version 1."""
+        if graph is not None and recipe is not None:
+            raise ValueError("Give a graph or a recipe id, not both")
+        return self._c.request("POST", "/flows", {"graph": graph, "recipe": recipe, "name": name, "guards": guards, "layout": layout})
+
+    def update(
+        self,
+        flow_id: str,
+        *,
+        name: Optional[str] = None,
+        graph: Optional[Json] = None,
+        guards: Optional[Json] = None,
+        layout: Optional[Json] = None,
+    ) -> Json:
+        """Saves the flow. Arguments left out keep their value. This doesn't record
+        a version: save_version and a run of a changed flow do."""
+        return self._c.request("PUT", f"/flows/{_q(flow_id)}", {"name": name, "graph": graph, "guards": guards, "layout": layout})
+
+    def delete(self, flow_id: str) -> Json:
+        """Deletes the flow and its versions. Its runs stay."""
+        return self._c.request("DELETE", f"/flows/{_q(flow_id)}")
+
+    def validate(
+        self,
+        document: Optional[Json] = None,
+        *,
+        flow: Optional[str] = None,
+        recipe: Optional[str] = None,
+        size: Optional[Json] = None,
+    ) -> Json:
+        """Checks a flow without saving or running it: a flow JSON document
+        ({"graph", "guards", "layout", "name"}), a saved flow (flow="flw_...")
+        or a recipe. The same checks as a save and a run, your plan's sandboxes
+        at once, and the steps your Policies will likely hold. Returns
+        {"valid", "problems", "sandboxes", "policy", ...}; a flow that wouldn't
+        run is valid False with its problems, not an error. Each problem has
+        "message", "code", and "step" and "path" when it points at one."""
+        if sum(x is not None for x in (document, flow, recipe)) != 1:
+            raise ValueError("Give a flow document, flow= or recipe=: just one")
+        body: Json = dict(document) if document is not None else {"flow": flow, "recipe": recipe}
+        if size is not None:
+            body["size"] = size
+        return self._c.request("POST", "/flows/validate", body)
+
+    def export(self, flow_id: str) -> Json:
+        """The flow JSON ({"$schema", "name", "graph", "guards", "layout"}) without
+        ids or timestamps. Pass it to import_flow() to make a copy, here or in
+        another organization."""
+        return self._c.request("GET", f"/flows/{_q(flow_id)}/export")
+
+    def import_flow(self, document: Json, *, name: Optional[str] = None) -> Json:
+        """Saves a flow JSON document (from export() or the playground's JSON
+        editor) as a new flow. Returns the flow."""
+        return self.create(document["graph"], name=name or document.get("name"), guards=document.get("guards"), layout=document.get("layout"))
+
+    def schema(self) -> Json:
+        """The flow JSON's schema (JSON Schema 2020-12), for editors."""
+        return self._c.request("GET", "/flows/schema")
+
+    def versions(self, flow_id: str) -> List[Json]:
+        """The flow's versions, newest first: {"version", "createdAt", "createdBy",
+        "note", "steps"}. The newest 50 are kept."""
+        return self._c.request("GET", f"/flows/{_q(flow_id)}/versions")["versions"]
+
+    def version(self, flow_id: str, version: int) -> Json:
+        """One version in full: its graph, guards and layout."""
+        return self._c.request("GET", f"/flows/{_q(flow_id)}/versions/{int(version)}")
+
+    def save_version(self, flow_id: str, note: Optional[str] = None) -> int:
+        """Saves the flow as it is now as a new version, with a note of up to 200
+        characters. Returns its number."""
+        return self._c.request("POST", f"/flows/{_q(flow_id)}/versions", {"note": note})["version"]
+
+    def restore(self, flow_id: str, version: int) -> Json:
+        """Puts a version back: the flow's graph, guards and layout become that
+        version's (the name stays), recorded as a new version. Returns the flow."""
+        return self._c.request("POST", f"/flows/{_q(flow_id)}/restore", {"version": int(version)})
+
+    def run(
+        self,
+        flow_id: str,
+        *,
+        guards: Optional[Json] = None,
+        size: Optional[Json] = None,
+        metadata: Optional[Dict[str, str]] = None,
+    ) -> Json:
+        """Runs the flow, like qr.runs.create(flow=flow_id). Guards left out are the
+        flow's. The run's "flowVersion" says which version it ran."""
+        return self._c.request("POST", f"/flows/{_q(flow_id)}/runs", {"guards": guards, "size": size, "metadata": metadata})
+
+    def runs(self, flow_id: str, limit: Optional[int] = None) -> List[Json]:
+        """The flow's runs, newest first (limit up to 100)."""
+        return self._c.request("GET", f"/flows/{_q(flow_id)}/runs" + (f"?limit={int(limit)}" if limit else ""))["runs"]
+
+    def simulate(self, flow_id: str, *, guards: Optional[Json] = None, size: Optional[Json] = None) -> Json:
+        """What a run of the flow will do and cost, like qr.graphs.simulate(flow=flow_id)."""
+        return self._c.request("POST", "/graphs/simulate", {"flow": flow_id, "guards": guards, "size": size})
+
+
+class Runs:
+    """Runs play a graph on real sandboxes and stop themselves at a guard (loops,
+    time, spend), checked on the server. An external run is one you play yourself
+    (LangGraph and the like) and report with report_step."""
+
+    def __init__(self, client: "Sandboxes"):
+        self._c = client
+
+    def create(
+        self,
+        graph: Optional[Json] = None,
+        *,
+        recipe: Optional[str] = None,
+        flow: Optional[str] = None,
+        template: Optional[str] = None,
+        guards: Optional[Json] = None,
+        size: Optional[Json] = None,
+        mode: Optional[str] = None,
+        metadata: Optional[Dict[str, str]] = None,
+    ) -> Json:
+        """Starts a run of a graph, of a recipe (recipe="fix-until-pass") or of a
+        saved flow (flow="flw_..."; guards left out are the flow's).
+        mode="external" makes a run whose steps you report yourself. template is
+        the old name for recipe."""
+        body = _graph_body(graph, template, recipe, flow, guards=guards, size=size, mode=mode, metadata=metadata)
+        return self._c.request("POST", "/runs", body)
+
+    def list(self, limit: Optional[int] = None) -> List[Json]:
+        """Recent runs, newest first (limit up to 100)."""
+        return self._c.request("GET", "/runs" + (f"?limit={int(limit)}" if limit else ""))["runs"]
+
+    def get(self, run_id: str) -> Json:
+        """The run with its steps."""
+        return self._c.request("GET", f"/runs/{_q(run_id)}")
+
+    def cancel(self, run_id: str) -> Json:
+        """Stops a run; its sandboxes are deleted as usual."""
+        return self._c.request("POST", f"/runs/{_q(run_id)}/cancel")
+
+    def wait(
+        self,
+        run_id: str,
+        timeout_sec: float = 1800,
+        on_step: Optional[Callable[[Json, Json], None]] = None,
+        interval: float = 1.0,
+    ) -> Json:
+        """Polls the run every second until it is done, failed, stopped or cancelled,
+        and returns it. on_step(step, run) is called for each step when it first shows
+        up and each time its status changes. Raises SandboxesError run_timeout after
+        timeout_sec."""
+        deadline = time.monotonic() + timeout_sec
+        seen: Dict[str, str] = {}
+        while True:
+            run = self.get(run_id)
+            for step in run.get("steps") or []:
+                if seen.get(step["id"]) == step.get("status"):
+                    continue
+                seen[step["id"]] = step.get("status")
+                if on_step:
+                    on_step(step, run)
+            if run.get("status") in RUN_FINISHED:
+                return run
+            if time.monotonic() > deadline:
+                raise SandboxesError(408, "run_timeout", f"Run {run_id} is still {run.get('status')}")
+            time.sleep(interval)
+
+    def report_step(
+        self,
+        run_id: str,
+        node: str,
+        status: str,
+        *,
+        label: Optional[str] = None,
+        sandbox_id: Optional[str] = None,
+        snapshot_id: Optional[str] = None,
+        message: Optional[str] = None,
+        started_at: Any = None,
+        finished_at: Any = None,
+    ) -> Json:
+        """External runs: reports one step (status running, waiting, ok, fail, stopped
+        or skipped). Returns {"step", "stop", "reason"}: when stop is true a guard was
+        reached and the run is stopped, so stop the loop."""
+        body = {
+            "node": node,
+            "status": status,
+            "label": label,
+            "sandboxId": sandbox_id,
+            "snapshotId": snapshot_id,
+            "message": message,
+            "startedAt": _iso(started_at),
+            "finishedAt": _iso(finished_at),
+        }
+        return self._c.request("POST", f"/runs/{_q(run_id)}/steps", body)
+
+    def finish(self, run_id: str, status: str = "done", error: Optional[str] = None) -> Json:
+        """External runs: ends the run as "done" or "failed" (with the error)."""
+        return self._c.request("POST", f"/runs/{_q(run_id)}/finish", {"status": status, "error": error})
+
+
 class Sandboxes:
     """Client for the Sandboxes API.
 
@@ -106,10 +400,15 @@ class Sandboxes:
     """
 
     def __init__(self, api_key: Optional[str] = None, base_url: Optional[str] = None, timeout: float = 120.0):
-        self.api_key = api_key or os.environ.get("QR_API_KEY", "")
-        if not self.api_key:
-            raise ValueError("No API key. Set QR_API_KEY (or pass api_key). Create a key at https://quietrobot.ai/app/dashboard/keys")
         root = (base_url or os.environ.get("QR_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
+        self.root = root
+        #: "argument", "env" or "login": where the key came from.
+        self.key_source = "argument" if api_key else "env" if os.environ.get("QR_API_KEY") else "login"
+        self.api_key = api_key or os.environ.get("QR_API_KEY", "") or _credentials.stored_key(root)
+        if not self.api_key:
+            raise ValueError(
+                "No API key. Run `qr login`, set QR_API_KEY (or pass api_key). Create a key at https://quietrobot.ai/app/dashboard/keys"
+            )
         self.base = root + "/api/v1"
         self.timeout = timeout
         u = urllib.parse.urlsplit(self.base)
@@ -119,6 +418,14 @@ class Sandboxes:
         self._prefix = u.path
         self._local = threading.local()
         self.preview_domain = DEFAULT_PREVIEW_DOMAIN
+        #: Loops and graphs: the simulator.
+        self.graphs = Graphs(self)
+        #: Recipes: ready-made flows to start from.
+        self.recipes = Recipes(self)
+        #: Saved flows, their versions and runs.
+        self.flows = Flows(self)
+        #: Runs of a graph: create, list, get, cancel, wait, report_step, finish.
+        self.runs = Runs(self)
 
     # -- transport -------------------------------------------------------
     # One connection per thread, kept alive between calls, so only the first
@@ -213,6 +520,17 @@ class Sandboxes:
             data = json.dumps(body if keep_none else {k: v for k, v in body.items() if v is not None}).encode()
             headers["Content-Type"] = "application/json"
         status, res_headers, payload = self._send(method, path, data, headers)
+        if status == 401 and self.key_source == "login":
+            # The hour-long key from `qr login` ran out early or was replaced by
+            # another qr process: refresh once and send the request again.
+            p = _credentials.get(self.root) or {}
+            fresh = p.get("access_token") or ""
+            if p.get("kind") == "oauth" and fresh == self.api_key:
+                fresh = (_credentials.refresh(self.root, p) or {}).get("access_token") or ""
+            if fresh and fresh != self.api_key:
+                self.api_key = fresh
+                headers["Authorization"] = f"Bearer {fresh}"
+                status, res_headers, payload = self._send(method, path, data, headers)
         if status >= 400:
             try:
                 err = json.loads(payload).get("error") or {}
@@ -249,6 +567,7 @@ class Sandboxes:
         metadata: Optional[Dict[str, str]] = None,
         run: Optional[Union[str, Json]] = None,
         secrets: Optional[List[str]] = None,
+        secret_budgets: Optional[Dict[str, Json]] = None,
         identity_hosts: Optional[List[str]] = None,
         auto_pause_sec: Optional[int] = None,
         durable: Optional[bool] = None,
@@ -268,7 +587,9 @@ class Sandboxes:
         secrets names secrets (see set_secret) the sandbox may use without
         holding them. Each arrives as an env var with a stand-in value; send
         calls to $QR_GATEWAY_URL/<host>/<path> with the stand-in where the key
-        goes. Needs egress mode allowlist or open.
+        goes. Needs egress mode allowlist or open. secret_budgets sets tighter
+        per-run limits for them by name, e.g. {"OPENAI_KEY": {"requests": 200, "usd": 2}};
+        they can only lower a secret's own budget.
 
         identity_hosts gives the sandbox QR_IDENTITY_TOKEN, which the gateway
         swaps for a signed five-minute token those hosts can check.
@@ -300,6 +621,7 @@ class Sandboxes:
             "metadata": metadata,
             "run": {"cmd": run} if isinstance(run, str) else run,
             "secrets": secrets,
+            "secretBudgets": secret_budgets,
             "identity": {"hosts": identity_hosts} if identity_hosts else None,
             "autoPauseSec": auto_pause_sec,
             "durable": durable,
@@ -334,12 +656,77 @@ class Sandboxes:
         """Names, hosts and last use of the organization's secrets. Values never come back."""
         return self.request("GET", "/secrets")["secrets"]
 
-    def set_secret(self, name: str, value: str, hosts: List[str]) -> Json:
-        """Adds a secret, or replaces the value and hosts of one with the same name."""
-        return self.request("POST", "/secrets", {"name": name, "value": value, "hosts": hosts})
+    def set_secret(
+        self,
+        name: str,
+        value: str,
+        hosts: List[str],
+        rules: Optional[List[Json]] = None,
+        budget: Optional[Json] = None,
+    ) -> Json:
+        """Adds a secret, or replaces the value and hosts of one with the same name.
+
+        rules lists the only calls the key may make, e.g.
+        [{"methods": ["POST"], "paths": ["/v1/chat/completions"]}]; `*` matches one
+        path part and `**` any number. budget limits use per run (one sandbox, or
+        one whole Playground run) and per month: {"perRun": {"requests": 200,
+        "usd": 2}, "perMonth": {"usd": 50}, "usdPerRequest": 0.01}. Owners and
+        admins are told at 80%; at 100% calls are refused. Left out, both are kept.
+        """
+        body: Json = {"name": name, "value": value, "hosts": hosts}
+        if rules is not None:
+            body["rules"] = rules
+        if budget is not None:
+            body["budget"] = budget
+        return self.request("POST", "/secrets", body)
+
+    _KEEP: Any = object()
+
+    def update_secret(self, name: str, hosts: Any = _KEEP, rules: Any = _KEEP, budget: Any = _KEEP) -> Json:
+        """Changes a secret's hosts, call rules or budget without sending the value
+        again. Pass None to clear rules or budget; leave an argument out to keep it."""
+        body = {k: v for k, v in (("hosts", hosts), ("rules", rules), ("budget", budget)) if v is not self._KEEP}
+        return self.request("PATCH", f"/secrets/{_q(name)}", body, keep_none=True)
+
+    def roll_secret(self, name: str, value: str, hosts: Optional[List[str]] = None) -> Json:
+        """Replaces a secret's value (rolls the key), keeping its allowed hosts,
+        rules and budget unless hosts is given. Where the service can be checked
+        (Anthropic, OpenAI), the new value is tested first and refused with
+        SandboxesError code "key_rejected" if the service turns it down; the old
+        value then stays. Running sandboxes use the new value on their next call."""
+        body: Json = {"value": value}
+        if hosts is not None:
+            body["hosts"] = hosts
+        return self.request("PATCH", f"/secrets/{_q(name)}", body)
+
+    def test_secret(self, name: str, value: Optional[str] = None) -> Json:
+        """Checks a key with its service. Without value, tests the saved one (a
+        refusal marks it failing, a pass clears that). With value, tests that
+        candidate without saving it or changing anything. Returns {"tested",
+        "ok", "status", "service", "message"}; tested is False for hosts that
+        can't be checked automatically."""
+        return self.request("POST", f"/secrets/{_q(name)}/test", {"value": value} if value is not None else {})
 
     def delete_secret(self, name: str) -> Json:
         return self.request("DELETE", f"/secrets/{_q(name)}")
+
+    def approvals(self) -> List[Json]:
+        """Commands waiting for a person to approve or deny them, newest first.
+        Only a person signed in to the dashboard can decide; see approval_url()."""
+        return self.request("GET", "/approvals")["approvals"]
+
+    def dashboard_url(self) -> str:
+        """The dashboard that goes with this API address."""
+        if os.environ.get("QR_DASHBOARD_URL"):
+            return os.environ["QR_DASHBOARD_URL"].rstrip("/")
+        u = urllib.parse.urlsplit(self.root)
+        host = u.hostname or ""
+        if host.startswith("api."):
+            return f"https://www.{host[4:]}/app"
+        return f"{self.root}/app" if host in ("localhost", "127.0.0.1") else f"{u.scheme}://{u.netloc}/app"
+
+    def approval_url(self, execution_id: Optional[str] = None) -> str:
+        return self.dashboard_url() + "/dashboard/approvals" + (f"#{execution_id}" if execution_id else "")
 
     def reservations(self) -> List[Json]:
         return self.request("GET", "/reservations")["reservations"]

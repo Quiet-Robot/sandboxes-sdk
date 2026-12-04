@@ -19,6 +19,7 @@ ts_version=$(sed -nE 's/^  "version": "([^"]+)".*/\1/p' typescript/package.json 
 py_version=$(sed -nE 's/^__version__ = "([^"]+)"/\1/p' python/src/quietrobot_sandboxes/__init__.py)
 mcp_version=$(sed -nE 's/^  "version": "([^"]+)".*/\1/p' mcp/package.json | head -1)
 ai_version=$(sed -nE 's/^  "version": "([^"]+)".*/\1/p' ai/package.json | head -1)
+cli_version=$(sed -nE 's/^  "version": "([^"]+)".*/\1/p' cli-npm/package.json | head -1)
 mcp_const=$(sed -nE 's/^export const VERSION = "([^"]+)";/\1/p' mcp/src/server.ts)
 mcp_dep=$(sed -nE 's/.*"@quietrobot\/sandboxes": "([^"]+)".*/\1/p' mcp/package.json)
 ai_dep=$(sed -nE 's/.*"@quietrobot\/sandboxes": "([^"]+)".*/\1/p' ai/package.json)
@@ -30,7 +31,7 @@ if [[ -z "$ts_version" || "$ts_version" != "$py_version" ]]; then
   echo "::error::Versions differ: typescript/package.json has '$ts_version', the Python package has '$py_version'. Run scripts/set-sdk-version.sh."
   fail=1
 fi
-for pair in "mcp/package.json:$mcp_version" "ai/package.json:$ai_version" "mcp/src/server.ts VERSION:$mcp_const"; do
+for pair in "mcp/package.json:$mcp_version" "ai/package.json:$ai_version" "cli-npm/package.json:$cli_version" "mcp/src/server.ts VERSION:$mcp_const"; do
   if [[ "${pair##*:}" != "$ts_version" ]]; then
     echo "::error::${pair%:*} has '${pair##*:}', the SDK has '$ts_version'. Run scripts/set-sdk-version.sh."
     fail=1

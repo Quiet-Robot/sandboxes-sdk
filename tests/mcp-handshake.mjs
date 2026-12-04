@@ -34,7 +34,7 @@ if (!init.result?.serverInfo) { console.error("FAIL initialize", JSON.stringify(
 child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
 const list = await send("tools/list", {});
 const names = (list.result?.tools ?? []).map((t) => t.name);
-const need = ["create_sandbox", "run_command", "run_code", "write_file", "read_file", "expose_port", "pause_sandbox", "destroy_sandbox"];
+const need = ["create_sandbox", "run_command", "run_code", "write_file", "read_file", "expose_port", "pause_sandbox", "destroy_sandbox", "list_flows", "validate_flow", "save_flow", "run_flow", "get_run"];
 const missing = need.filter((n) => !names.includes(n));
 clearTimeout(timer);
 child.kill();

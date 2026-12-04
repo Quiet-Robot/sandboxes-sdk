@@ -8,7 +8,9 @@ One tag releases everything at one version:
 | MCP server | npm | `@quietrobot/sandboxes-mcp` |
 | Agent framework tools | npm | `@quietrobot/sandboxes-ai` |
 | Python SDK and the `qr` CLI | PyPI | `quietrobot-sandboxes` |
-| Standalone `qr` binaries (Linux x64/arm64, macOS arm64/x64, Windows x64) | GitHub release | `qr-<platform>`, with `SHA256SUMS.txt` |
+| Standalone `qr` binaries (Linux x64/arm64, macOS arm64/x64, Windows x64) | GitHub release | `qr-<platform>`, with `SHA256SUMS.txt` and the Homebrew formula `qr.rb` |
+| `qr` from npm (downloads the matching binary on first run) | npm | `@quietrobot/cli` |
+| One-command install | quietrobot.ai | `install.sh` and `install.ps1`, copied from `install/` here; they always fetch the latest release |
 | GitHub Action | this repository | `Quiet-Robot/sandboxes-sdk/action@v0`: the `v0` tag moves to each full release |
 
 The workflow is `.github/workflows/release.yml`. Every pull request runs the
@@ -24,7 +26,7 @@ before tagging.
 0. **Make this repository public** first: npm provenance, the standalone
    binaries' download links and `uses: Quiet-Robot/sandboxes-sdk/action@v0`
    all need it.
-1. **npm**: the `@quietrobot` organization owns the three packages. npm only
+1. **npm**: the `@quietrobot` organization owns the four packages (`@quietrobot/cli` is new in 0.3.0: its first publish needs `NPM_TOKEN` too, then its own trusted publisher). npm only
    lets a package use trusted publishing once it exists, so the first publish
    uses a granular access token (read and write on `@quietrobot`, "bypass
    two-factor authentication" on, 7-day expiry) saved as the Actions secret
@@ -62,6 +64,13 @@ A published version can't be replaced on either registry. To fix a bad
 release, publish the next version. A release that failed halfway can be
 re-run: packages already at that version are skipped.
 
+The Linux binaries are built in Debian 11 (glibc 2.31), so they run on Ubuntu
+20.04+, Debian 11+ and RHEL 9+. Alpine (musl) users use `pipx`.
+
+When `install/install.sh` or `install/install.ps1` change, copy them to the
+site's `public/` folder (0xdevin/quietrobot) so quietrobot.ai serves the new
+version.
+
 ## Check a release
 
 ```sh
@@ -77,8 +86,10 @@ QUICKSTART.md word for word against the live API.
 
 ## Not done yet
 
-* **Homebrew**: a `Quiet-Robot/homebrew-tap` repository with a `qr` formula
-  that downloads the macOS and Linux binaries.
+* **Homebrew, automatically**: each release attaches `qr.rb`. Once a public
+  `Quiet-Robot/homebrew-tap` repository exists, copy `qr.rb` to its
+  `Formula/qr.rb` after each release (`brew install quiet-robot/tap/qr`). A
+  later step can push it from the workflow with a token that can write to the tap.
 * **macOS signing**: the macOS binaries are not signed, so macOS asks before
   running them the first time.
 * **Windows signing**: the same for Windows SmartScreen.

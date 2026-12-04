@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Set one version for every package: the TypeScript SDK, the MCP server, the
-# agent adapters, the Python SDK and the qr CLI.
+# agent adapters, the Python SDK and the qr CLI (and its npm launcher).
 #
 #   scripts/set-sdk-version.sh 0.2.0
 set -euo pipefail
@@ -10,7 +10,7 @@ if [[ ! "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.]?(a|b|rc|alpha|beta)\.?[0-9]+)?$ ]];
   exit 1
 fi
 cd "$(dirname "$0")/.."
-for f in typescript/package.json mcp/package.json ai/package.json; do
+for f in typescript/package.json mcp/package.json ai/package.json cli-npm/package.json; do
   sed -i.bak -E "0,/\"version\": \"[^\"]+\"/s//\"version\": \"$v\"/" "$f"
   # The MCP server and the adapters need the SDK of the same release.
   sed -i.bak -E "s/\"@quietrobot\/sandboxes\": \"[^\"]+\"/\"@quietrobot\/sandboxes\": \"^$v\"/" "$f"
@@ -20,7 +20,7 @@ sed -i.bak -E "s/export const VERSION = \"[^\"]+\";/export const VERSION = \"$v\
 rm -f mcp/src/server.ts.bak
 sed -i.bak -E "s/^__version__ = \".*\"/__version__ = \"$v\"/" python/src/quietrobot_sandboxes/__init__.py
 rm -f python/src/quietrobot_sandboxes/__init__.py.bak
-grep -n '"version"' typescript/package.json mcp/package.json ai/package.json
+grep -n '"version"' typescript/package.json mcp/package.json ai/package.json cli-npm/package.json
 grep -n '"@quietrobot/sandboxes"' mcp/package.json ai/package.json
 grep -n '^export const VERSION' mcp/src/server.ts
 grep -n '^__version__' python/src/quietrobot_sandboxes/__init__.py
