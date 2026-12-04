@@ -1,4 +1,4 @@
-"""Flows, their versions and triggers, and recipes in the Python SDK and the qr
+"""Flows, their versions, and recipes in the Python SDK and the qr
 CLI, against the stand-in API in langgraph/tests/fake_api.py (standard library
 only).
 
@@ -149,31 +149,6 @@ def test_simulate_a_flow_and_a_recipe(api, qr):
     with pytest.raises(SandboxesError) as err:
         qr.flows.simulate("flw_nope")
     assert err.value.status == 404
-
-
-def test_triggers(api, qr):
-    f = qr.flows.create(GRAPH)
-    hook = qr.flows.create_trigger(f["id"], "webhook")
-    assert hook["secret"] == "qrt_shown_once" and hook["trigger"]["url"].endswith(f"/hooks/flows/{hook['trigger']['id']}")
-    daily = qr.flows.create_trigger(f["id"], "schedule", schedule={"every": "day", "hour": 9, "minute": 0})
-    assert "secret" not in daily and daily["trigger"]["schedule"]["every"] == "day" and daily["trigger"]["url"] is None
-    gh = qr.flows.create_trigger(f["id"], "github", events=["push", "release"], repo="acme/app")
-    assert gh["trigger"]["events"] == ["push", "release"] and gh["trigger"]["repo"] == "acme/app"
-    assert [t["kind"] for t in qr.flows.triggers(f["id"])] == ["webhook", "schedule", "github"]
-    off = qr.flows.update_trigger(f["id"], daily["trigger"]["id"], enabled=False)
-    assert off["enabled"] is False
-    assert api.calls[-1] == ("PATCH", f"/flows/{f['id']}/triggers/{daily['trigger']['id']}")
-    assert qr.flows.delete_trigger(f["id"], hook["trigger"]["id"]) == {"id": hook["trigger"]["id"], "deleted": True}
-    assert len(qr.flows.triggers(f["id"])) == 2
-
-
-def test_triggers_turned_off_answer_404(api, qr):
-    f = qr.flows.create(GRAPH)
-    api.triggers_on = False
-    for call in (lambda: qr.flows.triggers(f["id"]), lambda: qr.flows.create_trigger(f["id"], "webhook")):
-        with pytest.raises(SandboxesError) as err:
-            call()
-        assert err.value.status == 404 and err.value.code == "not_found"
 
 
 # -- the CLI -------------------------------------------------------------------

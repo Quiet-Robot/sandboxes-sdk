@@ -1,4 +1,4 @@
-// Flows, their versions and triggers, and recipes, against a stand-in for the
+// Flows, their versions, and recipes, against a stand-in for the
 // API (an in-memory fetch).
 // Build first: npm run build -w typescript, then node --test typescript/test
 import { test } from "node:test";
@@ -34,13 +34,13 @@ const recipe = { id: "fix-until-pass", name: "Fix until tests pass", shape: "a l
 const forecast = { trials: 2000, costUsd: { p50: 0.0009, p90: 0.0014, max: 0.002, mean: 0.001 }, worstCaseUsd: 0.0031 };
 const notFound = (what) => ({ error: { code: "not_found", message: `No ${what} with that id` } });
 
-/** A fake API: records each call, keeps flows, their versions and triggers in memory. */
-function fake({ triggers = true } = {}) {
+/** A fake API: records each call, keeps flows and their versions in memory. */
+function fake() {
   const calls = [];
   const flows = new Map();
   const runs = [];
   const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-  const shown = ({ versions, triggers, ...f }) => ({ ...f, runnable: f.graph.nodes.length > 0, problem: f.graph.nodes.length ? null : "Add a step" });
+  const shown = ({ versions, ...f }) => ({ ...f, runnable: f.graph.nodes.length > 0, problem: f.graph.nodes.length ? null : "Add a step" });
   const record = (f, note) => {
     f.versions.unshift({ version: (f.versions[0]?.version ?? 0) + 1, createdAt: "now", createdBy: "key", note, steps: f.graph.nodes.length, name: f.name, graph: f.graph, guards: f.guards, layout: f.layout });
     return f.versions[0].version;
@@ -74,7 +74,7 @@ function fake({ triggers = true } = {}) {
       if (body.recipe && body.graph) return json(400, { error: { code: "invalid_request", message: "Send graph or recipe, not both" } });
       if (body.recipe && body.recipe !== recipe.id) return json(400, { error: { code: "invalid_request", message: `No recipe called ${body.recipe}` } });
       const g = body.recipe ? recipe.graph : body.graph ?? { name: "Untitled flow", start: "start", nodes: [{ id: "start", kind: "run", cmd: "echo hi" }], edges: [] };
-      const f = { id: `flw_${flows.size + 1}`, name: body.name ?? g.name, graph: g, guards: body.guards ?? guards, layout: body.layout ?? {}, recipe: body.recipe ?? null, starter: body.recipe ?? null, createdAt: "now", updatedAt: "now", versions: [], triggers: [] };
+      const f = { id: `flw_${flows.size + 1}`, name: body.name ?? g.name, graph: g, guards: body.guards ?? guards, layout: body.layout ?? {}, recipe: body.recipe ?? null, starter: body.recipe ?? null, createdAt: "now", updatedAt: "now", versions: [] };
       record(f, "Created");
       flows.set(f.id, f);
       return json(201, shown(f));
@@ -112,19 +112,6 @@ function fake({ triggers = true } = {}) {
     if (rest === "export") return json(200, { $schema: "http://fake/api/v1/flows/schema", name: f.name, graph: f.graph, guards: f.guards, ...(Object.keys(f.layout).length ? { layout: f.layout } : {}) });
     if (rest === "runs" && method === "POST") return json(201, start(f, body ?? {}));
     if (rest === "runs") return json(200, { runs: runs.filter((x) => x.flowId === f.id).reverse() });
-    if (rest.startsWith("triggers") && !triggers) return json(404, { error: { code: "not_found", message: "Triggers aren't turned on yet" } });
-    if (rest === "triggers" && method === "GET") return json(200, { triggers: f.triggers });
-    if (rest === "triggers" && method === "POST") {
-      const t = { id: `trg_${f.triggers.length + 1}`, flowId: f.id, kind: body.kind, enabled: true, schedule: body.schedule ? { ...body.schedule, description: "Daily at 09:00 UTC" } : null, events: body.events ?? [], repo: body.repo ?? null, url: body.kind === "schedule" ? null : "http://fake/api/v1/hooks/flows/trg_1" };
-      f.triggers.push(t);
-      return json(201, { trigger: t, ...(body.kind === "schedule" ? {} : { secret: "qrt_once" }) });
-    }
-    if ((r = rest.match(/^triggers\/([^/]+)$/))) {
-      const t = f.triggers.find((x) => x.id === r[1]);
-      if (!t) return json(404, notFound("trigger"));
-      if (method === "PATCH") return json(200, Object.assign(t, body));
-      if (method === "DELETE") return f.triggers.splice(f.triggers.indexOf(t), 1), json(200, { id: t.id, deleted: true });
-    }
     return json(404, notFound("route"));
   };
   return { calls, fetch, client: new Sandboxes({ apiKey: "qr_test", baseUrl: "http://fake", fetch }) };
@@ -232,31 +219,6 @@ test("simulating a flow and a recipe", async () => {
   assert.deepEqual(calls.at(-1).body, { flow: "flw_1", guards: { budgetUsd: 1 } });
   assert.equal((await client.graphs.simulate({ recipe: "fix-until-pass" })).recipe, "fix-until-pass");
   assert.deepEqual(calls.at(-1).body, { recipe: "fix-until-pass" });
-});
-
-test("flow triggers: add, list, change and delete", async () => {
-  const { client, calls } = fake();
-  const f = await client.flows.create({ graph });
-  const hook = await client.flows.createTrigger(f.id, { kind: "webhook" });
-  assert.equal(hook.secret, "qrt_once");
-  assert.match(hook.trigger.url, /\/hooks\/flows\//);
-  const daily = await client.flows.createTrigger(f.id, { kind: "schedule", schedule: { every: "day", hour: 9, minute: 0 } });
-  assert.equal(daily.secret, undefined);
-  assert.equal(daily.trigger.schedule.description, "Daily at 09:00 UTC");
-  assert.deepEqual(calls.at(-1), { method: "POST", path: "/flows/flw_1/triggers", query: "", auth: "Bearer qr_test", body: { kind: "schedule", schedule: { every: "day", hour: 9, minute: 0 } } });
-  assert.deepEqual((await client.flows.triggers(f.id)).map((t) => t.kind), ["webhook", "schedule"]);
-  const off = await client.flows.updateTrigger(f.id, daily.trigger.id, { enabled: false });
-  assert.equal(off.enabled, false);
-  assert.deepEqual(calls.at(-1), { method: "PATCH", path: "/flows/flw_1/triggers/trg_2", query: "", auth: "Bearer qr_test", body: { enabled: false } });
-  assert.deepEqual(await client.flows.deleteTrigger(f.id, hook.trigger.id), { id: "trg_1", deleted: true });
-  assert.equal((await client.flows.triggers(f.id)).length, 1);
-});
-
-test("flow triggers answer 404 while they are turned off", async () => {
-  const { client } = fake({ triggers: false });
-  const f = await client.flows.create({ graph });
-  await assert.rejects(client.flows.triggers(f.id), (e) => e instanceof SandboxesError && e.status === 404 && e.code === "not_found");
-  await assert.rejects(client.flows.createTrigger(f.id, { kind: "webhook" }), (e) => e instanceof SandboxesError && e.status === 404);
 });
 
 test("flows.validate, export and schema: the flow JSON round trip", async () => {

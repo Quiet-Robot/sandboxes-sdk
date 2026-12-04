@@ -143,8 +143,7 @@ or bash), `model` (asks a model with your own key; with `output: "decision"`
 it picks one of `choices` and the run follows the edge whose `when` is
 `choice:<label>`), `branch` (a yes or no check), `approval` (waits for a
 person), `wait`, `fork` and `judge` (copy the sandbox into lanes, keep the
-best) and `end`. A `model` step with `provider: "local"` is a decision step,
-which may be turned off.
+best) and `end`.
 
 ### Flows and recipes
 
@@ -196,13 +195,6 @@ that wouldn't run comes back with `valid: false` rather than an error. Each
 problem has a `code` (`invalid_flow`, `plan_limit`, `missing_secret`, ...)
 and, when it points at one, a `step` and a JSON `path` like
 `/graph/nodes/2/cmd`. `qr.flows.schema()` is the JSON Schema for editors.
-
-Triggers start a flow on their own, from a webhook, a schedule or GitHub
-events: `qr.flows.triggers(id)`, `qr.flows.createTrigger(id, { kind:
-"schedule", schedule: { every: "day", hour: 9, minute: 0 } })`,
-`qr.flows.updateTrigger(id, triggerId, { enabled: false })` and
-`qr.flows.deleteTrigger(id, triggerId)`. Triggers may be turned off; the calls
-then throw a 404.
 
 ## Everything else
 

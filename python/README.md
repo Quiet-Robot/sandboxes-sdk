@@ -175,8 +175,7 @@ or bash), `model` (asks a model with your own key; with `"output":
 "decision"` it picks one of `choices` and the run follows the edge whose
 `when` is `choice:<label>`), `branch` (a yes or no check), `approval` (waits
 for a person), `wait`, `fork` and `judge` (copy the sandbox into lanes, keep
-the best) and `end`. A `model` step with `"provider": "local"` is a decision
-step, which may be turned off.
+the best) and `end`.
 
 ### Flows and recipes
 
@@ -205,13 +204,6 @@ Also `qr.flows.list()`, `qr.flows.get(id)`, `qr.flows.delete(id)`,
 `qr.graphs.simulate` take `recipe="..."` or `flow="..."` in place of a graph;
 `template="..."` and `qr.graphs.templates()` are the old names for recipes and
 still work.
-
-Triggers start a flow on their own, from a webhook, a schedule or GitHub
-events: `qr.flows.triggers(id)`, `qr.flows.create_trigger(id, "schedule",
-schedule={"every": "day", "hour": 9, "minute": 0})`,
-`qr.flows.update_trigger(id, trigger_id, enabled=False)` and
-`qr.flows.delete_trigger(id, trigger_id)`. Triggers may be turned off; the
-calls then raise a 404.
 
 Flow JSON is `{"name", "graph", "guards", "layout"}`, the same document the
 Playground's JSON editor shows:

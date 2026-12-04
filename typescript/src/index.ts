@@ -443,16 +443,12 @@ export interface GraphNode {
   seconds?: number;
   /**
    * model: what to ask. {{steps.<id>.output}}, {{steps.<id>.status}},
-   * {{steps.<id>.choice}}, {{file:path}}, {{run.loop}} and {{trigger}} are
+   * {{steps.<id>.choice}}, {{file:path}} and {{run.loop}} are
    * filled in when the step runs.
    */
   prompt?: string;
-  /**
-   * model: who answers. "local" is a decision step, answered by a small model
-   * inside the sandbox with no key; decision steps may be turned off, and a
-   * run with one then answers 403 decision_steps_off (simulating still works).
-   */
-  provider?: "local" | (string & {});
+  /** model: who answers: "anthropic" (the default). */
+  provider?: "anthropic";
   /** model: the model id, and the saved secret that holds its key. List the secret in the graph's secrets. */
   model?: string;
   key?: string;
@@ -468,9 +464,6 @@ export interface GraphNode {
   choices?: string[];
   /** Hint for the simulator: how often each choice is picked, in the order of choices. */
   choiceOdds?: number[];
-  /** Decision steps: the score a yes or no pair needs to pick the first label (0.9 by default), and what each choice means. */
-  threshold?: number;
-  descriptions?: string[];
   /** agent: what it should get done. Takes the same {{references}} as a prompt. */
   goal?: string;
   /** agent: the tools it may use ("shell", "files"; both by default). Every command goes through your Policies. */
@@ -552,7 +545,7 @@ export interface FlowDocument {
 /** One reason a flow wouldn't run. path is a JSON pointer into the flow JSON, like "/graph/nodes/2/cmd". */
 export interface FlowProblem {
   message: string;
-  /** invalid_flow, plan_limit, missing_secret, secret_host, model_steps_off, agent_steps_off or decision_steps_off. */
+  /** invalid_flow, plan_limit, missing_secret, secret_host, model_steps_off or agent_steps_off. */
   code: string;
   step?: string;
   path?: string;
@@ -787,51 +780,6 @@ export interface RunFlowOptions {
   metadata?: Record<string, string>;
 }
 
-/** When a schedule fires, in UTC. weekday 0 is Sunday. */
-export type FlowSchedule =
-  | { every: "minutes"; minutes: number }
-  | { every: "hour"; minute: number }
-  | { every: "day"; hour: number; minute: number }
-  | { every: "week"; weekday: number; hour: number; minute: number };
-
-export type FlowTriggerKind = "webhook" | "schedule" | "github";
-
-/** What starts a flow on its own. */
-export interface FlowTrigger {
-  id: string;
-  flowId: string;
-  kind: FlowTriggerKind;
-  enabled: boolean;
-  /** schedule: when it fires, with the same in words as description. */
-  schedule: (FlowSchedule & { description: string }) | null;
-  nextFireAt: string | null;
-  /** github: the events that start the flow, and the one repository it listens to (null for any). */
-  events: string[];
-  repo: string | null;
-  /** webhook and github: where to send. */
-  url: string | null;
-  lastFiredAt: string | null;
-  lastRunId: string | null;
-  /** Why the last fire didn't start a run. */
-  lastError: string | null;
-  createdAt: string;
-  [k: string]: unknown;
-}
-
-export interface CreateFlowTriggerOptions {
-  kind: FlowTriggerKind;
-  schedule?: FlowSchedule;
-  events?: ("push" | "pull_request" | "release")[];
-  repo?: string | null;
-}
-
-export interface UpdateFlowTriggerOptions {
-  enabled?: boolean;
-  schedule?: FlowSchedule;
-  events?: ("push" | "pull_request" | "release")[];
-  repo?: string | null;
-}
-
 /** One step of an external run, as you report it. */
 export interface StepReport {
   node: string;
@@ -1026,22 +974,6 @@ export class Sandboxes {
     /** What a run of the flow will do and cost, like graphs.simulate({ flow: id }). */
     simulate: (id: string, opts: { guards?: Guards; size?: RunSize } = {}): Promise<Simulation> =>
       this.request<Simulation>("POST", "/graphs/simulate", { flow: id, ...opts }),
-    /** What starts the flow on its own: a webhook, a schedule or GitHub events. Triggers may be turned off; these calls then answer 404. */
-    triggers: async (id: string): Promise<FlowTrigger[]> =>
-      (await this.request<{ triggers: FlowTrigger[] }>("GET", `/flows/${enc(id)}/triggers`)).triggers,
-    /**
-     * Adds a trigger, up to 10 a flow. secret is in this answer only: a
-     * webhook's token (sent as X-QR-Token) or the secret for GitHub's webhook
-     * form. May be turned off (404).
-     */
-    createTrigger: (id: string, opts: CreateFlowTriggerOptions): Promise<{ trigger: FlowTrigger; secret?: string }> =>
-      this.request("POST", `/flows/${enc(id)}/triggers`, opts),
-    /** Changes a trigger; fields left out keep their value. May be turned off (404). */
-    updateTrigger: (id: string, triggerId: string, opts: UpdateFlowTriggerOptions): Promise<FlowTrigger> =>
-      this.request<FlowTrigger>("PATCH", `/flows/${enc(id)}/triggers/${enc(triggerId)}`, opts),
-    /** May be turned off (404). */
-    deleteTrigger: (id: string, triggerId: string): Promise<{ id: string; deleted: boolean }> =>
-      this.request("DELETE", `/flows/${enc(id)}/triggers/${enc(triggerId)}`),
   };
 
   /**

@@ -122,9 +122,7 @@ class Graphs:
     "lang"), "model" (asks a model with your own key: "prompt", "output",
     "choices"), "branch" (a yes or no check, "cmd"), "approval" (waits for a
     person, "ask"), "wait" ("seconds"), "fork" ("lanes": 2 to 10 names),
-    "judge" ("metric", "best") and "end". A model step with "provider": "local"
-    is a decision step; decision steps may be turned off, and a run with one
-    then raises SandboxesError 403 decision_steps_off (simulating still works)."""
+    "judge" ("metric", "best") and "end"."""
 
     def __init__(self, client: "Sandboxes"):
         self._c = client
@@ -293,49 +291,6 @@ class Flows:
         """What a run of the flow will do and cost, like qr.graphs.simulate(flow=flow_id)."""
         return self._c.request("POST", "/graphs/simulate", {"flow": flow_id, "guards": guards, "size": size})
 
-    def triggers(self, flow_id: str) -> List[Json]:
-        """What starts the flow on its own: a webhook, a schedule or GitHub events.
-        Triggers may be turned off; these calls then raise SandboxesError 404."""
-        return self._c.request("GET", f"/flows/{_q(flow_id)}/triggers")["triggers"]
-
-    def create_trigger(
-        self,
-        flow_id: str,
-        kind: str,
-        *,
-        schedule: Optional[Json] = None,
-        events: Optional[List[str]] = None,
-        repo: Optional[str] = None,
-    ) -> Json:
-        """Adds a trigger, up to 10 a flow. kind is "webhook", "schedule" (schedule
-        is {"every": "minutes", "minutes": 15}, {"every": "hour", "minute": 5},
-        {"every": "day", "hour": 9, "minute": 0} or {"every": "week", "weekday": 1,
-        "hour": 9, "minute": 0}, all UTC) or "github" (events from "push",
-        "pull_request" and "release"; repo limits it to one repository). Returns
-        {"trigger", "secret"}: the secret is in this answer only, a webhook's token
-        (sent as X-QR-Token) or the secret for GitHub's webhook form. May be turned
-        off (404)."""
-        return self._c.request("POST", f"/flows/{_q(flow_id)}/triggers", {"kind": kind, "schedule": schedule, "events": events, "repo": repo})
-
-    def update_trigger(
-        self,
-        flow_id: str,
-        trigger_id: str,
-        *,
-        enabled: Optional[bool] = None,
-        schedule: Optional[Json] = None,
-        events: Optional[List[str]] = None,
-        repo: Optional[str] = None,
-    ) -> Json:
-        """Changes a trigger; arguments left out keep their value. May be turned
-        off (404)."""
-        body = {"enabled": enabled, "schedule": schedule, "events": events, "repo": repo}
-        return self._c.request("PATCH", f"/flows/{_q(flow_id)}/triggers/{_q(trigger_id)}", body)
-
-    def delete_trigger(self, flow_id: str, trigger_id: str) -> Json:
-        """May be turned off (404)."""
-        return self._c.request("DELETE", f"/flows/{_q(flow_id)}/triggers/{_q(trigger_id)}")
-
 
 class Runs:
     """Runs play a graph on real sandboxes and stop themselves at a guard (loops,
@@ -460,7 +415,7 @@ class Sandboxes:
         self.graphs = Graphs(self)
         #: Recipes: ready-made flows to start from.
         self.recipes = Recipes(self)
-        #: Saved flows, their versions, runs and triggers.
+        #: Saved flows, their versions and runs.
         self.flows = Flows(self)
         #: Runs of a graph: create, list, get, cancel, wait, report_step, finish.
         self.runs = Runs(self)

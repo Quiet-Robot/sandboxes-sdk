@@ -31,10 +31,8 @@ class FakeApi:
         self.snapshots: Dict[str, Dict[str, Any]] = {}
         #: Graph runs by id, newest last. Managed runs stay queued until a test moves them on.
         self.runs: Dict[str, Dict[str, Any]] = {}
-        #: Saved flows by id, each with its "versions" (newest first) and "triggers".
+        #: Saved flows by id, each with its "versions" (newest first).
         self.flows: Dict[str, Dict[str, Any]] = {}
-        #: False: trigger routes answer 404, as when triggers are turned off.
-        self.triggers_on = True
         #: Every command that actually ran, in order: (sandbox id, cmd).
         self.ran: List[tuple] = []
         self.calls: List[tuple] = []
@@ -318,7 +316,7 @@ class FakeApi:
 
     def _flow(self, f: Dict[str, Any]) -> Dict[str, Any]:
         problem = None if f["graph"].get("nodes") else "Add a step before this flow can run"
-        out = {k: v for k, v in f.items() if k not in ("versions", "triggers")}
+        out = {k: v for k, v in f.items() if k != "versions"}
         return {**out, "starter": f["recipe"], "runnable": problem is None, "problem": problem}
 
     def _record(self, f: Dict[str, Any], note: Optional[str]) -> int:
@@ -353,7 +351,7 @@ class FakeApi:
                 return invalid("graph.nodes must be a list")
             name = body.get("name") or g.get("name") or "Untitled flow"
             f = {"id": self.id("flw"), "name": name, "graph": {**g, "name": name}, "guards": {**self.GUARDS, **(body.get("guards") or {})},
-                 "layout": body.get("layout") or {}, "recipe": recipe, "createdAt": "now", "updatedAt": "now", "versions": [], "triggers": []}
+                 "layout": body.get("layout") or {}, "recipe": recipe, "createdAt": "now", "updatedAt": "now", "versions": []}
             self._record(f, "Created")
             self.flows[f["id"]] = f
             return 201, self._flow(f)
@@ -407,33 +405,6 @@ class FakeApi:
         if rest == ["runs"]:
             rows = [r for r in reversed(list(self.runs.values())) if r.get("flowId") == f["id"]][: int(q.get("limit") or 20)]
             return 200, {"runs": [{k: v for k, v in r.items() if k != "steps"} for r in rows]}
-        if rest[:1] == ["triggers"]:
-            if not self.triggers_on:
-                return 404, {"error": {"code": "not_found", "message": "Triggers aren't turned on yet"}}
-            if len(rest) == 1 and method == "GET":
-                return 200, {"triggers": f["triggers"]}
-            if len(rest) == 1 and method == "POST":
-                kind = body.get("kind")
-                if kind not in ("webhook", "schedule", "github"):
-                    return invalid("kind must be webhook, schedule or github")
-                tid = self.id("trg")
-                sched = body.get("schedule")
-                t = {"id": tid, "flowId": f["id"], "kind": kind, "enabled": True,
-                     "schedule": {**sched, "description": f"Every {sched['every']}"} if sched else None, "nextFireAt": "soon" if sched else None,
-                     "events": body.get("events") or (["push"] if kind == "github" else []), "repo": body.get("repo"),
-                     "url": None if kind == "schedule" else f"{self.url}/api/v1/hooks/flows/{tid}",
-                     "lastFiredAt": None, "lastRunId": None, "lastError": None, "createdAt": "now"}
-                f["triggers"].append(t)
-                return 201, {"trigger": t, **({} if kind == "schedule" else {"secret": "qrt_shown_once"})}
-            t = next((t for t in f["triggers"] if t["id"] == rest[1]), None) if len(rest) == 2 else None
-            if t is None:
-                return missing("trigger")
-            if method == "PATCH":
-                t.update({k: body[k] for k in ("enabled", "events", "repo") if k in body})
-                return 200, t
-            if method == "DELETE":
-                f["triggers"].remove(t)
-                return 200, {"id": t["id"], "deleted": True}
         return 404, {"error": {"code": "not_found", "message": "/".join(parts)}}
 
     def advance(self, run_id: str, steps: List[Dict[str, Any]], status: Optional[str] = None) -> None:
