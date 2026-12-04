@@ -627,15 +627,15 @@ export function createServer(opts: ServerOptions = {}) {
   const flowDoc = z
     .object({
       name: z.string().optional(),
-      graph: z.record(z.string(), z.unknown()).describe("{start, nodes: [{id, kind, ...}], edges: [{from, to, when?}], template?, secrets?, policy?, files?} (files: the flow's input files, path to text, written into the sandbox before the first step)"),
+      graph: z.record(z.string(), z.unknown()).describe("{start, nodes: [{id, kind, ...}], edges: [{from, to, when?}], template?, secrets?, policy?, files?, instructions?} (files: the flow's input files, path to text, written into the sandbox before the first step)"),
       guards: z.object({ maxLoops: z.number().int().optional(), timeSec: z.number().int().optional(), budgetUsd: z.number().optional() }).optional(),
       layout: z.record(z.string(), z.object({ x: z.number(), y: z.number() })).optional(),
     })
     .passthrough();
   const flowHelp =
-    "Step kinds: run {cmd}, code {code, lang: python|node|bash}, model {prompt, output: text|json|decision, choices?}, agent {goal, done?, maxTurns?, maxUsd?}, " +
+    "Step kinds: run {cmd}, code {code, lang: python|node|bash}, model {prompt, output: text|json|decision, choices?}, agent {goal, done?, maxTurns?, maxUsd?, tools?: Bash|Read|Write|Edit|Grep|Glob (all by default), permissionMode?: auto|acceptEdits|ask}, " +
     "branch {question: the condition in plain words, like \"the tests passed\" (add from: <step id> to answer it by that step's result, no AI; otherwise Claude answers Yes or No with key), or cmd: a check whose exit code picks the pass or fail arrow}, " +
-    "agent doneIf: a plain-words check instead of done, approval {ask}, wait {seconds}, team {members}, fork {lanes}, judge {metric, best: min|max}, end. " +
+    "agent doneIf: a plain-words check instead of done; retries (1-5) and retryDelaySec on run, code, model and agent steps; graph.instructions: a brief for every agent and model step, like a CLAUDE.md; approval {ask}, wait {seconds}, team {members}, fork {lanes}, judge {metric, best: min|max}, end. " +
     "Arrows: {from, to, when: pass (default) | fail | always | choice:<label>}; an arrow back to an earlier step makes a loop. " +
     "Guards: maxLoops (1-50), timeSec (10-3600), budgetUsd (0.01-5). Model and agent steps need their key's secret name in graph.secrets. " +
     "The full JSON Schema is at GET /api/v1/flows/schema.";

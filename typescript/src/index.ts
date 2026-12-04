@@ -477,8 +477,16 @@ export interface GraphNode {
   choiceOdds?: number[];
   /** agent: what it should get done. Takes the same {{references}} as a prompt. */
   goal?: string;
-  /** agent: the tools it may use ("shell", "files"; both by default). Every command goes through your Policies. */
-  tools?: ("shell" | "files")[];
+  /**
+   * agent: the tools it may use, by Claude Code's names (all six by default). Read, Grep and Glob only read.
+   * The old names "shell" (Bash) and "files" (the other five) are still taken. Every command goes through your Policies.
+   */
+  tools?: ("Bash" | "Read" | "Write" | "Edit" | "Grep" | "Glob" | "shell" | "files")[];
+  /**
+   * agent: what waits for a person, as in Claude Code. "ask": every Bash command, Write and Edit.
+   * "acceptEdits": only Bash commands. "auto" (the default): nothing beyond your Policies and the flow's.
+   */
+  permissionMode?: "ask" | "acceptEdits" | "auto";
   /** agent: the most model calls (12 by default, at most 40) and the most model spend in dollars (0.50 by default) before it fails. */
   maxTurns?: number;
   maxUsd?: number;
@@ -495,8 +503,12 @@ export interface GraphNode {
   network?: "none" | "inherit";
   /** With network "none": also stop every program already running in the sandbox when the network goes off. */
   strict?: boolean;
-  /** true: a person approves this step before it runs. */
+  /** true: a person approves this step before it runs. On an agent this is permissionMode "ask". */
   approve?: boolean;
+  /** run, code, model and agent: when the step fails, try it again up to this many times (1 to 5) before following its fail edge. A refused command is never retried. */
+  retries?: number;
+  /** With retries: seconds before trying again (10 by default), doubling each time, at most 600. */
+  retryDelaySec?: number;
   /** fork: the lanes to make, 2 to 10 names like ["A", "B", "C"], one copy of the sandbox each. */
   lanes?: string[];
   /** judge: the key read from each lane's last JSON line, and which value wins. */
@@ -538,6 +550,10 @@ export interface Graph {
   /** Saved secrets the run's sandboxes may use (a model step's key goes here). */
   secrets?: string[];
   policy?: FlowPolicy;
+  /** Instructions for every agent and model step in the flow, like a CLAUDE.md (up to 10,000 characters). */
+  instructions?: string;
+  /** false: agents don't read CLAUDE.md, .claude/CLAUDE.md and AGENTS.md from the sandbox (they do by default). */
+  projectInstructions?: boolean;
   /** The flow's input files, path (relative to the home folder) to text: written into the run's sandbox before the first step. At most 20 files and 256 KB in all. */
   files?: Record<string, string>;
   [k: string]: unknown;
@@ -940,7 +956,7 @@ export class Sandboxes {
   /** Lifecycle events sent to your own URLs, signed the Standard Webhooks way. Check them with verifyWebhook(). */
   readonly webhooks = {
     list: (): Promise<{ webhooks: WebhookInfo[]; events: string[] }> => this.request("GET", "/webhooks"),
-    /** The answer carries the signing secret, shown this once. events defaults to sandbox.*, approval.* and volume.save_failed. */
+    /** The answer carries the signing secret, shown this once. events defaults to sandbox.*, approval.*, volume.save_failed and run.* (flow runs started, finished, failed, stopped, cancelled or waiting for a person). */
     create: (opts: { url: string; events?: string[]; description?: string }): Promise<WebhookInfo> => this.request("POST", "/webhooks", opts),
     get: (id: string): Promise<WebhookInfo> => this.request("GET", `/webhooks/${enc(id)}`),
     update: (id: string, opts: { url?: string; events?: string[]; description?: string; enabled?: boolean }): Promise<WebhookInfo> =>

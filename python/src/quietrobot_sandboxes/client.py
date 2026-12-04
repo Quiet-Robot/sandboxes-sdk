@@ -755,7 +755,8 @@ class Sandboxes:
 
     def create_webhook(self, url: str, events: Optional[List[str]] = None, description: Optional[str] = None) -> Json:
         """Adds an endpoint. The answer carries its signing secret, shown this once.
-        events defaults to sandbox.*, approval.* and volume.save_failed."""
+        events defaults to sandbox.*, approval.*, volume.save_failed and run.*
+        (flow runs started, finished, failed, stopped, cancelled or waiting for a person)."""
         return self.request("POST", "/webhooks", {"url": url, "events": events, "description": description})
 
     def update_webhook(self, webhook_id: str, **fields: Any) -> Json:
