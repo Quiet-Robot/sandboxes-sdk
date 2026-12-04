@@ -134,6 +134,7 @@ export function createServer(opts: ServerOptions = {}) {
     "create_sandbox",
     {
       title: "Start a sandbox",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
       description: "Starts a new sandbox and makes it the current one. Returns its id and settings.",
       inputSchema: {
         name: z.string().optional(),
@@ -193,6 +194,7 @@ export function createServer(opts: ServerOptions = {}) {
     "run_command",
     {
       title: "Run a shell command",
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       description:
         "Runs a shell command in the sandbox and returns exit code, stdout and stderr. Use background: true for servers and other long-running programs; read them later with get_command.",
       inputSchema: {
@@ -249,7 +251,7 @@ export function createServer(opts: ServerOptions = {}) {
 
   server.registerTool(
     "stop_command",
-    { title: "Stop a command", description: "Stops a background command.", inputSchema: { executionId: z.string() } },
+    { title: "Stop a command", description: "Stops a background command.", inputSchema: { executionId: z.string() }, annotations: { readOnlyHint: false, destructiveHint: true } },
     async (a) => {
       try {
         const e = await qr().request<Execution>("POST", `/executions/${encodeURIComponent(a.executionId)}/kill`, { signal: "TERM" });
@@ -264,6 +266,7 @@ export function createServer(opts: ServerOptions = {}) {
     "run_code",
     {
       title: "Run Python",
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       description:
         "Runs Python in a notebook-style kernel in the sandbox. Variables, imports and loaded data persist between calls. Returns printed output, the last expression's value and any error. Figures from matplotlib come back as images.",
       inputSchema: { sandboxId: sid, code: z.string() },
@@ -302,7 +305,7 @@ export function createServer(opts: ServerOptions = {}) {
 
   server.registerTool(
     "write_file",
-    { title: "Write a file", description: "Creates or replaces a text file in the sandbox.", inputSchema: { sandboxId: sid, path: z.string(), content: z.string() } },
+    { title: "Write a file", description: "Creates or replaces a text file in the sandbox.", inputSchema: { sandboxId: sid, path: z.string(), content: z.string() }, annotations: { readOnlyHint: false, destructiveHint: true } },
     async (a) => {
       try {
         const r = await (await sandbox(a.sandboxId)).files.write(a.path, a.content);
@@ -330,6 +333,7 @@ export function createServer(opts: ServerOptions = {}) {
     "expose_port",
     {
       title: "Share a web server",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
       description:
         "Gives a port a readable preview address (https://<name>-<6 characters>.quietrobot.dev). Private (default): give people shareUrl, a short link that signs a browser in and lands on the clean address. Public: anyone with the URL. Set name to pick the words of the address, and expiresIn or expiresAt to have it stop answering then. Start the server first, bound to 0.0.0.0.",
       inputSchema: {
@@ -358,7 +362,7 @@ export function createServer(opts: ServerOptions = {}) {
 
   server.registerTool(
     "snapshot_sandbox",
-    { title: "Save a snapshot", description: "Saves a copy of the sandbox's files. Start new sandboxes from it, or rewind to it.", inputSchema: { sandboxId: sid, name: z.string().optional() } },
+    { title: "Save a snapshot", description: "Saves a copy of the sandbox's files. Start new sandboxes from it, or rewind to it.", inputSchema: { sandboxId: sid, name: z.string().optional() }, annotations: { readOnlyHint: false, destructiveHint: false } },
     async (a) => {
       try {
         return json(await (await sandbox(a.sandboxId)).snapshot(a.name));
@@ -403,6 +407,7 @@ export function createServer(opts: ServerOptions = {}) {
     "rewind_sandbox",
     {
       title: "Rewind to a snapshot",
+      annotations: { readOnlyHint: false, destructiveHint: true },
       description: "Puts the sandbox's files back as they were in a snapshot (the latest by default). Useful to undo a failed attempt.",
       inputSchema: { sandboxId: sid, snapshotId: z.string().optional(), saveCurrent: z.boolean().optional() },
     },
@@ -421,7 +426,7 @@ export function createServer(opts: ServerOptions = {}) {
     ["resume_sandbox", "Resume a sandbox", "Resumes a paused sandbox."],
     ["destroy_sandbox", "Destroy a sandbox", "Stops the sandbox and deletes it. Its files are gone unless snapshotted."],
   ] as const) {
-    server.registerTool(name, { title, description: act, inputSchema: { sandboxId: sid }, annotations: name === "destroy_sandbox" ? { destructiveHint: true } : undefined }, async (a) => {
+    server.registerTool(name, { title, description: act, inputSchema: { sandboxId: sid }, annotations: name === "destroy_sandbox" ? { readOnlyHint: false, destructiveHint: true } : { readOnlyHint: false, destructiveHint: false } }, async (a) => {
       try {
         if (!a.sandboxId && !current) return text("No current sandbox.", true);
         const s = await sandbox(a.sandboxId);
