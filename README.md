@@ -15,6 +15,7 @@ reach, and commands your rules hold wait for a person to approve them.
 | MCP server (Claude Code, Cursor, Claude Desktop, any MCP client) | `npx -y @quietrobot/sandboxes-mcp` | [mcp/](mcp/README.md) |
 | Agent framework tools (Vercel AI SDK, OpenAI Agents SDK, LangChain, Mastra, ComputeSDK) | `npm install @quietrobot/sandboxes-ai` | [ai/](ai/README.md) |
 | GitHub Action | `uses: Quiet-Robot/sandboxes-sdk/action@v0` | [action/](action/README.md) |
+| GitHub Actions runners | `runs-on: quietrobot` | [runners/](runners/README.md) |
 | Starter templates: coding agent, browser agent, data notebook | copy a folder | [templates/](templates/) |
 
 You need an API key: sign in at [quietrobot.ai/app](https://quietrobot.ai/app),
@@ -88,6 +89,7 @@ Set `QR_API_KEY` instead of `E2B_API_KEY`. Covered: `Sandbox.create/connect/list
 | `mcp/` | The `@quietrobot/sandboxes-mcp` server |
 | `ai/` | The `@quietrobot/sandboxes-ai` framework tools |
 | `action/` | The GitHub Action |
+| `runners/` | Run GitHub Actions jobs on Sandboxes: setup guide and an example workflow |
 | `templates/` | Starter projects |
 | `tests/` | Live tests against the real service (they need a key and create sandboxes) |
 | `scripts/` | Version, default address, kernel and release checks |
