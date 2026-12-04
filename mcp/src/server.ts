@@ -658,13 +658,13 @@ export function createServer(opts: ServerOptions = {}) {
     "list_recipes",
     {
       title: "List Playground recipes",
-      description: "Ready-made Agent Playground flows to start from (fix until tests pass, review a pull request, scrape with retries and more), with their default guards. Save one with save_flow's recipe.",
-      inputSchema: {},
+      description: "Ready-made Agent Playground flows to start from, with their level (everyday: office work with no code; advanced: agents, evals and safety), whether they need a Claude key, and their default guards. Save one with save_flow's recipe.",
+      inputSchema: { level: z.enum(["everyday", "advanced"]).optional().describe("Only recipes of this level") },
       annotations: { readOnlyHint: true },
     },
-    async () => {
+    async ({ level }) => {
       try {
-        return json((await qr().recipes.list()).map((r) => ({ id: r.id, name: r.name, category: r.category, description: r.description, guards: r.guards })));
+        return json((await qr().recipes.list({ level })).map((r) => ({ id: r.id, name: r.name, level: r.level, category: r.category, needsKey: r.needsKey, description: r.description, guards: r.guards })));
       } catch (e) {
         return failure(e);
       }

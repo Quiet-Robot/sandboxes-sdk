@@ -759,10 +759,11 @@ def _flow_line(f: dict) -> str:
 
 
 def cmd_recipes(qr: Sandboxes, a: argparse.Namespace) -> int:
-    rs = qr.recipes.list()
+    rs = qr.recipes.list(level=getattr(a, "level", None))
     lines = []
     for r in rs:
-        lines.append(f"{r['id']:<22} {r.get('category') or '':<8} {r.get('name') or ''}")
+        key = "  (needs a Claude key)" if r.get("needsKey") else ""
+        lines.append(f"{r['id']:<22} {r.get('level') or '':<9} {r.get('category') or '':<9} {r.get('name') or ''}{key}")
         if r.get("description"):
             lines.append(f"  {r['description']}")
         lines.append(f"  {_guards_text(r.get('guards') or {})}")
@@ -940,7 +941,8 @@ def parser() -> argparse.ArgumentParser:
 
     rc = sub.add_parser("recipes", aliases=["recipe"], help="recipes: ready-made flows to start from")
     rc.set_defaults(fn=cmd_recipes)
-    rc.add_subparsers(dest="action", required=True).add_parser("list", aliases=["ls"], parents=[common], help="the recipes, with their default guards")
+    rl = rc.add_subparsers(dest="action", required=True).add_parser("list", aliases=["ls"], parents=[common], help="the recipes, with their level and default guards")
+    rl.add_argument("--level", choices=["everyday", "advanced"], help="only this level")
 
     sh = add("shell", cmd_shell, "open an interactive terminal in a sandbox", ["terminal"])
     sh.add_argument("id")

@@ -157,10 +157,12 @@ class Recipes:
     def __init__(self, client: "Sandboxes"):
         self._c = client
 
-    def list(self) -> List[Json]:
-        """Each is {"id", "name", "shape", "description", "category", "icon",
-        "guards", "graph"}."""
-        return self._c.request("GET", "/recipes")["recipes"]
+    def list(self, level: Optional[str] = None) -> List[Json]:
+        """Each is {"id", "name", "shape", "description", "category", "level",
+        "needsKey", "icon", "guards", "graph"}. level="everyday" or
+        "advanced" lists one level."""
+        path = f"/recipes?level={_q(level)}" if level else "/recipes"
+        return self._c.request("GET", path)["recipes"]
 
     def get(self, recipe_id: str) -> Json:
         return self._c.request("GET", f"/recipes/{_q(recipe_id)}")
