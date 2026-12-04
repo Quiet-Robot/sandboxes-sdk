@@ -121,6 +121,58 @@ first call pays for connecting. `qr.close()` closes it. Requests honor
 Errors raise `SandboxesError` with `.status`, `.code` and `.message`. A 429
 from the rate limit also sets `.retry_after` in seconds.
 
+## Loops and graphs
+
+A graph is JSON: steps that run commands, edges that branch on pass or fail
+and may loop back. A run plays it on real sandboxes, saves a checkpoint after
+each step that passes, and stops itself at a guard (loops, time, spend)
+checked on the server. Simulate it first to see what it will cost.
+
+```python
+graph = {
+    "name": "Fix until tests pass",
+    "start": "test",
+    "nodes": [
+        {"id": "test", "kind": "run", "cmd": "python3 test.py", "passRate": 0.4},
+        {"id": "fix", "kind": "run", "cmd": "./fix.sh"},
+        {"id": "done", "kind": "end"},
+    ],
+    "edges": [
+        {"from": "test", "to": "fix", "when": "fail"},
+        {"from": "fix", "to": "test"},
+        {"from": "test", "to": "done", "when": "pass"},
+    ],
+}
+guards = {"maxLoops": 5, "timeSec": 300, "budgetUsd": 0.25}
+
+forecast = qr.graphs.simulate(graph, guards=guards)["forecast"]
+print(forecast["costUsd"]["p90"], forecast["worstCaseUsd"], forecast["worstCaseWhy"])
+
+run = qr.runs.create(graph, guards=guards)
+run = qr.runs.wait(run["id"], on_step=lambda s, r: print(s["node"], s["status"]))
+print(run["status"], run["loops"], run["costUsd"])
+```
+
+Also `qr.graphs.templates()` (the playground's graphs; pass
+`template="fix-until-pass"` instead of a graph), `qr.runs.list(limit)`,
+`qr.runs.get(id)` and `qr.runs.cancel(id)`. For a loop you play yourself,
+create the run with `mode="external"`, report each step with
+`qr.runs.report_step(id, node, status, sandbox_id=...)`, stop when the answer
+says `"stop": True`, and end it with `qr.runs.finish(id, "done")`. From the
+command line:
+
+```sh
+qr graph templates
+qr graph simulate fix.json --budget 0.10       # or --template fix-until-pass
+qr run start fix.json --max-loops 3 --wait     # prints each step as it happens
+qr run list
+qr run show run_123
+qr run cancel run_123
+```
+
+`qr run start|list|show|cancel` manage graph runs; `qr run -- CMD` still runs
+a command in a new sandbox.
+
 ## E2B-compatible mode
 
 ```python

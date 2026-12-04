@@ -98,6 +98,140 @@ def _q(path: str) -> str:
     return urllib.parse.quote(path, safe="")
 
 
+#: A run is over in these states.
+RUN_FINISHED = ("done", "failed", "stopped", "cancelled")
+
+
+def _graph_body(graph: Optional[Json], template: Optional[str], **rest: Any) -> Json:
+    if (graph is None) == (template is None):
+        raise ValueError("Give a graph or a template id, not both")
+    return {"graph": graph, "template": template, **rest}
+
+
+class Graphs:
+    """Loops and graphs: the playground's graphs, and what a graph will do and
+    cost before it runs. A graph is a dict: {"name", "template", "start",
+    "nodes": [{"id", "kind": "run"|"fork"|"judge"|"end", "cmd", ...}],
+    "edges": [{"from", "to", "when": "pass"|"fail"}], "rewindTo"}."""
+
+    def __init__(self, client: "Sandboxes"):
+        self._c = client
+
+    def templates(self) -> List[Json]:
+        """The playground's graphs, each with its default guards."""
+        return self._c.request("GET", "/graph-templates")["templates"]
+
+    def simulate(
+        self,
+        graph: Optional[Json] = None,
+        *,
+        template: Optional[str] = None,
+        guards: Optional[Json] = None,
+        size: Optional[Json] = None,
+    ) -> Json:
+        """Plays the graph 2,000 times (seeded) without starting anything. Returns
+        {"graph", "template", "guards", "size", "forecast"}; the forecast says what it
+        will cost (costUsd p50/p90/max, worstCaseUsd), how long it takes, how many
+        loops it makes and which guard stops it. guards is {"maxLoops", "timeSec",
+        "budgetUsd"}; size is {"cpuClass", "cpus", "memoryMb"}."""
+        return self._c.request("POST", "/graphs/simulate", _graph_body(graph, template, guards=guards, size=size))
+
+
+class Runs:
+    """Runs play a graph on real sandboxes and stop themselves at a guard (loops,
+    time, spend), checked on the server. An external run is one you play yourself
+    (LangGraph and the like) and report with report_step."""
+
+    def __init__(self, client: "Sandboxes"):
+        self._c = client
+
+    def create(
+        self,
+        graph: Optional[Json] = None,
+        *,
+        template: Optional[str] = None,
+        guards: Optional[Json] = None,
+        size: Optional[Json] = None,
+        mode: Optional[str] = None,
+        metadata: Optional[Dict[str, str]] = None,
+    ) -> Json:
+        """Starts a run of a graph, or of a playground graph by template id.
+        mode="external" makes a run whose steps you report yourself."""
+        body = _graph_body(graph, template, guards=guards, size=size, mode=mode, metadata=metadata)
+        return self._c.request("POST", "/runs", body)
+
+    def list(self, limit: Optional[int] = None) -> List[Json]:
+        """Recent runs, newest first (limit up to 100)."""
+        return self._c.request("GET", "/runs" + (f"?limit={int(limit)}" if limit else ""))["runs"]
+
+    def get(self, run_id: str) -> Json:
+        """The run with its steps."""
+        return self._c.request("GET", f"/runs/{_q(run_id)}")
+
+    def cancel(self, run_id: str) -> Json:
+        """Stops a run; its sandboxes are deleted as usual."""
+        return self._c.request("POST", f"/runs/{_q(run_id)}/cancel")
+
+    def wait(
+        self,
+        run_id: str,
+        timeout_sec: float = 1800,
+        on_step: Optional[Callable[[Json, Json], None]] = None,
+        interval: float = 1.0,
+    ) -> Json:
+        """Polls the run every second until it is done, failed, stopped or cancelled,
+        and returns it. on_step(step, run) is called for each step when it first shows
+        up and each time its status changes. Raises SandboxesError run_timeout after
+        timeout_sec."""
+        deadline = time.monotonic() + timeout_sec
+        seen: Dict[str, str] = {}
+        while True:
+            run = self.get(run_id)
+            for step in run.get("steps") or []:
+                if seen.get(step["id"]) == step.get("status"):
+                    continue
+                seen[step["id"]] = step.get("status")
+                if on_step:
+                    on_step(step, run)
+            if run.get("status") in RUN_FINISHED:
+                return run
+            if time.monotonic() > deadline:
+                raise SandboxesError(408, "run_timeout", f"Run {run_id} is still {run.get('status')}")
+            time.sleep(interval)
+
+    def report_step(
+        self,
+        run_id: str,
+        node: str,
+        status: str,
+        *,
+        label: Optional[str] = None,
+        sandbox_id: Optional[str] = None,
+        snapshot_id: Optional[str] = None,
+        message: Optional[str] = None,
+        started_at: Any = None,
+        finished_at: Any = None,
+    ) -> Json:
+        """External runs: reports one step (status running, waiting, ok, fail, stopped
+        or skipped). Returns {"step", "stop", "reason"}: when stop is true a guard was
+        reached and the run is stopped, so stop the loop."""
+        body = {
+            "node": node,
+            "status": status,
+            "label": label,
+            "sandboxId": sandbox_id,
+            "snapshotId": snapshot_id,
+            "message": message,
+            "startedAt": _iso(started_at),
+            "finishedAt": _iso(finished_at),
+        }
+        return self._c.request("POST", f"/runs/{_q(run_id)}/steps", body)
+
+    def finish(self, run_id: str, status: str = "done", error: Optional[str] = None) -> Json:
+        """External runs: ends the run as "done" or "failed" (with the error)."""
+        return self._c.request("POST", f"/runs/{_q(run_id)}/finish", {"status": status, "error": error})
+
+
 class Sandboxes:
     """Client for the Sandboxes API.
 
@@ -118,6 +252,10 @@ class Sandboxes:
         self._prefix = u.path
         self._local = threading.local()
         self.preview_domain = DEFAULT_PREVIEW_DOMAIN
+        #: Loops and graphs: templates and the simulator.
+        self.graphs = Graphs(self)
+        #: Runs of a graph: create, list, get, cancel, wait, report_step, finish.
+        self.runs = Runs(self)
 
     # -- transport -------------------------------------------------------
     # One connection per thread, kept alive between calls, so only the first

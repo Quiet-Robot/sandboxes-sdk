@@ -29,6 +29,8 @@ class FakeApi:
         self.sandboxes: Dict[str, Dict[str, Any]] = {}
         self.executions: Dict[str, Dict[str, Any]] = {}
         self.snapshots: Dict[str, Dict[str, Any]] = {}
+        #: Graph runs by id, newest last. Managed runs stay queued until a test moves them on.
+        self.runs: Dict[str, Dict[str, Any]] = {}
         #: Every command that actually ran, in order: (sandbox id, cmd).
         self.ran: List[tuple] = []
         self.calls: List[tuple] = []
@@ -133,6 +135,8 @@ class FakeApi:
                 if snap:
                     shutil.rmtree(snap["dir"], ignore_errors=True)
                 return 200, {"deleted": True}
+            if parts[:1] in (["graph-templates"], ["graphs"], ["runs"]):
+                return self.graphs(method, parts, q, body)
             if parts[:1] != ["sandboxes"] or len(parts) < 2:
                 return 404, {"error": {"code": "not_found", "message": path}}
             sid = parts[1]
@@ -190,3 +194,106 @@ class FakeApi:
                            for n in sorted(os.listdir(d))]
                 return 200, {"entries": entries}
         return 404, {"error": {"code": "not_found", "message": path}}
+
+    # -- loops and graphs ------------------------------------------------
+
+    TEMPLATE = {
+        "name": "Fix until tests pass",
+        "start": "test",
+        "nodes": [{"id": "test", "kind": "run", "cmd": "python3 test.py", "passRate": 0.4}, {"id": "fix", "kind": "run", "cmd": "./fix.sh"}],
+        "edges": [{"from": "test", "to": "fix", "when": "fail"}, {"from": "fix", "to": "test"}],
+    }
+    GUARDS = {"maxLoops": 5, "timeSec": 300, "budgetUsd": 0.25}
+
+    def forecast(self, graph: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "trials": 2000, "costUsd": {"p50": 0.0009, "p90": 0.0014, "max": 0.002, "mean": 0.001},
+            "seconds": {"p50": 38, "p90": 55}, "loops": {"mean": 2.8, "p90": 4},
+            "outcomes": {"done": 1800, "failed": 0, "guard": 200}, "guardHits": {"loops": 0.1, "time": 0, "budget": 0},
+            "maxSandboxes": 1, "worstCaseUsd": 0.0031, "worstCaseWhy": "the time cap (300s) on up to 1 sandbox",
+            "estimates": {n["id"]: {"sec": 5, "passRate": 0.9, "source": "default"} for n in graph.get("nodes", [])}, "hourlyUsd": 0.045,
+        }
+
+    def _source(self, body: Dict[str, Any]) -> "tuple[Optional[Dict[str, Any]], Optional[str]]":
+        if body.get("template"):
+            return (dict(self.TEMPLATE) if body["template"] == "fix-until-pass" else None), body["template"]
+        g = body.get("graph")
+        if not g or not g.get("nodes") or not g.get("start"):
+            return None, None
+        if any("id" not in n for n in g["nodes"]):
+            return None, None
+        return g, None
+
+    def graphs(self, method: str, parts: List[str], q: Dict[str, str], body: Dict[str, Any]) -> "tuple[int, Any]":
+        bad = (400, {"error": {"code": "bad_graph", "message": "Give a graph with a start and nodes, or a template id"}})
+        if parts == ["graph-templates"]:
+            return 200, {"templates": [{"id": "fix-until-pass", "name": self.TEMPLATE["name"], "description": "Test, fix, test again.",
+                                        "graph": self.TEMPLATE, "guards": self.GUARDS}]}
+        if parts == ["graphs", "simulate"] and method == "POST":
+            g, t = self._source(body)
+            if g is None:
+                return bad
+            return 200, {"graph": g, "template": t, "guards": {**self.GUARDS, **(body.get("guards") or {})},
+                         "size": body.get("size") or {"cpuClass": "standard", "cpus": 1, "memoryMb": 2048}, "forecast": self.forecast(g)}
+        if parts == ["runs"] and method == "POST":
+            g, t = self._source(body)
+            if g is None:
+                return bad
+            rid = self.id("run")
+            run = {"id": rid, "name": g.get("name") or "Graph", "template": t, "mode": body.get("mode") or "managed",
+                   "status": "running" if body.get("mode") == "external" else "queued",
+                   "guards": {**self.GUARDS, **(body.get("guards") or {})}, "size": body.get("size"), "loops": 0, "costUsd": 0,
+                   "elapsedSec": 0, "stopReason": None, "error": None, "sandboxes": {}, "graph": g, "forecast": self.forecast(g),
+                   "metadata": body.get("metadata") or {}, "steps": [], "createdAt": "now", "startedAt": "now", "finishedAt": None}
+            self.runs[rid] = run
+            return 201, run
+        if parts == ["runs"] and method == "GET":
+            rows = list(reversed(list(self.runs.values())))[: int(q.get("limit") or 20)]
+            return 200, {"runs": [{k: v for k, v in r.items() if k != "steps"} for r in rows]}
+        run = self.runs.get(parts[1]) if len(parts) > 1 else None
+        if run is None:
+            return 404, {"error": {"code": "not_found", "message": "No such run"}}
+        rest = parts[2:]
+        if not rest and method == "GET":
+            return 200, run
+        if rest == ["cancel"]:
+            if run["status"] in ("queued", "running"):
+                run.update(status="cancelled", finishedAt="now")
+            return 200, run
+        if rest == ["finish"]:
+            if run["mode"] != "external":
+                return 409, {"error": {"code": "not_external", "message": "Only an external run is finished by its caller"}}
+            if body.get("status") not in ("done", "failed"):
+                return 400, {"error": {"code": "bad_status", "message": "status is done or failed"}}
+            if run["status"] == "running":
+                run.update(status=body["status"], error=body.get("error"), finishedAt="now")
+            return 200, run
+        if rest == ["steps"] and method == "POST":
+            if run["mode"] != "external":
+                return 409, {"error": {"code": "not_external", "message": "Steps are reported only for an external run"}}
+            if run["status"] != "running":
+                return 200, {"step": None, "stop": True, "reason": run.get("stopReason") or f"the run is {run['status']}"}
+            fields = {k: body.get(k) for k in ("label", "sandboxId", "snapshotId", "message", "startedAt", "finishedAt") if body.get(k) is not None}
+            steps = run["steps"]
+            open_step = next((s for s in reversed(steps) if s["node"] == body["node"] and s["status"] in ("running", "waiting")), None)
+            if open_step:
+                open_step.update(status=body["status"], **fields)
+                step = open_step
+            else:
+                if any(s["node"] == body["node"] for s in steps):
+                    run["loops"] += 1
+                step = {"id": self.id("stp"), "seq": len(steps) + 1, "node": body["node"], "status": body["status"], **fields}
+                steps.append(step)
+            if run["loops"] >= run["guards"]["maxLoops"]:
+                reason = f"the loop guard ({run['guards']['maxLoops']} loops)"
+                run.update(status="stopped", stopReason=reason, finishedAt="now")
+                return 200, {"step": step, "stop": True, "reason": reason}
+            return 200, {"step": step, "stop": False, "reason": None}
+        return 404, {"error": {"code": "not_found", "message": "/".join(parts)}}
+
+    def advance(self, run_id: str, steps: List[Dict[str, Any]], status: Optional[str] = None) -> None:
+        """Moves a managed run on: appends steps and, given a status, ends it."""
+        run = self.runs[run_id]
+        for s in steps:
+            run["steps"].append({"id": self.id("stp"), "seq": len(run["steps"]) + 1, **s})
+        run["status"] = status or "running"

@@ -53,4 +53,4 @@ jobs:
           python -m build langgraph --outdir dist-lg
           python -m twine check --strict dist-lg/*
           /tmp/qr-venv/bin/pip install --quiet dist-lg/*.whl pytest
-          /tmp/qr-venv/bin/python -m pytest -q langgraph/tests
+          /tmp/qr-venv/bin/python -m pytest -q python/tests langgraph/tests
