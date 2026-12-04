@@ -384,6 +384,190 @@ export interface TerminalOptions extends ApprovalOptions {
   env?: Record<string, string>;
 }
 
+// -- loops and graphs ---------------------------------------------------------
+
+/** A step of a graph: run a command, fork the sandbox into lanes, judge the lanes, or end. */
+export interface GraphNode {
+  id: string;
+  /** "run" when left out. */
+  kind?: "run" | "fork" | "judge" | "end";
+  label?: string;
+  /** run: the command (exit 0 passes). Not needed in an external run. */
+  cmd?: string;
+  cwd?: string;
+  /** run: files written before the command, path to text. */
+  files?: Record<string, string>;
+  timeoutMs?: number;
+  /** run: the lane it runs in ("A", "B", ...) after a fork; the main sandbox otherwise. */
+  sandbox?: string;
+  /** run: false skips the checkpoint saved after it passes. */
+  checkpoint?: boolean;
+  /** fork: how many copies (2 to 10). */
+  lanes?: number;
+  /** judge: the key read from each lane's last JSON line, and which value wins. */
+  metric?: string;
+  best?: "min" | "max";
+  /** Hints for the simulator only. */
+  estSec?: number;
+  passRate?: number;
+  [k: string]: unknown;
+}
+
+/** An edge. `when` is "pass" or "fail"; left out, it is taken either way. */
+export interface GraphEdge {
+  from: string;
+  to: string;
+  when?: "pass" | "fail";
+}
+
+export interface Graph {
+  name?: string;
+  /** The sandbox template the run starts from ("base" by default). */
+  template?: string;
+  start: string;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  /** The step whose checkpoint the main sandbox is rewound to when a guard stops the run. */
+  rewindTo?: string;
+  [k: string]: unknown;
+}
+
+/** Limits the server checks between steps. Defaults 5 loops, 300 s, $0.25; at most 50, 3600 s, $5. */
+export interface Guards {
+  maxLoops?: number;
+  timeSec?: number;
+  budgetUsd?: number;
+}
+
+/** The size of the run's sandboxes; the plan's default (1 vCPU / 2 GB Standard) when left out. */
+export interface RunSize {
+  cpuClass?: "standard" | "performance";
+  cpus?: 1 | 2 | 4 | 8 | 16;
+  memoryMb?: number;
+}
+
+export interface GraphTemplate {
+  id: string;
+  name?: string;
+  description?: string;
+  graph: Graph;
+  guards: Guards;
+  [k: string]: unknown;
+}
+
+/** What the simulator expects a run to do and cost, from 2,000 seeded trials. */
+export interface Forecast {
+  trials: number;
+  costUsd: { p50: number; p90: number; max: number; mean: number };
+  seconds: { p50: number; p90: number };
+  loops: { mean: number; p90: number };
+  outcomes: { done: number; failed: number; guard: number };
+  guardHits: { loops: number; time: number; budget: number };
+  maxSandboxes: number;
+  worstCaseUsd: number;
+  worstCaseWhy: string;
+  estimates: Record<string, { sec: number; passRate: number; source: string }>;
+  hourlyUsd: number;
+  [k: string]: unknown;
+}
+
+/** The answer to graphs.simulate: the graph and settings it played, and the forecast. */
+export interface Simulation {
+  graph: Graph;
+  template: string | null;
+  guards: Guards;
+  size: RunSize;
+  forecast: Forecast;
+  [k: string]: unknown;
+}
+
+export type RunStatus = "queued" | "running" | "done" | "failed" | "stopped" | "cancelled";
+export type RunStepStatus = "running" | "waiting" | "ok" | "fail" | "stopped" | "skipped";
+
+export interface RunStep {
+  id: string;
+  seq: number;
+  node: string;
+  label: string | null;
+  status: RunStepStatus;
+  sandboxId: string | null;
+  executionId: string | null;
+  snapshotId: string | null;
+  message: string | null;
+  output: string | null;
+  costUsd: number | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  durationMs: number | null;
+  [k: string]: unknown;
+}
+
+export interface Run {
+  id: string;
+  name: string;
+  template: string | null;
+  mode: "managed" | "external";
+  status: RunStatus;
+  guards: Guards;
+  loops: number;
+  costUsd: number;
+  elapsedSec: number;
+  stopReason: string | null;
+  error: string | null;
+  sandboxes: Record<string, string>;
+  graph: Graph;
+  forecast: Forecast | null;
+  /** In get() and wait(); a list may leave them out. */
+  steps?: RunStep[];
+  metadata?: Record<string, string>;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  [k: string]: unknown;
+}
+
+/** A graph you give, or one of the playground's by id. */
+export type GraphSource = { graph: Graph; template?: undefined } | { template: string; graph?: undefined };
+
+export type SimulateOptions = GraphSource & { guards?: Guards; size?: RunSize };
+
+export type CreateRunOptions = GraphSource & {
+  guards?: Guards;
+  size?: RunSize;
+  /** "external": you play the graph yourself and report its steps with runs.reportStep. */
+  mode?: "managed" | "external";
+  metadata?: Record<string, string>;
+};
+
+/** One step of an external run, as you report it. */
+export interface StepReport {
+  node: string;
+  status: RunStepStatus;
+  label?: string;
+  sandboxId?: string;
+  snapshotId?: string;
+  message?: string;
+  startedAt?: string | Date;
+  finishedAt?: string | Date;
+}
+
+/** The answer to a step report. When stop is true a guard was reached: stop the loop. */
+export interface StepAnswer {
+  step: RunStep;
+  stop: boolean;
+  reason: string | null;
+}
+
+export interface WaitOptions {
+  /** Default 30 minutes. Throws SandboxesError run_timeout after it. */
+  timeoutMs?: number;
+  /** Called for each step when it first shows up and each time its status changes. */
+  onStep?: (step: RunStep, run: Run) => void;
+}
+
+/** A run is over in these states. */
+export const RUN_FINISHED: readonly RunStatus[] = ["done", "failed", "stopped", "cancelled"];
+
 export class SandboxesError extends Error {
   constructor(public status: number, public code: string, message: string) {
     super(message);
@@ -483,6 +667,60 @@ export class Sandboxes {
     deliveries: (id: string): Promise<unknown> => this.request("GET", `/webhooks/${enc(id)}/deliveries`),
     redeliver: (id: string, deliveryId: string): Promise<unknown> =>
       this.request("POST", `/webhooks/${enc(id)}/deliveries/${enc(deliveryId)}/redeliver`),
+  };
+
+  /** Loops and graphs: the playground's graphs, and what a graph will do and cost before it runs. */
+  readonly graphs = {
+    /** The playground's graphs, with their default guards. */
+    templates: async (): Promise<GraphTemplate[]> => (await this.request<{ templates: GraphTemplate[] }>("GET", "/graph-templates")).templates,
+    /**
+     * Plays the graph 2,000 times (seeded) without starting anything. The
+     * answer's forecast says what it will cost, how long it takes, how many
+     * loops it makes and which guard stops it.
+     */
+    simulate: (opts: SimulateOptions): Promise<Simulation> => this.request<Simulation>("POST", "/graphs/simulate", opts),
+  };
+
+  /**
+   * Runs play a graph on real sandboxes and stop themselves at a guard
+   * (loops, time, spend), checked on the server. An external run is one you
+   * play yourself (LangGraph and the like) and report with reportStep.
+   */
+  readonly runs = {
+    create: (opts: CreateRunOptions): Promise<Run> => this.request<Run>("POST", "/runs", opts),
+    /** Recent runs, newest first (limit up to 100). */
+    list: async (opts: { limit?: number } = {}): Promise<Run[]> =>
+      (await this.request<{ runs: Run[] }>("GET", `/runs${query({ limit: opts.limit })}`)).runs,
+    /** The run with its steps. */
+    get: (id: string): Promise<Run> => this.request<Run>("GET", `/runs/${enc(id)}`),
+    /** Stops a run; its sandboxes are deleted as usual. */
+    cancel: (id: string): Promise<Run> => this.request<Run>("POST", `/runs/${enc(id)}/cancel`),
+    /** Polls the run every second until it is done, failed, stopped or cancelled, and returns it. */
+    wait: async (id: string, opts: WaitOptions = {}): Promise<Run> => {
+      const deadline = Date.now() + (opts.timeoutMs ?? 30 * 60_000);
+      const seen = new Map<string, string>();
+      for (;;) {
+        const run = await this.runs.get(id);
+        for (const step of run.steps ?? []) {
+          if (seen.get(step.id) === step.status) continue;
+          seen.set(step.id, step.status);
+          opts.onStep?.(step, run);
+        }
+        if (RUN_FINISHED.includes(run.status)) return run;
+        if (Date.now() > deadline) throw new SandboxesError(408, "run_timeout", `Run ${id} is still ${run.status}`);
+        await sleep(1000);
+      }
+    },
+    /** External runs: ends the run as done or failed (with the error). */
+    finish: (id: string, opts: { status: "done" | "failed"; error?: string }): Promise<Run> =>
+      this.request<Run>("POST", `/runs/${enc(id)}/finish`, opts),
+    /** External runs: reports one step. When the answer says stop, a guard was reached; stop the loop. */
+    reportStep: (id: string, step: StepReport): Promise<StepAnswer> =>
+      this.request<StepAnswer>("POST", `/runs/${enc(id)}/steps`, {
+        ...step,
+        startedAt: isoTime(step.startedAt),
+        finishedAt: isoTime(step.finishedAt),
+      }),
   };
 
   async create(opts: CreateOptions = {}): Promise<Sandbox> {

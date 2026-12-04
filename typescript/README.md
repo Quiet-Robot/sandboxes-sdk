@@ -98,6 +98,47 @@ await sbx.rewind({ snapshotId: snap.id });            // files back as they were
 const fresh = await qr.create({ snapshotId: snap.id });
 ```
 
+## Loops and graphs
+
+A graph is JSON: steps that run commands, edges that branch on pass or fail
+and may loop back. A run plays it on real sandboxes, saves a checkpoint after
+each step that passes, and stops itself at a guard (loops, time, spend)
+checked on the server. Simulate it first to see what it will cost.
+
+```ts
+import type { Graph } from "@quietrobot/sandboxes";
+
+const graph: Graph = {
+  name: "Fix until tests pass",
+  start: "test",
+  nodes: [
+    { id: "test", kind: "run", cmd: "python3 test.py", passRate: 0.4 },
+    { id: "fix", kind: "run", cmd: "./fix.sh" },
+    { id: "done", kind: "end" },
+  ],
+  edges: [
+    { from: "test", to: "fix", when: "fail" },
+    { from: "fix", to: "test" },
+    { from: "test", to: "done", when: "pass" },
+  ],
+};
+const guards = { maxLoops: 5, timeSec: 300, budgetUsd: 0.25 };
+
+const { forecast } = await qr.graphs.simulate({ graph, guards });
+console.log(forecast.costUsd.p90, forecast.worstCaseUsd, forecast.worstCaseWhy);
+
+const run = await qr.runs.create({ graph, guards });
+const done = await qr.runs.wait(run.id, { onStep: (s) => console.log(s.node, s.status, s.message ?? "") });
+console.log(done.status, done.loops, done.costUsd);
+```
+
+Also `qr.graphs.templates()` (the playground's graphs; pass `{ template: id }`
+instead of `graph`), `qr.runs.list({ limit })`, `qr.runs.get(id)` and
+`qr.runs.cancel(id)`. For a loop you play yourself, create the run with
+`mode: "external"`, report each step with `qr.runs.reportStep(id, { node,
+status, sandboxId })` and stop when the answer says `stop: true`; end it with
+`qr.runs.finish(id, { status: "done" })`.
+
 ## Everything else
 
 - Sandboxes: `qr.get(id)` / `qr.connect(id)`, `qr.list(status)`, `sbx.refresh()`,
