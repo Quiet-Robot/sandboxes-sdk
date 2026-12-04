@@ -78,7 +78,7 @@ def _create(qr: Sandboxes, a: argparse.Namespace) -> Sandbox:
         env=_kv(a.env, "--env"),
         metadata=_kv(a.meta, "--meta"),
         secrets=a.secret,
-        durable=a.durable or None,
+        ephemeral=a.ephemeral or None,
         auto_pause_sec=a.auto_pause,
     )
     return sbx
@@ -541,6 +541,9 @@ def cmd_code(qr: Sandboxes, a: argparse.Namespace) -> int:
 
 def cmd_run(qr: Sandboxes, a: argparse.Namespace) -> int:
     """Start a sandbox, copy files in, run one command, copy results out, clean up."""
+    # A one-off run is thrown away afterwards, so nothing is saved unless --keep.
+    if not a.keep:
+        a.ephemeral = True
     sbx = _create(qr, a)
     print(f"qr: started {sbx.id}", file=sys.stderr)
     code = 1
@@ -599,7 +602,13 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument("--env", action="append", metavar="KEY=VALUE")
         c.add_argument("--meta", action="append", metavar="KEY=VALUE")
         c.add_argument("--secret", action="append", metavar="NAME", help="a stored secret the sandbox may use (repeatable)")
-        c.add_argument("--durable", action="store_true", help="keep its files through pauses and the time limit")
+        c.add_argument(
+            "--ephemeral",
+            action="store_true",
+            help="delete it when it stops (sandboxes are saved by default: files kept, deleted after 72 hours unused)",
+        )
+        # Saved is the default now; the old flag still works and changes nothing.
+        c.add_argument("--durable", action="store_true", help=argparse.SUPPRESS)
         c.add_argument("--auto-pause", type=int, metavar="SECONDS", help="pause after this many idle seconds")
 
     create_args(add("create", cmd_create, "start a sandbox"))

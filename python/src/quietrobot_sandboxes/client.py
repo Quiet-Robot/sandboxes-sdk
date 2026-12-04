@@ -252,6 +252,7 @@ class Sandboxes:
         identity_hosts: Optional[List[str]] = None,
         auto_pause_sec: Optional[int] = None,
         durable: Optional[bool] = None,
+        ephemeral: Optional[bool] = None,
         if_exists: Optional[str] = None,
         volumes: Optional[List[Json]] = None,
     ) -> "Sandbox":
@@ -274,10 +275,13 @@ class Sandboxes:
         auto_pause_sec pauses the sandbox after that many idle seconds; any
         command or file call wakes it again.
 
-        durable keeps the files through pauses, the time limit and a lost
-        host; it ends only when destroyed, and its name works as its id.
-        if_exists ("error" or "return") says what happens when that name is
-        taken. volumes attaches folders kept between sandboxes:
+        Sandboxes are saved by default: the files are kept through pauses,
+        the time limit and a lost host, and the sandbox is deleted 72 hours
+        after its last use (take a snapshot to keep files longer). A saved
+        sandbox's name works as its id. ephemeral=True makes a throwaway one,
+        deleted when it stops; durable=True insists on saved (an error if it
+        can't be). if_exists ("error" or "return") says what happens when a
+        saved sandbox already has that name. volumes attaches folders kept between sandboxes:
         [{"name": "cache", "path": "cache"}].
         """
         body = {
@@ -299,13 +303,14 @@ class Sandboxes:
             "identity": {"hosts": identity_hosts} if identity_hosts else None,
             "autoPauseSec": auto_pause_sec,
             "durable": durable,
+            "ephemeral": ephemeral,
             "ifExists": if_exists,
             "volumes": volumes,
         }
         return Sandbox(self, self.request("POST", "/sandboxes", body))
 
     def get(self, sandbox_id: str) -> "Sandbox":
-        """A sandbox by id, or by name for a durable one."""
+        """A sandbox by id, or by name for a saved one."""
         return Sandbox(self, self.request("GET", f"/sandboxes/{_q(sandbox_id)}"))
 
     connect = get

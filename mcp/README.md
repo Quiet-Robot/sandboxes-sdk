@@ -135,9 +135,14 @@ result once a person decides.
 
 ## Clean-up
 
+Sandboxes are saved by default: when the client closes, they are kept, so the
+next session can pick up where the last one stopped. A saved sandbox pauses at
+its time limit and is deleted after 72 hours with no use; take a snapshot to
+keep its files longer. Ask for `ephemeral` for a throwaway sandbox.
+
 When the client closes the server (it ends its stdin, or sends SIGINT or
-SIGTERM), the server destroys the sandboxes it started, unless `QR_MCP_KEEP=1`
-or they were made `durable`. That takes a few seconds once the client lets go;
+SIGTERM), the server destroys the ephemeral sandboxes it started, unless
+`QR_MCP_KEEP=1`. That takes a few seconds once the client lets go;
 some clients keep the server open for a while after you quit them. If the
 server is killed outright (SIGKILL, a crash, a closed laptop), its sandboxes
 stop at their time limit instead (`QR_MCP_TIMEOUT_SEC`, 30 minutes by
