@@ -14,6 +14,7 @@ from quietrobot_sandboxes import CommandDeniedError
 from ._approval import APPROVALS_URL, CommandFailed, CommandResult
 from ._sandboxes import SandboxManager
 from .node import NodeSandbox, sandbox_node, sandbox_retry
+from .runs import RunStopped, RunTracker, TrackedGraph, graph_of, track_runs
 from .tools import sandbox_tools
 
 __all__ = [
@@ -22,6 +23,11 @@ __all__ = [
     "sandbox_tools",
     "NodeSandbox",
     "SandboxManager",
+    "RunTracker",
+    "TrackedGraph",
+    "RunStopped",
+    "track_runs",
+    "graph_of",
     "CommandResult",
     "CommandFailed",
     "CommandDeniedError",
