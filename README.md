@@ -20,6 +20,7 @@ Every other tool is in [plugin/](plugin/README.md).
 | Plugin and skills for Claude Code, Cursor, Codex, VS Code, Gemini CLI and more (hosted MCP server, sign in once) | `/plugin marketplace add Quiet-Robot/sandboxes-sdk` | [plugin/](plugin/README.md) |
 | MCP server (Claude Code, Cursor, Claude Desktop, any MCP client) | `https://api.quietrobot.ai/mcp`, or locally `npx -y @quietrobot/sandboxes-mcp` | [mcp/](mcp/README.md) |
 | Agent framework tools (Vercel AI SDK, OpenAI Agents SDK, LangChain, Mastra, ComputeSDK) | `npm install @quietrobot/sandboxes-ai` | [ai/](ai/README.md) |
+| LangGraph: a sandbox per node, approvals as graph interrupts, rewind on retry | `pip install langgraph-quietrobot` | [langgraph/](langgraph/README.md) |
 | GitHub Action | `uses: Quiet-Robot/sandboxes-sdk/action@v0` | [action/](action/README.md) |
 | Starter templates: coding agent, browser agent, data notebook | copy a folder | [templates/](templates/) |
 

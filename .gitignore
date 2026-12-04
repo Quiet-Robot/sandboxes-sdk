@@ -8,3 +8,7 @@ __pycache__/
 mcp/dist/
 ai/dist/
 package-lock.json
+dist-py/
+dist-lg/
+langgraph/build/
+.pytest_cache/

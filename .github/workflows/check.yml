@@ -46,3 +46,9 @@ jobs:
           /tmp/qr-venv/bin/pip install --quiet dist-py/*.whl
           /tmp/qr-venv/bin/qr --version
           /tmp/qr-venv/bin/python -c "import quietrobot_sandboxes as q; print(q.__version__)"
+      - name: LangGraph integration builds and its tests pass
+        run: |
+          python -m build langgraph --outdir dist-lg
+          python -m twine check --strict dist-lg/*
+          /tmp/qr-venv/bin/pip install --quiet dist-lg/*.whl pytest
+          /tmp/qr-venv/bin/python -m pytest -q langgraph/tests

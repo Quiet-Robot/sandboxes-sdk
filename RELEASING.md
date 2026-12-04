@@ -82,3 +82,22 @@ QUICKSTART.md word for word against the live API.
 * **macOS signing**: the macOS binaries are not signed, so macOS asks before
   running them the first time.
 * **Windows signing**: the same for Windows SmartScreen.
+
+## The LangGraph package
+
+`langgraph-quietrobot` (`langgraph/`) has its own version and its own
+workflow, `.github/workflows/release-langgraph.yml`, started by a tag
+`langgraph-v<version>`.
+
+Once, before its first release:
+
+1. **PyPI**: add a pending trusted publisher for project
+   `langgraph-quietrobot`, owner `Quiet-Robot`, repository `sandboxes-sdk`,
+   workflow `release-langgraph.yml`, environment `pypi`.
+2. **Environment**: if Settings → Environments → `pypi` limits which tags
+   may deploy, allow `langgraph-v*` as well as `v*`. With no restriction,
+   nothing to do.
+
+Each release: set `__version__` in `langgraph/src/langgraph_quietrobot/__init__.py`,
+merge, push the tag `langgraph-v<version>` on `main`, then approve the `pypi`
+deployment. The workflow refuses a tag that doesn't match the version.
