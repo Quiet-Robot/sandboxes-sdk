@@ -257,7 +257,7 @@ class Sandboxes:
         """Starts a sandbox. egress is {"mode": "deny"|"allowlist"|"open", "allow": [...], "deny": [...],
         "lock": bool, "maxMode": ...}. Rules are domains, IP addresses or CIDR ranges with an optional
         port. Anything left out (mode, allow, deny, lock) comes from your organization's default network,
-        set on the dashboard's Rules page (allowlist with package sites for new organizations). The rules can later be widened with set_egress to anything your plan allows,
+        set on the dashboard's Rules page (open internet for new organizations). The rules can later be widened with set_egress to anything your plan allows,
         unless lock is true (copies keep the lock) or maxMode sets a narrower ceiling.
 
         run is a first command (a string, or {"cmd", "cwd", "env", "timeoutMs"})

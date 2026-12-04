@@ -310,8 +310,8 @@ export interface CreateOptions {
    * Network rules. allow and deny take domains (pypi.org, *.github.com), IP
    * addresses and CIDR ranges, with an optional port (db.example.com:5432).
    * Anything left out (mode, allow, deny, lock) comes from your organization's
-   * default network, set on the dashboard's Rules page (allowlist with package
-   * sites for new organizations). By default the rules can later be widened with
+   * default network, set on the dashboard's Rules page (open internet for new
+   * organizations). By default the rules can later be widened with
    * setEgress to anything your plan allows; lock: true fixes them to what
    * these rules need so they never can be (copies keep the lock). maxMode
    * sets a narrower ceiling instead. Send lock or maxMode, not both.
