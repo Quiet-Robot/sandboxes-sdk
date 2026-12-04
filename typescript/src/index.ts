@@ -288,7 +288,9 @@ export interface CreateOptions {
   template?: OfficialTemplate | (string & {});
   /** standard = shared CPU (cheaper), performance = dedicated CPU (Pay as you go with a card). */
   cpuClass?: "standard" | "performance";
+  /** Defaults to 1 (Performance: 2). */
   cpus?: 1 | 2 | 4 | 8 | 16;
+  /** Memory in MB, a multiple of 256. Defaults to 2048 (Performance: 4096 for 2 vCPU). */
   memoryMb?: number;
   timeoutSec?: number;
   /** Region code, e.g. "us-virginia" or "eu-frankfurt". Performance CPUs run in US and European regions only. */
