@@ -1134,6 +1134,11 @@ export class Sandboxes {
     return this.request("GET", `/usage${query({ days })}`);
   }
 
+  /** Everything the organization stores, item by item, with its monthly cost and this month's storage bill. */
+  async storage(): Promise<Record<string, unknown>> {
+    return this.request("GET", "/storage");
+  }
+
   async audit(opts: { before?: number; limit?: number; action?: string } = {}): Promise<AuditEvent[]> {
     return (await this.request<{ events: AuditEvent[] }>("GET", `/audit${query(opts)}`)).events;
   }

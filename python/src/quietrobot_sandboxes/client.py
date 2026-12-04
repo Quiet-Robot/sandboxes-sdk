@@ -656,6 +656,10 @@ class Sandboxes:
         """This month's usage and limits, or the last `days` days."""
         return self.request("GET", "/usage" + (f"?days={int(days)}" if days else ""))
 
+    def storage(self) -> Json:
+        """Everything the organization stores, item by item, with its monthly cost and this month's storage bill."""
+        return self.request("GET", "/storage")
+
     # -- templates -------------------------------------------------------
 
     def templates(self) -> Json:
