@@ -7,7 +7,7 @@ sandbox and approval parts on their own.
     export QR_API_KEY=qr_live_...
     python ship_with_approval.py
 
-Before you run it, add an approval rule on the Rules page
+Before you run it, add an approval rule on the Policies page
 (https://quietrobot.ai/app/dashboard/policy) that matches `deploy.sh`. The
 deploy step then pauses the graph until you approve it on the Approvals page
 or from the approval email.

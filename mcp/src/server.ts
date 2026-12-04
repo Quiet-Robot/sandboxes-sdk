@@ -232,7 +232,7 @@ export function createServer(opts: ServerOptions = {}) {
         cpuClass: z.enum(["standard", "performance"]).optional().describe("standard (default) or performance; the plan decides which you can use"),
         timeoutSec: z.number().int().min(10).optional().describe("Session length in seconds"),
         region: z.string().optional().describe("Region code, e.g. us-virginia or eu-frankfurt"),
-        egress: z.enum(["deny", "allowlist", "open"]).optional().describe("Network mode. Left out: your organization's default network from the Rules page"),
+        egress: z.enum(["deny", "allowlist", "open"]).optional().describe("Network mode. Left out: your organization's default network from the Policies page"),
         allow: z.array(z.string()).optional().describe("Domains, IPs or CIDR ranges to allow (allowlist mode)"),
         snapshotId: z.string().optional().describe("Start with this snapshot's files"),
         secrets: z.array(z.string()).optional().describe("Names of stored secrets the sandbox may use without holding them"),
