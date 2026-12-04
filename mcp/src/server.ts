@@ -838,6 +838,25 @@ export function createServer(opts: ServerOptions = {}) {
     },
   );
 
+  server.registerTool(
+    "pin_run",
+    {
+      title: "Pin or unpin a Playground run",
+      description:
+        "A finished run keeps its step outputs and agent conversations for your plan's run history (7 days on Free, 30 on Pay as you go), then only its status, cost and timing. A flow's newest 10 runs are always kept. Pin a run to keep it in full; pinned: false unpins.",
+      inputSchema: { runId: z.string(), pinned: z.boolean().optional().describe("false unpins. Default true.") },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    async (a) => {
+      try {
+        const r = a.pinned === false ? await qr().runs.unpin(a.runId) : await qr().runs.pin(a.runId);
+        return json({ ...runView(r), pinned: r.pinned ?? a.pinned !== false, trimmedAt: r.trimmedAt ?? null });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
   async function cleanup() {
     if (keep) return;
     await Promise.all([...started.values()].map((s) => s.destroy().catch(() => {})));

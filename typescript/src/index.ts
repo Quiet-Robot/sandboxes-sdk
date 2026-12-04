@@ -681,6 +681,10 @@ export interface Run {
   /** In get() and wait(); a list may leave them out. */
   steps?: RunStep[];
   metadata?: Record<string, string>;
+  /** Kept in full past the plan's run history (runs.pin). */
+  pinned?: boolean;
+  /** When the run's step outputs were removed for age; its status, cost and timing stay. */
+  trimmedAt?: string | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
@@ -991,6 +995,10 @@ export class Sandboxes {
     get: (id: string): Promise<Run> => this.request<Run>("GET", `/runs/${enc(id)}`),
     /** Stops a run; its sandboxes are deleted as usual. */
     cancel: (id: string): Promise<Run> => this.request<Run>("POST", `/runs/${enc(id)}/cancel`),
+    /** Keeps a finished run's step outputs past your plan's run history. */
+    pin: (id: string): Promise<Run> => this.request<Run>("POST", `/runs/${enc(id)}/pin`),
+    /** Lets a pinned run's outputs be removed with your other old runs. */
+    unpin: (id: string): Promise<Run> => this.request<Run>("DELETE", `/runs/${enc(id)}/pin`),
     /** Polls the run every second until it is done, failed, stopped or cancelled, and returns it. */
     wait: async (id: string, opts: WaitOptions = {}): Promise<Run> => {
       const deadline = Date.now() + (opts.timeoutMs ?? 30 * 60_000);

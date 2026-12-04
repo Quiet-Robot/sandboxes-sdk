@@ -331,6 +331,14 @@ class Runs:
         """Stops a run; its sandboxes are deleted as usual."""
         return self._c.request("POST", f"/runs/{_q(run_id)}/cancel")
 
+    def pin(self, run_id: str) -> Json:
+        """Keeps a finished run's step outputs past your plan's run history."""
+        return self._c.request("POST", f"/runs/{_q(run_id)}/pin")
+
+    def unpin(self, run_id: str) -> Json:
+        """Lets a pinned run's outputs be removed with your other old runs."""
+        return self._c.request("DELETE", f"/runs/{_q(run_id)}/pin")
+
     def wait(
         self,
         run_id: str,
