@@ -627,7 +627,7 @@ export function createServer(opts: ServerOptions = {}) {
   const flowDoc = z
     .object({
       name: z.string().optional(),
-      graph: z.record(z.string(), z.unknown()).describe("{start, nodes: [{id, kind, ...}], edges: [{from, to, when?}], template?, secrets?, policy?}"),
+      graph: z.record(z.string(), z.unknown()).describe("{start, nodes: [{id, kind, ...}], edges: [{from, to, when?}], template?, secrets?, policy?, files?} (files: the flow's input files, path to text, written into the sandbox before the first step)"),
       guards: z.object({ maxLoops: z.number().int().optional(), timeSec: z.number().int().optional(), budgetUsd: z.number().optional() }).optional(),
       layout: z.record(z.string(), z.object({ x: z.number(), y: z.number() })).optional(),
     })
@@ -653,6 +653,10 @@ export function createServer(opts: ServerOptions = {}) {
     error: r.error,
     guards: r.guards,
     steps: (r.steps ?? []).map((st) => ({ node: st.node, label: st.label, status: st.status, message: st.message, choice: st.choice ?? undefined, output: st.output ? clip(st.output).slice(-2000) : undefined })),
+    // Once it has ended: its last output and the files it wrote, each file's text cut to 4,000 characters (get_run_file has more).
+    results: r.results
+      ? { ...r.results, output: r.results.output ? { ...r.results.output, text: clip(r.results.output.text).slice(-2000) } : null, files: r.results.files.map((f) => ({ ...f, text: f.text === null ? null : clip(f.text).slice(0, 4000), cut: f.cut || (f.text?.length ?? 0) > 4000 })) }
+      : undefined,
   });
 
   server.registerTool(
@@ -840,6 +844,30 @@ export function createServer(opts: ServerOptions = {}) {
           if (e instanceof SandboxesError && e.code === "run_timeout") return json({ ...runView(await c.runs.get(a.runId)), note: "Still going." });
           throw e;
         }
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_run_file",
+    {
+      title: "Read a file a Playground run wrote",
+      description:
+        "The text of one file a finished run wrote or changed (get_run lists them under results.files, cut to 4,000 characters): up to the first 24 KB the run kept. " +
+        "A binary file, or one past the first 8, has no text kept: start a sandbox from the step's checkpoint to get it.",
+      inputSchema: { runId: z.string(), path: z.string().describe("The path as results.files lists it") },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        const r = await qr().runs.get(a.runId);
+        if (!r.results) return text("The run hasn't ended yet: its files are kept when it ends.", true);
+        const f = r.results.files.find((x) => x.path === a.path.replace(/^\.\//, ""));
+        if (!f) return text(`No file ${a.path} in this run's results. It wrote: ${r.results.files.map((x) => x.path).join(", ") || "nothing"}.`, true);
+        if (f.text === null) return text(`${f.path} (${f.bytes} bytes) has no text kept: it is binary, or past the first 8 files.`, true);
+        return text(f.cut ? `${f.text}\n\n[the first ${f.text.length} characters of ${f.bytes} bytes]` : f.text);
       } catch (e) {
         return failure(e);
       }

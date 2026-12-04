@@ -538,6 +538,8 @@ export interface Graph {
   /** Saved secrets the run's sandboxes may use (a model step's key goes here). */
   secrets?: string[];
   policy?: FlowPolicy;
+  /** The flow's input files, path (relative to the home folder) to text: written into the run's sandbox before the first step. At most 20 files and 256 KB in all. */
+  files?: Record<string, string>;
   [k: string]: unknown;
 }
 
@@ -683,6 +685,17 @@ export interface RunStep {
   [k: string]: unknown;
 }
 
+/** What a finished run gave back. Text files keep their first 24 KB (cut: true when longer); text is null for a binary file or one past the first 8. */
+export interface RunResults {
+  /** The last step's output. */
+  output: { step: string; label: string | null; text: string } | null;
+  /** The files the run's steps wrote or changed in its main sandbox, newest first (at most 20; dot folders, package folders and the flow's own files are left out). */
+  files: { path: string; bytes: number; modified: string; text: string | null; cut: boolean }[];
+  moreFiles: number;
+  /** Why there are no files, when there are none. */
+  note: string | null;
+}
+
 export interface Run {
   id: string;
   name: string;
@@ -708,6 +721,8 @@ export interface Run {
   forecast: Forecast | null;
   /** In get() and wait(); a list may leave them out. */
   steps?: RunStep[];
+  /** Once the run has ended: its last output and the files it wrote. null while it runs. */
+  results?: RunResults | null;
   metadata?: Record<string, string>;
   createdAt: string;
   startedAt: string | null;

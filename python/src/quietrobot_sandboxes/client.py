@@ -115,8 +115,14 @@ class Graphs:
     """Loops and graphs: what a graph will do and cost before it runs. A graph
     is a dict: {"name", "template", "start", "nodes": [{"id", "kind", ...}],
     "edges": [{"from", "to", "when": "pass"|"fail"|"always"|"choice:<label>"}],
-    "rewindTo", "secrets", "policy"}. An edge with no "when" is taken only when
-    the step passes. "template" is the sandbox template the run starts from.
+    "rewindTo", "secrets", "policy", "files"}. An edge with no "when" is taken
+    only when the step passes. "template" is the sandbox template the run starts
+    from. "files" are the flow's input files, {path: text} (20 files and 256 KB
+    at most), written into the run's sandbox before the first step.
+
+    A finished run (runs.get) has "results": {"output", "files": [{"path",
+    "bytes", "modified", "text", "cut"}], "moreFiles", "note"}: the files its
+    steps wrote, each with its first 24 KB of text.
 
     Step kinds: "run" (a shell command, "cmd"), "code" (a script, "code" and
     "lang"), "model" (asks a model with your own key: "prompt", "output",
