@@ -405,6 +405,19 @@ export interface SecretInfo {
   createdAt: string;
   updatedAt: string;
   lastUsedAt: string | null;
+  /** When the value was last replaced (rolled), or null. */
+  rolledAt?: string | null;
+  /** Set when the key's service refused it (for example a 401), until a test or roll passes. */
+  failing?: { since: string; status: number | null } | null;
+}
+
+/** What a key's service said when it was tested. tested is false for services that can't be checked automatically. */
+export interface SecretTest {
+  tested: boolean;
+  ok?: boolean;
+  status?: number | null;
+  service?: string;
+  message?: string;
 }
 
 export interface SecretOptions {
@@ -938,7 +951,32 @@ export class Sandboxes {
     /** Changes a secret's hosts, call rules or budget without sending the value again. */
     update: (name: string, changes: SecretOptions & { hosts?: string[] }): Promise<SecretInfo> =>
       this.request<SecretInfo>("PATCH", `/secrets/${enc(name)}`, changes),
+    /**
+     * Replaces a secret's value (rolls the key). Allowed hosts, rules and budget
+     * are kept unless hosts is given. Where the service can be checked
+     * (Anthropic, OpenAI) the new value is tested first; if it's refused the
+     * old value stays and this throws SandboxesError with code "key_rejected".
+     * Running sandboxes use the new value on their next call.
+     */
+    roll: (name: string, value: string, opts: { hosts?: string[] } = {}): Promise<SecretInfo> =>
+      this.request<SecretInfo>("PATCH", `/secrets/${enc(name)}`, { value, ...opts }),
+    /**
+     * Checks a key with its service. Without value, tests the saved one (a
+     * refusal marks it failing, a pass clears that). With value, tests that
+     * candidate without saving it or changing anything.
+     */
+    test: (name: string, value?: string): Promise<SecretTest> =>
+      this.request<SecretTest>("POST", `/secrets/${enc(name)}/test`, value === undefined ? {} : { value }),
     delete: (name: string): Promise<SecretInfo> => this.request<SecretInfo>("DELETE", `/secrets/${enc(name)}`),
+  };
+
+  /**
+   * Commands a rule is holding until a person decides. Any key can list them;
+   * only a person signed in to the dashboard can approve or deny, so a key
+   * inside a sandbox can never let its own command through.
+   */
+  readonly approvals = {
+    list: async (): Promise<Execution[]> => (await this.request<{ approvals: Execution[] }>("GET", "/approvals")).approvals,
   };
 
   /** Folders kept between sandboxes. Attach one with create({ volumes: [{ name, path }] }). */

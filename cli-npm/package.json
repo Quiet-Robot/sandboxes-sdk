@@ -1,0 +1,24 @@
+{
+  "name": "@quietrobot/cli",
+  "version": "0.2.3",
+  "description": "qr, the Quiet Robot command line: sandboxes, flows, secrets and approvals from your terminal",
+  "keywords": ["sandbox", "ai-agents", "cli", "quietrobot", "qr"],
+  "homepage": "https://quietrobot.ai/docs/sandboxes/cli",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Quiet-Robot/sandboxes-sdk.git",
+    "directory": "cli-npm"
+  },
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "qr": "bin/qr.js"
+  },
+  "files": ["bin", "README.md", "LICENSE"],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

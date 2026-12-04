@@ -209,6 +209,13 @@ and, when it points at one, a `step` and a JSON `path` like
   make (`[{ methods: ["POST"], paths: ["/v1/chat/completions"] }]`) and how
   much it may be used per run and per month (`{ perRun: { requests: 200, usd: 2 },
   perMonth: { usd: 50 } }`). Past the budget, its calls are refused.
+- Rolling a key: `qr.secrets.roll(name, newValue)` replaces the value and keeps
+  its allowed hosts, rules and budget. Anthropic and OpenAI keys are tested
+  first; a refused key throws `SandboxesError` with code `key_rejected` and the
+  old value stays. `qr.secrets.test(name)` checks the saved key,
+  `qr.secrets.test(name, candidate)` checks one without saving it.
+- Held commands: `qr.approvals.list()` lists what's waiting for a person. Only a
+  person signed in to the dashboard can approve or deny.
 - Saved by default: a sandbox keeps its files through pauses and its time
   limit, and is deleted 72 hours after its last use. Pass `ephemeral: true`
   for a throwaway one that is deleted when it stops. Take a snapshot to keep

@@ -18,7 +18,7 @@ Every other tool is in [plugin/](plugin/README.md).
 | --- | --- | --- |
 | TypeScript / JavaScript SDK | `npm install @quietrobot/sandboxes` | [typescript/](typescript/README.md) |
 | Python SDK | `pip install quietrobot-sandboxes` | [python/](python/README.md) |
-| `qr` command line | `pipx install quietrobot-sandboxes`, or a standalone binary from [Releases](../../releases) | [python/](python/README.md#command-line) |
+| `qr` command line | `curl -fsSL https://quietrobot.ai/install.sh \| sh` (Linux, macOS), `irm https://quietrobot.ai/install.ps1 \| iex` (Windows), `npm install -g @quietrobot/cli`, or `pipx install quietrobot-sandboxes` | [python/](python/README.md#command-line) |
 | Plugin and skills for Claude Code, Cursor, Codex, VS Code, Gemini CLI and more (hosted MCP server, sign in once) | `/plugin marketplace add Quiet-Robot/sandboxes-sdk` | [plugin/](plugin/README.md) |
 | MCP server (Claude Code, Cursor, Claude Desktop, any MCP client) | `https://api.quietrobot.ai/mcp`, or locally `npx -y @quietrobot/sandboxes-mcp` | [mcp/](mcp/README.md) |
 | Agent framework tools (Vercel AI SDK, OpenAI Agents SDK, LangChain, Mastra, ComputeSDK) | `npm install @quietrobot/sandboxes-ai` | [ai/](ai/README.md) |
@@ -93,6 +93,8 @@ Set `QR_API_KEY` instead of `E2B_API_KEY`. Covered: `Sandbox.create/connect/list
 | Path | What |
 | --- | --- |
 | `typescript/` | The `@quietrobot/sandboxes` package (and its `/e2b` entry) |
+| `install/` | `install.sh` and `install.ps1`, the one-command installers quietrobot.ai serves |
+| `cli-npm/` | `@quietrobot/cli`: `qr` from npm (fetches the release binary on first run) |
 | `python/` | The `quietrobot-sandboxes` package, its `e2b` and `integrations` modules, and the `qr` command line |
 | `mcp/` | The `@quietrobot/sandboxes-mcp` server |
 | `plugin/` | The plugin for Claude Code, Cursor and Codex: the hosted MCP server and four agent skills |
