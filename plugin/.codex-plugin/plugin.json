@@ -1,0 +1,37 @@
+{
+  "name": "quietrobot-sandboxes",
+  "version": "0.1.0",
+  "description": "Governed Linux sandboxes for your agent: run commands and code, edit files and share web servers in a Firecracker microVM, with your organization's policy and approvals on every command.",
+  "author": {
+    "name": "Quiet Robot",
+    "url": "https://quietrobot.ai"
+  },
+  "homepage": "https://quietrobot.ai/sandboxes",
+  "repository": "https://github.com/Quiet-Robot/sandboxes-sdk",
+  "license": "Apache-2.0",
+  "keywords": ["sandbox", "microvm", "firecracker", "code-execution", "mcp", "approvals"],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Quiet Robot Sandboxes",
+    "shortDescription": "Run code in governed sandboxes",
+    "longDescription": "Start Linux sandboxes (Firecracker microVMs) from Codex: run commands and Python, edit files, share a web server on a private link, snapshot, rewind, pause and resume. Your organization's policy applies to every command, and a command a rule holds waits for a person to approve it.",
+    "developerName": "Quiet Robot",
+    "category": "Coding",
+    "capabilities": ["Interactive", "Read", "Write"],
+    "websiteURL": "https://quietrobot.ai/sandboxes",
+    "privacyPolicyURL": "https://quietrobot.ai/privacy",
+    "termsOfServiceURL": "https://quietrobot.ai/terms",
+    "supportURL": "mailto:hello@quietrobot.ai",
+    "defaultPrompt": [
+      "Run this repo's tests in a clean sandbox",
+      "Start this app in a sandbox and give me a preview link",
+      "Try this script in a sandbox before running it here"
+    ],
+    "brandColor": "#1F6B4E",
+    "composerIcon": "./assets/logo.png",
+    "logo": "./assets/logo.png",
+    "logoDark": "./assets/logo.png",
+    "screenshots": []
+  }
+}

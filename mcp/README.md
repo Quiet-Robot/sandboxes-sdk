@@ -6,9 +6,34 @@ the agent can run commands and code, edit files and start web servers without
 touching your machine. Every command goes through your organization's policy,
 and one a rule holds waits for a person to approve it.
 
-Get an API key at [quietrobot.ai/app](https://quietrobot.ai/app) → API keys.
+## The quickest way: the hosted server
 
-## Set up
+We run this server at `https://api.quietrobot.ai/mcp`. You sign in with your
+Quiet Robot account the first time, so there's nothing to install and no key
+to copy. [plugin/](https://github.com/Quiet-Robot/sandboxes-sdk/tree/main/plugin) has one-step installs for Claude Code,
+Cursor, Codex, VS Code, Gemini CLI, Windsurf, Claude and ChatGPT, with skills
+that teach the agent to use it well:
+
+```text
+/plugin marketplace add Quiet-Robot/sandboxes-sdk
+/plugin install quietrobot-sandboxes@quietrobot
+```
+
+[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=quietrobot-sandboxes&config=eyJ1cmwiOiJodHRwczovL2FwaS5xdWlldHJvYm90LmFpL21jcCJ9)
+[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install-0098FF?logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect/mcp/install?name=quietrobot-sandboxes&config=%7B%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fapi.quietrobot.ai%2Fmcp%22%7D)
+
+```sh
+codex mcp add quietrobot-sandboxes --url https://api.quietrobot.ai/mcp && codex mcp login quietrobot-sandboxes
+```
+
+The hosted server never destroys sandboxes when a client disconnects; they
+stop at their time limit (30 minutes by default).
+
+## Run it yourself
+
+Run this package locally when you'd rather use an API key, keep the server on
+your machine, or embed it. Get an API key at
+[quietrobot.ai/app](https://quietrobot.ai/app) → API keys.
 
 **Claude Code**
 

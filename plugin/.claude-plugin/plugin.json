@@ -1,0 +1,24 @@
+{
+  "name": "quietrobot-sandboxes",
+  "displayName": "Quiet Robot Sandboxes",
+  "version": "0.1.0",
+  "description": "Governed Linux sandboxes for your agent: run commands and code, edit files and share web servers in a Firecracker microVM, with your organization's policy and approvals on every command.",
+  "author": {
+    "name": "Quiet Robot",
+    "email": "hello@quietrobot.ai",
+    "url": "https://quietrobot.ai"
+  },
+  "homepage": "https://quietrobot.ai/sandboxes",
+  "privacyPolicyUrl": "https://www.quietrobot.ai/privacy",
+  "repository": "https://github.com/Quiet-Robot/sandboxes-sdk",
+  "license": "Apache-2.0",
+  "keywords": [
+    "sandbox",
+    "microvm",
+    "firecracker",
+    "code-execution",
+    "mcp",
+    "approvals",
+    "agents"
+  ]
+}

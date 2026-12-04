@@ -1,0 +1,17 @@
+{
+  "name": "quietrobot",
+  "owner": {
+    "name": "Quiet Robot",
+    "email": "hello@quietrobot.ai"
+  },
+  "metadata": {
+    "description": "Quiet Robot plugins"
+  },
+  "plugins": [
+    {
+      "name": "quietrobot-sandboxes",
+      "source": "plugin",
+      "description": "Governed Linux sandboxes for your agent: commands, code, files, preview links, snapshots and approvals."
+    }
+  ]
+}

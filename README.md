@@ -7,12 +7,18 @@ reach, and commands your rules hold wait for a person to approve them.
 
 **New here? [QUICKSTART.md](QUICKSTART.md) gets you to a running sandbox in 5 minutes.**
 
+**Using a coding agent?** Give it sandboxes in one step: `/plugin marketplace add Quiet-Robot/sandboxes-sdk`
+in Claude Code, `codex plugin marketplace add Quiet-Robot/sandboxes-sdk` in Codex, or
+[Add to Cursor](https://cursor.com/en/install-mcp?name=quietrobot-sandboxes&config=eyJ1cmwiOiJodHRwczovL2FwaS5xdWlldHJvYm90LmFpL21jcCJ9).
+Every other tool is in [plugin/](plugin/README.md).
+
 | | Install | Docs |
 | --- | --- | --- |
 | TypeScript / JavaScript SDK | `npm install @quietrobot/sandboxes` | [typescript/](typescript/README.md) |
 | Python SDK | `pip install quietrobot-sandboxes` | [python/](python/README.md) |
 | `qr` command line | `pipx install quietrobot-sandboxes`, or a standalone binary from [Releases](../../releases) | [python/](python/README.md#command-line) |
-| MCP server (Claude Code, Cursor, Claude Desktop, any MCP client) | `npx -y @quietrobot/sandboxes-mcp` | [mcp/](mcp/README.md) |
+| Plugin and skills for Claude Code, Cursor, Codex, VS Code, Gemini CLI and more (hosted MCP server, sign in once) | `/plugin marketplace add Quiet-Robot/sandboxes-sdk` | [plugin/](plugin/README.md) |
+| MCP server (Claude Code, Cursor, Claude Desktop, any MCP client) | `https://api.quietrobot.ai/mcp`, or locally `npx -y @quietrobot/sandboxes-mcp` | [mcp/](mcp/README.md) |
 | Agent framework tools (Vercel AI SDK, OpenAI Agents SDK, LangChain, Mastra, ComputeSDK) | `npm install @quietrobot/sandboxes-ai` | [ai/](ai/README.md) |
 | GitHub Action | `uses: Quiet-Robot/sandboxes-sdk/action@v0` | [action/](action/README.md) |
 | Starter templates: coding agent, browser agent, data notebook | copy a folder | [templates/](templates/) |
@@ -86,6 +92,8 @@ Set `QR_API_KEY` instead of `E2B_API_KEY`. Covered: `Sandbox.create/connect/list
 | `typescript/` | The `@quietrobot/sandboxes` package (and its `/e2b` entry) |
 | `python/` | The `quietrobot-sandboxes` package, its `e2b` and `integrations` modules, and the `qr` command line |
 | `mcp/` | The `@quietrobot/sandboxes-mcp` server |
+| `plugin/` | The plugin for Claude Code, Cursor and Codex: the hosted MCP server and four agent skills |
+| `.claude-plugin/`, `.cursor-plugin/`, `.agents/plugins/`, `gemini-extension.json` | Marketplace and extension files that point at `plugin/`, so the repository installs in one step |
 | `ai/` | The `@quietrobot/sandboxes-ai` framework tools |
 | `action/` | The GitHub Action |
 | `templates/` | Starter projects |
@@ -101,6 +109,7 @@ the same checks as `.github/workflows/check.yml`:
 ```sh
 scripts/check-sdk-release.sh
 scripts/sync-kernel.sh --check
+node scripts/check-agent-packages.mjs
 npm install && npm run build      # the TypeScript SDK, the MCP server and the adapters
 python -m build python --outdir dist-py && python -m twine check --strict dist-py/*
 ```
