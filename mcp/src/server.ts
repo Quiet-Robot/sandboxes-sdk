@@ -26,8 +26,45 @@ const clip = (s: string | null | undefined) => {
 
 function failure(e: unknown): Text {
   if (e instanceof CommandDeniedError) return text(`Denied: ${e.message}. Don't retry it; try another way or ask the user.`, true);
-  if (e instanceof SandboxesError) return text(`Error ${e.status} ${e.code}: ${e.message}`, true);
-  return text(`Error: ${e instanceof Error ? e.message : String(e)}`, true);
+  if (e instanceof SandboxesError) return text(`Error ${e.status} ${e.code}: ${e.message || "no details"}`, true);
+  // Never an empty message: a timeout or a dropped connection can throw one.
+  const msg = e instanceof Error ? e.message || e.name : String(e);
+  return text(`Error: ${msg || "something went wrong with no details; check list_sandboxes before trying again"}`, true);
+}
+
+/**
+ * While a tool runs, a progress notification every few seconds (when the
+ * client asked for progress), so a client that times out on silence waits for
+ * a long install or a sandbox start.
+ */
+async function heartbeat<T>(extra: unknown, fn: () => Promise<T>): Promise<T> {
+  const x = extra as { _meta?: { progressToken?: string | number }; sendNotification?: (n: unknown) => Promise<void> } | undefined;
+  const token = x?._meta?.progressToken;
+  if (token === undefined || !x?.sendNotification) return fn();
+  let n = 0;
+  const timer = setInterval(() => {
+    n += 1;
+    void x.sendNotification!({ method: "notifications/progress", params: { progressToken: token, progress: n, message: "Still working" } }).catch(() => {});
+  }, 5000);
+  try {
+    return await fn();
+  } finally {
+    clearInterval(timer);
+  }
+}
+
+/**
+ * Adds how long this server spent on a tool call to the result's _meta, so a
+ * client can tell our time apart from its own (approval prompts, model time).
+ */
+async function timed<T>(fn: () => Promise<T>): Promise<T> {
+  const t0 = performance.now();
+  const r = await fn();
+  if (r && typeof r === "object") {
+    const o = r as { _meta?: Record<string, unknown> };
+    o._meta = { ...o._meta, "quietrobot/serverMs": Math.round(performance.now() - t0) };
+  }
+  return r;
 }
 
 function execView(e: Execution) {
@@ -41,12 +78,38 @@ function execView(e: Execution) {
   return { status: e.status, exitCode: e.exitCode, timedOut: e.timedOut || undefined, stdout: clip(e.stdout), stderr: clip(e.stderr), executionId: e.id };
 }
 
+/** What create_sandbox reports: the settings the sandbox actually got, not just the ones asked for. */
+function sandboxView(i: Sandbox["info"]) {
+  const x = i as Sandbox["info"] & { image?: { name: string | null; fingerprint: string | null } };
+  return {
+    id: i.id,
+    status: i.status,
+    template: i.template,
+    region: i.region,
+    cpuClass: i.cpuClass,
+    cpus: i.cpus,
+    memoryMb: i.memoryMb,
+    egress: i.egress,
+    deadlineAt: i.deadlineAt,
+    durable: i.durable || undefined,
+    fromSnapshotId: i.fromSnapshotId ?? undefined,
+    warmStart: i.warmStart,
+    image: x.image?.fingerprint ? x.image : undefined,
+  };
+}
+
 export interface ServerOptions {
   client?: Sandboxes;
   /** Keep sandboxes this server starts when it closes. Default: $QR_MCP_KEEP === "1". */
   keep?: boolean;
   /** Defaults for create_sandbox (and for the sandbox started when a tool needs one). */
   defaults?: Parameters<Sandboxes["create"]>[0];
+  /**
+   * Where the current sandbox is kept. Default: in this server's memory. A
+   * hosted server that answers each request with a new instance keeps it per
+   * client session instead.
+   */
+  current?: { get(): Promise<string | undefined>; set(id: string | undefined): Promise<void> };
 }
 
 export function createServer(opts: ServerOptions = {}) {
@@ -56,16 +119,36 @@ export function createServer(opts: ServerOptions = {}) {
   const started = new Map<string, Sandbox>();
   const known = new Map<string, Sandbox>();
   let current: string | undefined;
+  let loaded = !opts.current;
+  const store = opts.current;
+  async function load() {
+    if (!loaded) {
+      current = await store!.get();
+      loaded = true;
+    }
+    return current;
+  }
+  async function setCurrent(id: string | undefined) {
+    current = id;
+    loaded = true;
+    await store?.set(id);
+  }
 
   const defaults = { timeoutSec: Number(process.env.QR_MCP_TIMEOUT_SEC) || 1800, ...opts.defaults };
 
+  /** Labels each sandbox this server starts: "mcp", and the client's name and version when it gave them. */
+  function startedBy(): Record<string, string> {
+    const c = server.server.getClientVersion();
+    return c?.name ? { startedBy: "mcp", mcpClient: `${c.name}${c.version ? ` ${c.version}` : ""}`.slice(0, 100) } : { startedBy: "mcp" };
+  }
+
   async function sandbox(id?: string): Promise<Sandbox> {
-    const want = id ?? current;
+    const want = id ?? (await load());
     if (!want) {
-      const s = await qr().create({ ...defaults, metadata: { startedBy: "mcp" } });
+      const s = await qr().create({ ...defaults, metadata: startedBy() });
       started.set(s.id, s);
       known.set(s.id, s);
-      current = s.id;
+      await setCurrent(s.id);
       return s;
     }
     let s = known.get(want);
@@ -73,7 +156,7 @@ export function createServer(opts: ServerOptions = {}) {
       s = await qr().get(want);
       known.set(s.id, s);
     }
-    current = s.id;
+    if (s.id !== current) await setCurrent(s.id);
     return s;
   }
 
@@ -89,13 +172,18 @@ export function createServer(opts: ServerOptions = {}) {
     },
   );
 
+  // Every tool runs inside heartbeat().
+  const register = server.registerTool.bind(server);
+  (server as { registerTool: unknown }).registerTool = ((name: string, config: unknown, cb: (...args: unknown[]) => Promise<unknown>) =>
+    register(name, config as never, ((a: unknown, extra: unknown) => timed(() => heartbeat(extra, () => cb(a, extra)))) as never)) as never;
+
   const sid = z.string().optional().describe("Sandbox id (sbx_...). Left out: the current sandbox, or a new one.");
 
   server.registerTool(
     "list_templates",
     {
       title: "List templates",
-      description: "Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, base, minimal) and the organization's own. Pass a name as create_sandbox's template.",
+      description: "Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner, base, minimal) and the organization's own. Pass a name as create_sandbox's template.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
@@ -122,7 +210,7 @@ export function createServer(opts: ServerOptions = {}) {
     },
     async (a) => {
       try {
-        if (!a.sandboxId && !current) return text("No current sandbox.", true);
+        if (!a.sandboxId && !(await load())) return text("No current sandbox.", true);
         return json(await (await sandbox(a.sandboxId)).report());
       } catch (e) {
         return failure(e);
@@ -134,15 +222,17 @@ export function createServer(opts: ServerOptions = {}) {
     "create_sandbox",
     {
       title: "Start a sandbox",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
       description: "Starts a new sandbox and makes it the current one. Returns its id and settings.",
       inputSchema: {
         name: z.string().optional(),
-        template: z.string().optional().describe("base (default), or one of ours: minimal, code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres. Or one of your own by name or id (see list_templates)"),
+        template: z.string().optional().describe("base (default), or one of ours: minimal, code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner. Or one of your own by name or id (see list_templates)"),
         cpus: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8), z.literal(16)]).optional().describe("vCPUs; the plan sets the maximum"),
-        memoryMb: z.number().int().optional().describe("Memory in MB, a multiple of 256"),
+        memoryMb: z.number().int().optional().describe("Memory in MB, a multiple of 256 (default 2048)"),
+        cpuClass: z.enum(["standard", "performance"]).optional().describe("standard (default) or performance; the plan decides which you can use"),
         timeoutSec: z.number().int().min(10).optional().describe("Session length in seconds"),
         region: z.string().optional().describe("Region code, e.g. us-virginia or eu-frankfurt"),
-        egress: z.enum(["deny", "allowlist", "open"]).optional().describe("Network mode"),
+        egress: z.enum(["deny", "allowlist", "open"]).optional().describe("Network mode. Left out: your organization's default network from the Rules page"),
         allow: z.array(z.string()).optional().describe("Domains, IPs or CIDR ranges to allow (allowlist mode)"),
         snapshotId: z.string().optional().describe("Start with this snapshot's files"),
         secrets: z.array(z.string()).optional().describe("Names of stored secrets the sandbox may use without holding them"),
@@ -157,19 +247,20 @@ export function createServer(opts: ServerOptions = {}) {
           template: a.template,
           cpus: a.cpus,
           memoryMb: a.memoryMb,
+          cpuClass: a.cpuClass,
           secrets: a.secrets,
           timeoutSec: a.timeoutSec ?? defaults.timeoutSec,
           region: a.region,
           snapshotId: a.snapshotId,
           durable: a.durable,
           egress: a.egress || a.allow ? { mode: a.egress ?? "allowlist", allow: a.allow } : defaults.egress,
-          metadata: { startedBy: "mcp" },
+          metadata: startedBy(),
         });
         if (!a.durable) started.set(s.id, s);
         known.set(s.id, s);
-        current = s.id;
+        await setCurrent(s.id);
         const i = s.info;
-        return json({ id: i.id, status: i.status, region: i.region, cpus: i.cpus, memoryMb: i.memoryMb, egress: i.egress, deadlineAt: i.deadlineAt });
+        return json(sandboxView(i));
       } catch (e) {
         return failure(e);
       }
@@ -178,11 +269,27 @@ export function createServer(opts: ServerOptions = {}) {
 
   server.registerTool(
     "list_sandboxes",
-    { title: "List sandboxes", description: "Lists the organization's sandboxes.", inputSchema: { status: z.enum(["running", "paused", "stopped"]).optional() }, annotations: { readOnlyHint: true } },
+    {
+      title: "List sandboxes",
+      description: "Lists the organization's sandboxes, newest first: running and paused ones unless you ask for another status. Up to 20 by default.",
+      inputSchema: {
+        status: z.enum(["running", "paused", "stopped", "all"]).optional().describe("Default: running and paused"),
+        limit: z.number().int().min(1).max(100).optional().describe("Default 20"),
+      },
+      annotations: { readOnlyHint: true },
+    },
     async (a) => {
       try {
-        const rows = await qr().list(a.status);
-        return json(rows.map((s) => ({ id: s.id, name: s.name, status: s.status, region: s.region, createdAt: s.createdAt, current: s.id === current || undefined })));
+        const limit = a.limit ?? 20;
+        const rows = a.status && a.status !== "all" ? await qr().list(a.status) : await qr().list();
+        const live = a.status ? rows : rows.filter((s) => s.status !== "stopped" && s.status !== "error");
+        const cur = await load();
+        return json({
+          sandboxes: live.slice(0, limit).map((s) => ({ id: s.id, name: s.name, status: s.status, region: s.region, createdAt: s.createdAt, current: s.id === cur || undefined })),
+          shown: Math.min(limit, live.length),
+          total: live.length,
+          note: live.length > limit ? `${live.length - limit} more; raise limit to see them` : undefined,
+        });
       } catch (e) {
         return failure(e);
       }
@@ -193,6 +300,7 @@ export function createServer(opts: ServerOptions = {}) {
     "run_command",
     {
       title: "Run a shell command",
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       description:
         "Runs a shell command in the sandbox and returns exit code, stdout and stderr. Use background: true for servers and other long-running programs; read them later with get_command.",
       inputSchema: {
@@ -249,11 +357,24 @@ export function createServer(opts: ServerOptions = {}) {
 
   server.registerTool(
     "stop_command",
-    { title: "Stop a command", description: "Stops a background command.", inputSchema: { executionId: z.string() } },
+    {
+      title: "Stop a command",
+      description:
+        "Stops a background command and everything it started (SIGTERM to its process group). Waits up to 10 seconds for it to end and returns its final state; status stopping means it hasn't ended yet, so check again with get_command.",
+      inputSchema: { executionId: z.string() },
+      annotations: { readOnlyHint: false, destructiveHint: true },
+    },
     async (a) => {
       try {
-        const e = await qr().request<Execution>("POST", `/executions/${encodeURIComponent(a.executionId)}/kill`, { signal: "TERM" });
-        return json(execView(e));
+        const id = encodeURIComponent(a.executionId);
+        let e = await qr().request<Execution>("POST", `/executions/${id}/kill`, { signal: "TERM" });
+        for (let i = 0; i < 10 && e.status === "running"; i++) {
+          await new Promise((r) => setTimeout(r, 1000));
+          e = await qr().execution(a.executionId);
+        }
+        if (e.status === "running")
+          return json({ status: "stopping", signal: "TERM", executionId: e.id, note: "Signal sent; it hasn't ended yet. Check with get_command." });
+        return json({ ...execView(e), signal: "TERM" });
       } catch (e) {
         return failure(e);
       }
@@ -264,6 +385,7 @@ export function createServer(opts: ServerOptions = {}) {
     "run_code",
     {
       title: "Run Python",
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       description:
         "Runs Python in a notebook-style kernel in the sandbox. Variables, imports and loaded data persist between calls. Returns printed output, the last expression's value and any error. Figures from matplotlib come back as images.",
       inputSchema: { sandboxId: sid, code: z.string() },
@@ -302,7 +424,7 @@ export function createServer(opts: ServerOptions = {}) {
 
   server.registerTool(
     "write_file",
-    { title: "Write a file", description: "Creates or replaces a text file in the sandbox.", inputSchema: { sandboxId: sid, path: z.string(), content: z.string() } },
+    { title: "Write a file", description: "Creates or replaces a text file in the sandbox.", inputSchema: { sandboxId: sid, path: z.string(), content: z.string() }, annotations: { readOnlyHint: false, destructiveHint: true } },
     async (a) => {
       try {
         const r = await (await sandbox(a.sandboxId)).files.write(a.path, a.content);
@@ -330,6 +452,7 @@ export function createServer(opts: ServerOptions = {}) {
     "expose_port",
     {
       title: "Share a web server",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
       description:
         "Gives a port a readable preview address (https://<name>-<6 characters>.quietrobot.dev). Private (default): give people shareUrl, a short link that signs a browser in and lands on the clean address. Public: anyone with the URL. Set name to pick the words of the address, and expiresIn or expiresAt to have it stop answering then. Start the server first, bound to 0.0.0.0.",
       inputSchema: {
@@ -347,7 +470,7 @@ export function createServer(opts: ServerOptions = {}) {
     async (a) => {
       try {
         if (a.expiresIn !== undefined && a.expiresAt !== undefined) return text("Error: give expiresIn or expiresAt, not both", true);
-        const p = await (await sandbox(a.sandboxId)).ports.expose(a.port, a.public ? "public" : "private", { name: a.name, expiresIn: a.expiresIn, expiresAt: a.expiresAt });
+        const p = await (await sandbox(a.sandboxId)).ports.expose(a.port, a.public ? "public" : "private", { expiresIn: a.expiresIn, expiresAt: a.expiresAt, name: a.name });
         // A private port's shareUrl is the link to give people; url alone asks them to sign in.
         return json({ shareUrl: p.shareUrl ?? undefined, url: p.url, access: p.access, expiresAt: p.expiresAt ?? undefined });
       } catch (e) {
@@ -358,10 +481,57 @@ export function createServer(opts: ServerOptions = {}) {
 
   server.registerTool(
     "snapshot_sandbox",
-    { title: "Save a snapshot", description: "Saves a copy of the sandbox's files. Start new sandboxes from it, or rewind to it.", inputSchema: { sandboxId: sid, name: z.string().optional() } },
+    { title: "Save a snapshot", description: "Saves a copy of the sandbox's files. Start new sandboxes from it, or rewind to it.", inputSchema: { sandboxId: sid, name: z.string().optional() }, annotations: { readOnlyHint: false, destructiveHint: false } },
     async (a) => {
       try {
         return json(await (await sandbox(a.sandboxId)).snapshot(a.name));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "list_snapshots",
+    {
+      title: "List snapshots",
+      description:
+        "Lists the organization's saved snapshots, newest first, with their size and the sandbox each came from. Snapshots outlive their sandbox, so clean up the ones you no longer need with delete_snapshot.",
+      inputSchema: {
+        sandboxId: z.string().optional().describe("Only snapshots taken from this sandbox"),
+        limit: z.number().int().min(1).max(100).optional().describe("Default 20"),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        const all = await qr().snapshots();
+        const rows = a.sandboxId ? all.filter((x) => x.sourceSandboxId === a.sandboxId) : all;
+        const limit = a.limit ?? 20;
+        return json({
+          snapshots: rows.slice(0, limit).map((x) => ({ id: x.id, name: x.name, status: x.status, sizeBytes: x.sizeBytes, sourceSandboxId: x.sourceSandboxId, createdAt: x.createdAt })),
+          shown: Math.min(limit, rows.length),
+          total: rows.length,
+          note: rows.length > limit ? `${rows.length - limit} more; raise limit to see them` : undefined,
+        });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "delete_snapshot",
+    {
+      title: "Delete a snapshot",
+      description: "Deletes a saved snapshot for good. Sandboxes already started from it keep their files. Only delete snapshots you made or were asked to remove.",
+      inputSchema: { snapshotId: z.string() },
+      annotations: { readOnlyHint: false, destructiveHint: true },
+    },
+    async (a) => {
+      try {
+        const r = await qr().deleteSnapshot(a.snapshotId);
+        return json({ deleted: true, id: r.id ?? a.snapshotId });
       } catch (e) {
         return failure(e);
       }
@@ -384,14 +554,14 @@ export function createServer(opts: ServerOptions = {}) {
     },
     async (a) => {
       try {
-        if (!a.sandboxId && !current) return text("No current sandbox.", true);
+        if (!a.sandboxId && !(await load())) return text("No current sandbox.", true);
         const s = await sandbox(a.sandboxId);
         const copy = await s.resize({ cpus: a.cpus, memoryMb: a.memoryMb, cpuClass: a.cpuClass });
         const wasOurs = started.delete(s.id);
         known.delete(s.id);
         if (wasOurs) started.set(copy.id, copy);
         known.set(copy.id, copy);
-        current = copy.id;
+        await setCurrent(copy.id);
         return json({ previousId: s.id, id: copy.id, status: copy.info.status, cpus: copy.info.cpus, memoryMb: copy.info.memoryMb, cpuClass: copy.info.cpuClass });
       } catch (e) {
         return failure(e);
@@ -403,13 +573,15 @@ export function createServer(opts: ServerOptions = {}) {
     "rewind_sandbox",
     {
       title: "Rewind to a snapshot",
-      description: "Puts the sandbox's files back as they were in a snapshot (the latest by default). Useful to undo a failed attempt.",
+      annotations: { readOnlyHint: false, destructiveHint: true },
+      description:
+        "Puts the sandbox's files back as they were in a snapshot (the latest by default). Useful to undo a failed attempt. Running programs keep running, except template services such as Postgres, which are stopped for the rewind and started again.",
       inputSchema: { sandboxId: sid, snapshotId: z.string().optional(), saveCurrent: z.boolean().optional() },
     },
     async (a) => {
       try {
         const r = await (await sandbox(a.sandboxId)).rewind({ snapshotId: a.snapshotId, saveCurrent: a.saveCurrent });
-        return json({ status: r.sandbox.status, savedSnapshot: r.savedSnapshot?.id });
+        return json({ sandboxId: r.sandbox.id, snapshotId: a.snapshotId ?? "latest", status: r.sandbox.status, savedSnapshot: r.savedSnapshot?.id, restarted: r.restarted, warnings: r.warnings });
       } catch (e) {
         return failure(e);
       }
@@ -421,15 +593,15 @@ export function createServer(opts: ServerOptions = {}) {
     ["resume_sandbox", "Resume a sandbox", "Resumes a paused sandbox."],
     ["destroy_sandbox", "Destroy a sandbox", "Stops the sandbox and deletes it. Its files are gone unless snapshotted."],
   ] as const) {
-    server.registerTool(name, { title, description: act, inputSchema: { sandboxId: sid }, annotations: name === "destroy_sandbox" ? { destructiveHint: true } : undefined }, async (a) => {
+    server.registerTool(name, { title, description: act, inputSchema: { sandboxId: sid }, annotations: name === "destroy_sandbox" ? { readOnlyHint: false, destructiveHint: true } : { readOnlyHint: false, destructiveHint: false } }, async (a) => {
       try {
-        if (!a.sandboxId && !current) return text("No current sandbox.", true);
+        if (!a.sandboxId && !(await load())) return text("No current sandbox.", true);
         const s = await sandbox(a.sandboxId);
         const info = name === "pause_sandbox" ? await s.pause() : name === "resume_sandbox" ? await s.resume() : await s.destroy();
         if (name === "destroy_sandbox") {
           started.delete(s.id);
           known.delete(s.id);
-          if (current === s.id) current = undefined;
+          if (current === s.id) await setCurrent(undefined);
         }
         return json({ id: info.id, status: info.status });
       } catch (e) {

@@ -173,8 +173,17 @@ def client(code):
     s = _ensure_server()
     s.sendall(code.encode())
     s.shutdown(socket.SHUT_WR)
-    sys.stdout.write(_recv_all(s).decode() + "\n")
+    out = _recv_all(s).decode()
     s.close()
+    sys.stdout.write(out + "\n")
+    sys.stdout.flush()
+    # A cell that raised exits 1, so the sandbox's audit log counts it as a
+    # failed command. The JSON line above still carries the error.
+    try:
+        if json.loads(out).get("error"):
+            sys.exit(1)
+    except ValueError:
+        pass
 
 
 if __name__ == "__main__":

@@ -190,6 +190,17 @@ export interface VolumeInfo {
   [k: string]: unknown;
 }
 
+/** What rewind() did. */
+export interface RewindResult {
+  sandbox: SandboxInfo;
+  /** With saveCurrent: the files as they were just before, to rewind back to. */
+  savedSnapshot: SnapshotInfo | null;
+  /** Template services (such as Postgres) stopped for the rewind and started again. */
+  restarted?: string[];
+  /** A service that didn't start again, and the command that starts it. */
+  warnings?: string[];
+}
+
 export interface PortInfo {
   port: number;
   access: "private" | "public";
@@ -739,10 +750,10 @@ export class Terminal extends Process {
   }
 }
 
-const KERNEL = "~/.qr/kernel1.py";
+const KERNEL = "~/.qr/kernel2.py";
+const NO_KERNEL = "QR_NO_KERNEL";
 
 export class Sandbox {
-  private kernelReady = false;
 
   constructor(private client: Sandboxes, public info: SandboxInfo) {}
 
@@ -826,17 +837,21 @@ export class Sandbox {
    * and any matplotlib figures as PNG.
    */
   async runCode(code: string, opts: ExecOptions = {}): Promise<CodeRun> {
-    if (!this.kernelReady) {
+    let tag = "QR_CELL";
+    while (code.includes(tag)) tag += "_";
+    const cell = `[ -f ${KERNEL} ] || { echo ${NO_KERNEL}; exit 0; }; python3 ${KERNEL} run <<'${tag}'\n${code}\n${tag}`;
+    // One command per cell: the cell runs straight away, and the kernel file
+    // is copied in only when the sandbox doesn't have it yet. A cell that
+    // raises exits 1, so the audit log counts it as failed.
+    let e = await this.exec(cell, { timeoutMs: 300_000, ...opts });
+    if (e.status === "completed" && (e.stdout ?? "").trim() === NO_KERNEL) {
       await this.exec(`mkdir -p ~/.qr && echo '${KERNEL_B64}' | base64 -d > ${KERNEL}.tmp && mv ${KERNEL}.tmp ${KERNEL}`, {
         waitForApproval: opts.waitForApproval,
         approvalTimeoutMs: opts.approvalTimeoutMs,
         onPending: opts.onPending,
       });
-      this.kernelReady = true;
+      e = await this.exec(cell, { timeoutMs: 300_000, ...opts });
     }
-    let tag = "QR_CELL";
-    while (code.includes(tag)) tag += "_";
-    const e = await this.exec(`python3 ${KERNEL} run <<'${tag}'\n${code}\n${tag}`, { timeoutMs: 300_000, ...opts });
     const line = (e.stdout ?? "").trim().split("\n").pop() ?? "";
     let r: Omit<CodeRun, "execution">;
     try {
@@ -850,7 +865,7 @@ export class Sandbox {
 
   /** Starts a fresh kernel for runCode(): variables are cleared. */
   async restartCode(): Promise<void> {
-    if (this.kernelReady) await this.exec(`python3 ${KERNEL} restart`);
+    await this.exec(`[ ! -f ${KERNEL} ] || python3 ${KERNEL} restart`);
   }
 
   readonly files = {
@@ -976,19 +991,30 @@ export class Sandbox {
   async resize(size: { cpuClass?: CreateOptions["cpuClass"]; cpus?: CreateOptions["cpus"]; memoryMb?: number }): Promise<Sandbox> {
     if (!size.cpuClass && !size.cpus && !size.memoryMb) throw new Error("resize: give cpuClass, cpus or memoryMb");
     const wasPaused = (await this.refresh()).status === "paused";
-    const r = await this.fork({ name: this.info.name ?? undefined, cpuClass: size.cpuClass, cpus: size.cpus, memoryMb: size.memoryMb });
-    const copy = r.sandboxes[0];
-    if (!copy) throw new Error("resize: the resized copy couldn't be started; the original is unchanged");
+    const fork = () => this.fork({ name: this.info.name ?? undefined, cpuClass: size.cpuClass, cpus: size.cpus, memoryMb: size.memoryMb });
+    let copy: Sandbox | undefined;
+    try {
+      // A copy that fails to boot is tried once more before giving up.
+      copy = (await fork().catch((e) => (e instanceof SandboxesError && e.code === "start_failed" ? fork() : Promise.reject(e)))).sandboxes[0];
+    } catch (e) {
+      // The failed copy is left in status error; the sandbox being resized is untouched.
+      const why = e instanceof SandboxesError ? `${e.code}: ${e.message}` : e instanceof Error ? e.message : String(e);
+      throw new SandboxesError(
+        e instanceof SandboxesError ? e.status : 502,
+        "resize_failed",
+        `The resized copy couldn't be started (${why}). ${this.id} is unchanged and still ${(await this.refresh().catch(() => this.info)).status}; try the resize again.`,
+      );
+    }
+    if (!copy) throw new SandboxesError(502, "resize_failed", `The resized copy couldn't be started. ${this.id} is unchanged; try the resize again.`);
     await this.destroy();
     if (wasPaused) await copy.pause();
     return copy;
   }
 
   /** Puts the files back as they were in a snapshot (the latest one by default). saveCurrent keeps a snapshot of now first. */
-  async rewind(opts: { snapshotId?: string; saveCurrent?: boolean } = {}): Promise<{ sandbox: SandboxInfo; savedSnapshot: SnapshotInfo | null }> {
-    const r = await this.client.request<{ sandbox: SandboxInfo; savedSnapshot: SnapshotInfo | null }>("POST", this.path("/rewind"), opts);
+  async rewind(opts: { snapshotId?: string; saveCurrent?: boolean } = {}): Promise<RewindResult> {
+    const r = await this.client.request<RewindResult>("POST", this.path("/rewind"), opts);
     this.info = r.sandbox;
-    this.kernelReady = false;
     return r;
   }
 
