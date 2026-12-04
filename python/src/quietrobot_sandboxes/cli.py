@@ -9,6 +9,10 @@
     qr expose sbx_123 3000                # a preview URL for a web server
     qr link sbx_123 3000 --expires 1h     # a private link that stops working in an hour
     qr run --upload . -- npm test         # start, upload, run, clean up
+    qr graph simulate fix.json            # what a graph will cost before it runs
+    qr run start fix.json --wait          # run a graph, print its steps as they happen
+    qr flows create --recipe fix-until-pass   # save a flow from a recipe (qr recipes list)
+    qr flows run flw_123 --wait           # run a saved flow
     qr rm sbx_123
 
 Add --json to any command for machine-readable output.
@@ -571,6 +575,234 @@ def cmd_run(qr: Sandboxes, a: argparse.Namespace) -> int:
     return code
 
 
+# -- loops and graphs ----------------------------------------------------------
+
+#: `qr run ACTION ...` manages graph runs; any other `qr run` runs a command.
+RUN_ACTIONS = ("start", "list", "ls", "show", "cancel")
+
+
+def _graph_args(c: argparse.ArgumentParser) -> None:
+    c.add_argument("file", nargs="?", help="a graph as JSON (or - for stdin)")
+    c.add_argument("--recipe", metavar="ID", help="a recipe instead of a file (qr recipes list)")
+    c.add_argument("--flow", metavar="ID", help="a saved flow instead of a file (qr flows list)")
+    c.add_argument("--template", metavar="ID", help="the old name for --recipe")
+    _guard_args(c)
+
+
+def _guard_args(c: argparse.ArgumentParser) -> None:
+    c.add_argument("--max-loops", type=int, help="guard: stop after this many loops (default 5)")
+    c.add_argument("--time-sec", type=int, help="guard: stop after this many seconds (default 300)")
+    c.add_argument("--budget", type=float, metavar="DOLLARS", help="guard: stop once it has spent this much (default 0.25)")
+    c.add_argument("--cpu-class", choices=["standard", "performance"])
+    c.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16])
+    c.add_argument("--memory-mb", type=int)
+
+
+def _graph_file(path: str) -> dict:
+    """A file holds a graph, or {"graph": ..., "guards": ..., ...}. Returns the
+    second shape either way."""
+    data = json.load(sys.stdin if path == "-" else open(path))
+    if isinstance(data, dict) and "graph" in data and "nodes" not in data:
+        return data
+    return {"graph": data}
+
+
+def _guards_size(a: argparse.Namespace, guards: Optional[dict] = None) -> dict:
+    """{guards, size} from the flags, on top of the guards a file gave."""
+    guards = dict(guards or {})
+    for key, val in (("maxLoops", a.max_loops), ("timeSec", a.time_sec), ("budgetUsd", a.budget)):
+        if val is not None:
+            guards[key] = val
+    size = {k: v for k, v in (("cpuClass", a.cpu_class), ("cpus", a.cpus), ("memoryMb", a.memory_mb)) if v is not None}
+    return {"guards": guards or None, "size": size or None}
+
+
+def _graph_source(a: argparse.Namespace) -> dict:
+    """{graph | recipe | flow | template, guards, size} from a file or --recipe,
+    --flow or --template, and the flags."""
+    if sum(bool(v) for v in (a.file, a.recipe, a.flow, a.template)) != 1:
+        raise SystemExit("qr: give a graph file, --recipe ID or --flow ID")
+    out: dict = {"recipe": a.recipe, "flow": a.flow, "template": a.template}
+    data = _graph_file(a.file) if a.file else {}
+    if a.file:
+        out["graph"] = data["graph"]
+    out.update(_guards_size(a, data.get("guards")))
+    return out
+
+
+def _usd(v: Any) -> str:
+    return "-" if v is None else f"${v:.4f}"
+
+
+def _secs(v: Any) -> str:
+    return "-" if v is None else f"{v:.0f}s" if v >= 10 else f"{v:.1f}s"
+
+
+def _forecast_text(f: dict) -> str:
+    c, t, lo, o = f.get("costUsd") or {}, f.get("seconds") or {}, f.get("loops") or {}, f.get("outcomes") or {}
+    n = f.get("trials") or sum(o.values()) or 1
+    pct = lambda k: f"{100 * (o.get(k) or 0) / n:.0f}%"  # noqa: E731
+    lines = [
+        f"Forecast from {f.get('trials')} simulated runs:",
+        f"  cost     p50 {_usd(c.get('p50'))}  p90 {_usd(c.get('p90'))}  max {_usd(c.get('max'))}",
+        f"  time     p50 {_secs(t.get('p50'))}  p90 {_secs(t.get('p90'))}",
+        f"  loops    mean {lo.get('mean')}  p90 {lo.get('p90')}",
+        f"  outcome  done {pct('done')}  failed {pct('failed')}  stopped by a guard {pct('guard')}",
+        f"  worst case {_usd(f.get('worstCaseUsd'))}: {f.get('worstCaseWhy') or '-'}",
+    ]
+    hits = {k: v for k, v in (f.get("guardHits") or {}).items() if v}
+    if hits:
+        lines.append("  guards hit  " + "  ".join(f"{k} {100 * v:.0f}%" for k, v in hits.items()))
+    return "\n".join(lines)
+
+
+def _step_line(s: dict) -> str:
+    ms = s.get("durationMs")
+    took = _secs(ms / 1000) if ms is not None else ""
+    cost = _usd(s["costUsd"]) if s.get("costUsd") is not None else ""
+    msg = (s.get("message") or "").splitlines()[0] if s.get("message") else ""
+    return f"  {s.get('seq', ''):>3}  {s.get('node', ''):<14} {s.get('status', ''):<8} {took:>6} {cost:>8}  {msg}".rstrip()
+
+
+def _run_line(r: dict) -> str:
+    why = f" ({r['stopReason']})" if r.get("stopReason") else f" ({r['error']})" if r.get("error") else ""
+    return (f"{r['id']:<28} {r.get('status', ''):<9} loops {r.get('loops', 0):<3} {_usd(r.get('costUsd')):>8} "
+            f"{_secs(r.get('elapsedSec')):>6}  {r.get('name') or ''}{why}")
+
+
+def _run_exit(r: dict) -> int:
+    return 0 if r.get("status") == "done" else 1
+
+
+def cmd_graph(qr: Sandboxes, a: argparse.Namespace) -> int:
+    if a.action == "templates":
+        ts = qr.graphs.templates()
+        lines = []
+        for t in ts:
+            g = t.get("guards") or {}
+            lines.append(f"{t['id']:<22} {t.get('name') or (t.get('graph') or {}).get('name') or ''}")
+            if t.get("description"):
+                lines.append(f"  {t['description']}")
+            lines.append(f"  {_guards_text(g)}")
+        _print(a, ts, "\n".join(lines) or "none")
+        return 0
+    r = qr.graphs.simulate(**_graph_source(a))
+    _print(a, r, _forecast_text(r.get("forecast") or {}))
+    return 0
+
+
+def run_parser() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--json", action="store_true", help="print JSON")
+    common.add_argument("--api-key", help="defaults to $QR_API_KEY")
+    common.add_argument("--base-url", help="defaults to $QR_BASE_URL or the hosted service")
+    p = argparse.ArgumentParser(prog="qr run", description="Runs of a graph. (qr run -- CMD runs a command in a new sandbox.)")
+    sub = p.add_subparsers(dest="action", required=True)
+    st = sub.add_parser("start", parents=[common], help="start a run of a graph file, a recipe or a saved flow")
+    _graph_args(st)
+    st.add_argument("--wait", action="store_true", help="print its steps as they happen until it ends")
+    st.add_argument("--meta", action="append", metavar="KEY=VALUE")
+    ls = sub.add_parser("list", aliases=["ls"], parents=[common], help="recent runs, newest first")
+    ls.add_argument("--limit", type=int)
+    sh = sub.add_parser("show", parents=[common], help="a run and its steps")
+    sh.add_argument("id")
+    sh.add_argument("--wait", action="store_true", help="follow it until it ends")
+    sub.add_parser("cancel", parents=[common], help="stop a run").add_argument("id")
+    return p
+
+
+def _follow(qr: Sandboxes, a: argparse.Namespace, run_id: str) -> int:
+    if not a.json:
+        print("  seq  step           status     took     cost  message")
+    r = qr.runs.wait(run_id, on_step=None if a.json else (lambda s, _r: print(_step_line(s), flush=True)))
+    _print(a, r, _run_line(r))
+    return _run_exit(r)
+
+
+def cmd_graph_run(qr: Sandboxes, a: argparse.Namespace) -> int:
+    if a.action == "start":
+        r = qr.runs.create(**_graph_source(a), metadata=_kv(a.meta, "--meta"))
+        if a.wait:
+            print(f"qr: started {r['id']}", file=sys.stderr)
+            return _follow(qr, a, r["id"])
+        _print(a, r, r["id"])
+        return 0
+    if a.action in ("list", "ls"):
+        rows = qr.runs.list(a.limit)
+        _print(a, rows, "\n".join(_run_line(r) for r in rows) or "no runs yet")
+        return 0
+    if a.action == "cancel":
+        r = qr.runs.cancel(a.id)
+        _print(a, r, _run_line(r))
+        return 0
+    if a.wait:
+        return _follow(qr, a, a.id)
+    r = qr.runs.get(a.id)
+    steps = r.get("steps") or []
+    _print(a, r, "\n".join([_run_line(r)] + [_step_line(s) for s in steps]))
+    return _run_exit(r) if r.get("status") in ("done", "failed", "stopped", "cancelled") else 0
+
+
+# -- flows and recipes ---------------------------------------------------------
+
+
+def _guards_text(g: dict) -> str:
+    return f"guards: {g.get('maxLoops')} loops, {g.get('timeSec')} s, ${g.get('budgetUsd')}"
+
+
+def _flow_line(f: dict) -> str:
+    steps = f["steps"] if "steps" in f else len((f.get("graph") or {}).get("nodes") or [])
+    made = f"  (from {f['recipe']})" if f.get("recipe") else ""
+    return f"{f['id']:<22} {'ready' if f.get('runnable') else 'draft':<6} {steps:>2} steps  {f.get('name') or ''}{made}"
+
+
+def cmd_recipes(qr: Sandboxes, a: argparse.Namespace) -> int:
+    rs = qr.recipes.list()
+    lines = []
+    for r in rs:
+        lines.append(f"{r['id']:<22} {r.get('category') or '':<8} {r.get('name') or ''}")
+        if r.get("description"):
+            lines.append(f"  {r['description']}")
+        lines.append(f"  {_guards_text(r.get('guards') or {})}")
+    _print(a, rs, "\n".join(lines) or "none")
+    return 0
+
+
+def cmd_flows(qr: Sandboxes, a: argparse.Namespace) -> int:
+    if a.action in ("list", "ls"):
+        rows = qr.flows.list()
+        _print(a, rows, "\n".join(_flow_line(f) for f in rows) or "no flows yet (qr flows create --recipe ID)")
+        return 0
+    if a.action == "create":
+        if a.file and a.recipe:
+            raise SystemExit("qr: give a graph file or --recipe ID, not both")
+        data = _graph_file(a.file) if a.file else {}
+        f = qr.flows.create(data.get("graph"), recipe=a.recipe, name=a.name or data.get("name"), guards=data.get("guards"), layout=data.get("layout"))
+        if not f.get("runnable") and f.get("problem"):
+            print(f"qr: saved as a draft: {f['problem']}", file=sys.stderr)
+        _print(a, f, f["id"])
+        return 0
+    if a.action == "run":
+        r = qr.flows.run(a.id, metadata=_kv(a.meta, "--meta"), **_guards_size(a))
+        if a.wait:
+            print(f"qr: started {r['id']}", file=sys.stderr)
+            return _follow(qr, a, r["id"])
+        _print(a, r, r["id"])
+        return 0
+    if a.action in ("delete", "rm"):
+        _print(a, qr.flows.delete(a.id), f"{a.id} deleted")
+        return 0
+    f = qr.flows.get(a.id)
+    g = f.get("graph") or {}
+    lines = [_flow_line(f)]
+    if f.get("problem"):
+        lines.append(f"  can't run yet: {f['problem']}")
+    lines.append(f"  {_guards_text(f.get('guards') or {})}")
+    lines += [f"  {n.get('id', ''):<14} {n.get('kind') or 'run':<8} {n.get('label') or ''}".rstrip() for n in g.get("nodes") or []]
+    _print(a, f, "\n".join(lines))
+    return 0
+
+
 def parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--json", action="store_true", help="print JSON")
@@ -628,7 +860,8 @@ def parser() -> argparse.ArgumentParser:
     e.add_argument("--stdin", metavar="FILE", help="send a file (or - for this stdin) to the command")
     e.add_argument("--background", action="store_true", help="start it and print its execution id; read it with qr logs")
 
-    r = add("run", cmd_run, "start a sandbox, copy files in, run a command, copy results out, then destroy it")
+    r = add("run", cmd_run, "start a sandbox, copy files in, run a command, copy results out, then destroy it; "
+            "or qr run start|list|show|cancel for runs of a graph")
     create_args(r)
     r.add_argument("--upload", action="append", metavar="LOCAL[:REMOTE]", help="copy a file or folder in first (default folder: work); the command runs there")
     r.add_argument("--download", action="append", metavar="REMOTE[:LOCAL]", help="copy a file or folder out afterwards (repeatable)")
@@ -636,6 +869,30 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--timeout-ms", type=int, help="the command's time limit (default 10 minutes)")
     r.add_argument("--keep", action="store_true", help="don't destroy the sandbox afterwards")
     r.add_argument("cmd", nargs=argparse.REMAINDER, help="the command, after --")
+
+    gr = add("graph", cmd_graph, "loops and graphs: forecast the cost and time of a graph, a recipe or a flow")
+    gr.add_argument("action", choices=["templates", "simulate"], help="templates is the old name for qr recipes list")
+    _graph_args(gr)
+
+    fl = sub.add_parser("flows", aliases=["flow"], help="saved flows: list, get, create (from a graph file or a recipe), run, delete")
+    fl.set_defaults(fn=cmd_flows)
+    fa = fl.add_subparsers(dest="action", required=True)
+    fa.add_parser("list", aliases=["ls"], parents=[common], help="your flows, newest change first")
+    fa.add_parser("get", parents=[common], help="a flow and its steps (--json for its whole graph)").add_argument("id")
+    fc = fa.add_parser("create", parents=[common], help="save a new flow from a graph file or a recipe (blank with neither); prints its id")
+    fc.add_argument("file", nargs="?", help="a graph as JSON, or {graph, guards, layout, name} (or - for stdin)")
+    fc.add_argument("--recipe", metavar="ID", help="start from a recipe (qr recipes list)")
+    fc.add_argument("--name")
+    fr = fa.add_parser("run", parents=[common], help="run a flow; guards left out are the flow's")
+    fr.add_argument("id")
+    _guard_args(fr)
+    fr.add_argument("--wait", action="store_true", help="print its steps as they happen until it ends")
+    fr.add_argument("--meta", action="append", metavar="KEY=VALUE")
+    fa.add_parser("delete", aliases=["rm"], parents=[common], help="delete a flow and its versions (its runs stay)").add_argument("id")
+
+    rc = sub.add_parser("recipes", aliases=["recipe"], help="recipes: ready-made flows to start from")
+    rc.set_defaults(fn=cmd_recipes)
+    rc.add_subparsers(dest="action", required=True).add_parser("list", aliases=["ls"], parents=[common], help="the recipes, with their default guards")
 
     sh = add("shell", cmd_shell, "open an interactive terminal in a sandbox", ["terminal"])
     sh.add_argument("id")
@@ -747,7 +1004,14 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv: Optional[List[str]] = None) -> int:
     a = parser().parse_args(argv)
-    if a.command in ("exec", "run"):
+    if a.command == "run" and a.cmd and a.cmd[0] in RUN_ACTIONS:
+        outer = a
+        a = run_parser().parse_args(a.cmd)
+        a.fn = cmd_graph_run
+        a.json = a.json or outer.json
+        a.api_key = a.api_key or outer.api_key
+        a.base_url = a.base_url or outer.base_url
+    elif a.command in ("exec", "run"):
         if a.cmd and a.cmd[0] == "--":
             a.cmd = a.cmd[1:]
         if not a.cmd:

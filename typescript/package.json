@@ -38,7 +38,8 @@
   "sideEffects": false,
   "scripts": {
     "build": "tsc -p .",
-    "prepack": "tsc -p ."
+    "prepack": "tsc -p .",
+    "test": "tsc -p . && node --test test/*.test.mjs"
   },
   "publishConfig": {
     "access": "public"

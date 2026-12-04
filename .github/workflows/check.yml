@@ -30,6 +30,8 @@ jobs:
           npm install --no-audit --no-fund
           npm run build
           for d in typescript mcp ai; do (cd $d && npm pack --dry-run); done
+      - name: TypeScript SDK tests
+        run: npm test -w typescript
       - name: The GitHub Action's script parses
         run: bash -n action/run.sh
       - name: The agent plugins, marketplaces and skills agree
@@ -51,4 +53,4 @@ jobs:
           python -m build langgraph --outdir dist-lg
           python -m twine check --strict dist-lg/*
           /tmp/qr-venv/bin/pip install --quiet dist-lg/*.whl pytest
-          /tmp/qr-venv/bin/python -m pytest -q langgraph/tests
+          /tmp/qr-venv/bin/python -m pytest -q python/tests langgraph/tests
