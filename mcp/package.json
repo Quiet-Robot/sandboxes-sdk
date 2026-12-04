@@ -1,6 +1,6 @@
 {
   "name": "@quietrobot/sandboxes-mcp",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "MCP server for Quiet Robot Sandboxes: lets Claude Code, Cursor or any MCP client run code in governed sandboxes",
   "keywords": ["mcp", "model-context-protocol", "sandbox", "ai-agents", "code-execution", "quietrobot"],
   "homepage": "https://quietrobot.ai/sandboxes",
@@ -23,7 +23,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.0",
-    "@quietrobot/sandboxes": "^0.2.2",
+    "@quietrobot/sandboxes": "^0.2.3",
     "zod": "^4.0.0"
   },
   "devDependencies": {
