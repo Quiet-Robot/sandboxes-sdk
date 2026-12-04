@@ -1,6 +1,6 @@
 {
   "name": "@quietrobot/sandboxes-ai",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Quiet Robot Sandboxes tools for the Vercel AI SDK, OpenAI Agents SDK, LangChain, Mastra and ComputeSDK",
   "keywords": ["ai-sdk", "openai-agents", "langchain", "mastra", "computesdk", "sandbox", "tools", "quietrobot"],
   "homepage": "https://quietrobot.ai/sandboxes",
@@ -27,7 +27,7 @@
     "prepack": "tsc -p ."
   },
   "dependencies": {
-    "@quietrobot/sandboxes": "^0.2.1"
+    "@quietrobot/sandboxes": "^0.2.2"
   },
   "peerDependencies": {
     "zod": "^3.25.0 || ^4.0.0",
