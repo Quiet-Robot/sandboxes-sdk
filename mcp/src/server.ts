@@ -6,8 +6,9 @@
  * comes back as "waiting for approval" with its execution id rather than
  * blocking the client; the agent can check it with get_command.
  *
- * Sandboxes this server starts are destroyed when it exits, unless
- * QR_MCP_KEEP=1 or they were made durable.
+ * Sandboxes are saved by default: kept when this server exits, paused at
+ * their time limit and deleted after 72 hours unused. Ephemeral ones this
+ * server starts are destroyed when it exits, unless QR_MCP_KEEP=1.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CommandDeniedError, type Execution, Sandbox, Sandboxes, SandboxesError } from "@quietrobot/sandboxes";
@@ -91,7 +92,8 @@ function sandboxView(i: Sandbox["info"]) {
     memoryMb: i.memoryMb,
     egress: i.egress,
     deadlineAt: i.deadlineAt,
-    durable: i.durable || undefined,
+    // Saved (kept, deleted 72 hours after its last use) or ephemeral (deleted when it stops).
+    keep: i.durable ? "saved" : "ephemeral",
     fromSnapshotId: i.fromSnapshotId ?? undefined,
     warmStart: i.warmStart,
     image: x.image?.fingerprint ? x.image : undefined,
@@ -146,7 +148,7 @@ export function createServer(opts: ServerOptions = {}) {
     const want = id ?? (await load());
     if (!want) {
       const s = await qr().create({ ...defaults, metadata: startedBy() });
-      started.set(s.id, s);
+      if (!s.info.durable) started.set(s.id, s);
       known.set(s.id, s);
       await setCurrent(s.id);
       return s;
@@ -236,7 +238,12 @@ export function createServer(opts: ServerOptions = {}) {
         allow: z.array(z.string()).optional().describe("Domains, IPs or CIDR ranges to allow (allowlist mode)"),
         snapshotId: z.string().optional().describe("Start with this snapshot's files"),
         secrets: z.array(z.string()).optional().describe("Names of stored secrets the sandbox may use without holding them"),
-        durable: z.boolean().optional().describe("Keep its files through pauses and the time limit; not destroyed when this server exits"),
+        ephemeral: z
+          .boolean()
+          .optional()
+          .describe(
+            "Sandboxes are saved by default: files kept through pauses and the time limit, deleted after 72 hours unused (take a snapshot to keep them longer). true = a throwaway sandbox, deleted when it stops or when this server exits",
+          ),
       },
     },
     async (a) => {
@@ -252,11 +259,11 @@ export function createServer(opts: ServerOptions = {}) {
           timeoutSec: a.timeoutSec ?? defaults.timeoutSec,
           region: a.region,
           snapshotId: a.snapshotId,
-          durable: a.durable,
+          ...(a.ephemeral ? { ephemeral: true } : {}),
           egress: a.egress || a.allow ? { mode: a.egress ?? "allowlist", allow: a.allow } : defaults.egress,
           metadata: startedBy(),
         });
-        if (!a.durable) started.set(s.id, s);
+        if (!s.info.durable) started.set(s.id, s);
         known.set(s.id, s);
         await setCurrent(s.id);
         const i = s.info;

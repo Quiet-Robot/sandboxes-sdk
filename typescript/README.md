@@ -104,8 +104,12 @@ const fresh = await qr.create({ snapshotId: snap.id });
   `sbx.setTimeout(sec)`, `sbx.setEgress({...})`, `sbx.metrics(hours)`,
   `sbx.executions()`, `sbx.audit()`, `sbx.destroy()`.
 - Create options: `template`, `region`, `cpus`, `memoryMb`, `timeoutSec`,
-  `cpuClass`, `autoPauseSec`, `egress`, `secrets`, `env`, `snapshotId`, `name`, `durable`,
-  `ifExists`, `volumes`.
+  `cpuClass`, `autoPauseSec`, `egress`, `secrets`, `env`, `snapshotId`, `name`, `ephemeral`,
+  `durable`, `ifExists`, `volumes`.
+- Saved by default: a sandbox keeps its files through pauses and its time
+  limit, and is deleted 72 hours after its last use. Pass `ephemeral: true`
+  for a throwaway one that is deleted when it stops. Take a snapshot to keep
+  files longer.
 - Account: `qr.snapshots()`, `qr.deleteSnapshot(id)`, `qr.reservations()`,
   `qr.usage(days)`, `qr.audit()`, `qr.secrets`, `qr.volumes`, `qr.webhooks`.
 - Templates: start from one of ours with `template: "code-interpreter"` (or

@@ -103,8 +103,14 @@ export interface SandboxInfo {
   identity: { hosts: string[] };
   autoPauseSec: number | null;
   lastActiveAt: string | null;
-  /** Kept through pauses, the time limit and a lost host; ends only when destroyed. */
+  /**
+   * Saved (the default): kept through pauses, the time limit and a lost host,
+   * and deleted 72 hours after its last use or when destroyed. false: ephemeral,
+   * deleted when it stops.
+   */
   durable?: boolean;
+  /** Saved sandboxes only, while stopped: when it is deleted if nothing wakes it (ISO time). */
+  storage?: { tier: "hot" | "warm" | "cold" | null; sizeBytes: number | null; archivedAt: string | null; deletesAt?: string | null } | null;
   metadata: Record<string, string>;
   error: string | null;
   createdAt: string;
@@ -311,11 +317,16 @@ export interface CreateOptions {
   /** Set false to always boot a fresh VM rather than take a pre-started one. */
   pool?: boolean;
   /**
-   * Keep the files through pauses, the time limit and a lost host. Ends only
-   * when destroyed. A durable sandbox's name also works as its id.
+   * Sandboxes are saved by default: the files are kept through pauses, the
+   * time limit and a lost host, and the sandbox is deleted 72 hours after its
+   * last use (take a snapshot to keep files longer). A saved sandbox's name
+   * also works as its id. true insists on it (an error if it can't be saved);
+   * false is the same as ephemeral: true.
    */
   durable?: boolean;
-  /** Durable only: when the name is taken, "error" (default) or "return" that sandbox. */
+  /** Delete the sandbox and its files when it stops or reaches its time limit, for throwaway runs. */
+  ephemeral?: boolean;
+  /** Saved only: when the name is taken, "error" (default) or "return" that sandbox. */
   ifExists?: "error" | "return";
   /**
    * Network rules. allow and deny take domains (pypi.org, *.github.com), IP
@@ -500,7 +511,7 @@ export class Sandboxes {
     return new Sandbox(this, await this.request<SandboxInfo>("POST", "/sandboxes", opts));
   }
 
-  /** A sandbox by id, or by name for a durable one. */
+  /** A sandbox by id, or by name for a saved one. */
   async get(id: string): Promise<Sandbox> {
     return new Sandbox(this, await this.request<SandboxInfo>("GET", `/sandboxes/${enc(id)}`));
   }
