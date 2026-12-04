@@ -390,9 +390,11 @@ export interface TerminalOptions extends ApprovalOptions {
  * What a step does. run: a shell command. code: a script. model: asks a model
  * with your own key. branch: a yes or no check that picks the pass or fail
  * edge. approval: waits for a person. wait: pauses. fork: copies the sandbox
- * into lanes. judge: keeps the best lane. end: a place for edges to finish.
+ * into lanes. judge: keeps the best lane. merge: brings every lane's changed
+ * files back into one sandbox. flow: runs another saved flow as one step (a
+ * subflow). end: a place for edges to finish.
  */
-export type GraphNodeKind = "run" | "code" | "model" | "branch" | "approval" | "wait" | "fork" | "judge" | "end";
+export type GraphNodeKind = "run" | "code" | "model" | "branch" | "approval" | "wait" | "fork" | "judge" | "merge" | "flow" | "end";
 
 /** A step of a graph. */
 export interface GraphNode {
@@ -406,7 +408,7 @@ export interface GraphNode {
   /** run: files written before the command, path to text. */
   files?: Record<string, string>;
   timeoutMs?: number;
-  /** The lane it runs in ("A", "B", ...) after a fork; the main sandbox otherwise. */
+  /** The lane it runs in ("A", "B", ...) after a fork; the main sandbox otherwise. A fork with a lane here copies that lane (lanes within a lane). */
   sandbox?: string;
   /** false skips the checkpoint saved after it passes (branch, approval and wait save none by default). */
   checkpoint?: boolean;
@@ -456,6 +458,28 @@ export interface GraphNode {
   /** judge: the key read from each lane's last JSON line, and which value wins. */
   metric?: string;
   best?: "min" | "max";
+  /**
+   * merge: the folders or files to bring back, relative to the home folder
+   * (everything when left out; .git, node_modules and caches never). Lanes
+   * must all pass (need "all", the default) or the ones that passed are
+   * merged ("any"). onConflict, when two lanes changed one file differently:
+   * "fail" (the default: nothing is copied), "last" (the later lane wins) or
+   * "both" (the others' copies go next to it as path.<lane>).
+   */
+  paths?: string[];
+  onConflict?: "fail" | "last" | "both";
+  need?: "all" | "any";
+  /**
+   * flow: the saved flow to run as this step (its id), and the version to
+   * pin (the latest when left out). input is what its prompts see as
+   * {{input}} and its commands as .qr/input.txt. It runs in this step's
+   * sandbox under the run's guards and policy.
+   */
+  flow?: string;
+  version?: number;
+  input?: string;
+  /** In a run's graph, a subflow's start ("enter") and end ("exit"); set by the server. */
+  part?: "enter" | "exit";
   /** Hints for the simulator only. */
   estSec?: number;
   passRate?: number;
@@ -465,11 +489,13 @@ export interface GraphNode {
 /**
  * An edge, taken when the step passes ("pass", the default), fails ("fail"),
  * either way ("always"), or when a decision picked a label ("choice:<label>").
+ * A run's graph may hold "else" edges the server made for a subflow (taken
+ * when no other edge is); a graph you send can't.
  */
 export interface GraphEdge {
   from: string;
   to: string;
-  when?: "pass" | "fail" | "always" | `choice:${string}`;
+  when?: "pass" | "fail" | "always" | "else" | `choice:${string}`;
 }
 
 /** A flow's own rules, on top of the organization's, which always apply. */
@@ -492,6 +518,8 @@ export interface Graph {
   /** Saved secrets the run's sandboxes may use (a model step's key goes here). */
   secrets?: string[];
   policy?: FlowPolicy;
+  /** In a run's graph: each subflow block, and the saved flow and version it ran. */
+  subflows?: { block: string; flowId: string; version: number | null; name: string }[];
   [k: string]: unknown;
 }
 

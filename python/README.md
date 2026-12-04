@@ -175,7 +175,9 @@ or bash), `model` (asks a model with your own key; with `"output":
 "decision"` it picks one of `choices` and the run follows the edge whose
 `when` is `choice:<label>`), `branch` (a yes or no check), `approval` (waits
 for a person), `wait`, `fork` and `judge` (copy the sandbox into lanes, keep
-the best) and `end`. A `model` step with `"provider": "local"` is a decision
+the best), `merge` (bring every lane's changed files back into one sandbox),
+`flow` (run another saved flow as one step: `{"kind": "flow", "flow":
+"flw_..."}`, sharing the run's guards and policy) and `end`. A `model` step with `"provider": "local"` is a decision
 step, which may be turned off.
 
 ### Flows and recipes

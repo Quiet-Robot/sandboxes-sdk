@@ -121,7 +121,13 @@ class Graphs:
     "lang"), "model" (asks a model with your own key: "prompt", "output",
     "choices"), "branch" (a yes or no check, "cmd"), "approval" (waits for a
     person, "ask"), "wait" ("seconds"), "fork" ("lanes": 2 to 10 names),
-    "judge" ("metric", "best") and "end". A model step with "provider": "local"
+    "judge" ("metric", "best"), "merge" (brings every lane's changed files
+    back into one sandbox: "paths", "need": "all"|"any", "onConflict":
+    "fail"|"last"|"both"), "flow" (a saved flow run as one step, a subflow:
+    "flow" its id, "version", "input"; it shares the run's guards and policy)
+    and "end". A fork with "sandbox": "<lane>" copies that lane. A run's graph
+    may hold subflow steps the server put in place ("part": "enter"|"exit",
+    "else" edges, and "subflows"). A model step with "provider": "local"
     is a decision step; decision steps may be turned off, and a run with one
     then raises SandboxesError 403 decision_steps_off (simulating still works)."""
 
