@@ -634,7 +634,8 @@ export function createServer(opts: ServerOptions = {}) {
     .passthrough();
   const flowHelp =
     "Step kinds: run {cmd}, code {code, lang: python|node|bash}, model {prompt, output: text|json|decision, choices?}, agent {goal, done?, maxTurns?, maxUsd?}, " +
-    "branch {cmd: a check whose exit code picks the pass or fail arrow}, approval {ask}, wait {seconds}, team {members}, fork {lanes}, judge {metric, best: min|max}, end. " +
+    "branch {question: the condition in plain words, like \"the tests passed\" (add from: <step id> to answer it by that step's result, no AI; otherwise Claude answers Yes or No with key), or cmd: a check whose exit code picks the pass or fail arrow}, " +
+    "agent doneIf: a plain-words check instead of done, approval {ask}, wait {seconds}, team {members}, fork {lanes}, judge {metric, best: min|max}, end. " +
     "Arrows: {from, to, when: pass (default) | fail | always | choice:<label>}; an arrow back to an earlier step makes a loop. " +
     "Guards: maxLoops (1-50), timeSec (10-3600), budgetUsd (0.01-5). Model and agent steps need their key's secret name in graph.secrets. " +
     "The full JSON Schema is at GET /api/v1/flows/schema.";
@@ -699,6 +700,30 @@ export function createServer(opts: ServerOptions = {}) {
     async (a) => {
       try {
         return json({ id: a.flowId, ...(await qr().flows.export(a.flowId)) });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "draft_flow",
+    {
+      title: "Draft a Playground flow from plain words",
+      description:
+        "Turns a plain-language request (\"every morning, summarize the news about our competitors and ask me before posting it\") into a flow, checked like any other. " +
+        "Claude drafts it with the organization's own saved Claude key; it costs a few cents on that key. Returns the flow JSON, a one-line summary per step, and with save: true the new flow's id. " +
+        "Show the person the summary, then change the flow with save_flow or run it with run_flow.",
+      inputSchema: {
+        description: z.string().min(8).max(2000).describe("What the flow should do, in plain words"),
+        key: z.string().optional().describe("The saved secret to draft with (default: ANTHROPIC_API_KEY, else another Claude key)"),
+        save: z.boolean().optional().describe("Also save it as a new flow"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    },
+    async (a) => {
+      try {
+        return json(await qr().flows.draft({ description: a.description, key: a.key, save: a.save }));
       } catch (e) {
         return failure(e);
       }

@@ -424,8 +424,19 @@ export interface GraphNode {
   /** "run" when left out. */
   kind?: GraphNodeKind;
   label?: string;
-  /** run: the command (exit 0 passes). branch: the check, like "test -s findings.txt". Not needed in an external run. */
+  /** run: the command (exit 0 passes). branch: the check as a command, like "test -s findings.txt" (or use question). Not needed in an external run. */
   cmd?: string;
+  /**
+   * branch: the condition in plain words, like "the tests passed" or "the
+   * summary mentions pricing", up to 500 characters. With from, it is answered
+   * by that earlier step's result (no AI, free); otherwise Claude answers Yes
+   * or No with key, from what the earlier steps did. Yes follows pass.
+   */
+  question?: string;
+  /** branch with question: the earlier step whose result answers it. */
+  from?: string;
+  /** branch with from: "pass" (the default) when Yes means that step passed, "fail" when it means it failed. */
+  want?: "pass" | "fail";
   cwd?: string;
   /** run: files written before the command, path to text. */
   files?: Record<string, string>;
@@ -473,6 +484,8 @@ export interface GraphNode {
   maxUsd?: number;
   /** agent: a shell check that must exit 0 for the step to pass, like "pytest -q". */
   done?: string;
+  /** agent: the check in plain words instead of done, like "the README explains how to install it". Claude answers it from the agent's report; a No goes back to the agent. */
+  doneIf?: string;
   /** Hint for the simulator: about how many turns the agent takes (6 by default). */
   estTurns?: number;
   /** team: 2 to 6 agent, run or code steps working at once in the team's sandbox; all must pass, or any one. */
@@ -549,6 +562,21 @@ export interface FlowProblem {
   code: string;
   step?: string;
   path?: string;
+}
+
+/** A flow drafted from plain words (flows.draft). */
+export interface DraftedFlow {
+  name: string;
+  /** One plain sentence per step, in order. */
+  summary: string[];
+  graph: Graph;
+  guards: Guards;
+  /** The saved key it drafted with, and that its AI steps use. */
+  key: string;
+  /** About what the draft cost on your key, at list prices. */
+  costUsd: number;
+  /** With save: true, the new flow's id. */
+  flowId?: string;
 }
 
 /** The answer to flows.validate: whether the flow would run, and why not. */
@@ -951,6 +979,13 @@ export class Sandboxes {
      */
     validate: (opts: FlowDocument | { flow: string; size?: RunSize } | { recipe: string; guards?: Partial<Guards>; size?: RunSize }): Promise<FlowValidation> =>
       this.request<FlowValidation>("POST", "/flows/validate", opts),
+    /**
+     * Drafts a flow from plain words, like "Every morning, summarize the news
+     * about our competitors and ask me before posting it". Claude drafts it with
+     * your own saved Claude key (ANTHROPIC_API_KEY first, or name one in key),
+     * and it is checked like any flow. save: true also saves it (flowId).
+     */
+    draft: (opts: { description: string; key?: string; save?: boolean }): Promise<DraftedFlow> => this.request<DraftedFlow>("POST", "/flows/draft", opts),
     /** The flow JSON, without ids or timestamps. Pass it to create() to make a copy, here or in another organization. */
     export: (id: string): Promise<FlowDocument> => this.request<FlowDocument>("GET", `/flows/${enc(id)}/export`),
     /** The flow JSON's schema (JSON Schema 2020-12), for editors. */

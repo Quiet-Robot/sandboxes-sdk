@@ -237,6 +237,20 @@ class Flows:
             body["size"] = size
         return self._c.request("POST", "/flows/validate", body)
 
+    def draft(self, description: str, *, key: Optional[str] = None, save: bool = False) -> Json:
+        """Drafts a flow from plain words, like "Every morning, summarize the news
+        about our competitors and ask me before posting it". Claude drafts it
+        with your own saved Claude key (ANTHROPIC_API_KEY first, or name one in
+        key), and it is checked like any flow. Returns {"name", "summary" (one
+        sentence per step), "graph", "guards", "key", "costUsd"}, and "flowId"
+        with save=True."""
+        body: Json = {"description": description}
+        if key is not None:
+            body["key"] = key
+        if save:
+            body["save"] = True
+        return self._c.request("POST", "/flows/draft", body)
+
     def export(self, flow_id: str) -> Json:
         """The flow JSON ({"$schema", "name", "graph", "guards", "layout"}) without
         ids or timestamps. Pass it to import_flow() to make a copy, here or in

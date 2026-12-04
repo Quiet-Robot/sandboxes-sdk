@@ -196,6 +196,21 @@ problem has a `code` (`invalid_flow`, `plan_limit`, `missing_secret`, ...)
 and, when it points at one, a `step` and a JSON `path` like
 `/graph/nodes/2/cmd`. `qr.flows.schema()` is the JSON Schema for editors.
 
+Not sure where to start? Describe it in plain words and get a flow back,
+drafted with your own saved Claude key (a few cents) and checked like any other:
+
+```ts
+const d = await qr.flows.draft({ description: "Every Monday, summarize last week's issues and ask me before posting it", save: true });
+d.summary.forEach((s, i) => console.log(`${i + 1}. ${s}`));   // one sentence per step
+await qr.flows.run(d.flowId!);
+```
+
+A Decide (`branch`) step can take its condition in plain words too:
+`{ kind: "branch", question: "the summary mentions pricing" }` has Claude
+answer Yes or No, and `{ kind: "branch", question: "the tests passed", from: "test" }`
+uses that step's result, with no AI. An agent's `doneIf` is the same kind of
+check for when it says it is done.
+
 ## Everything else
 
 - Sandboxes: `qr.get(id)` / `qr.connect(id)`, `qr.list(status)`, `sbx.refresh()`,

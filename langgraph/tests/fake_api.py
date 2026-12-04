@@ -355,6 +355,22 @@ class FakeApi:
             self._record(f, "Created")
             self.flows[f["id"]] = f
             return 201, self._flow(f)
+        if parts == ["flows", "draft"]:
+            if len(body.get("description") or "") < 8:
+                return invalid("description must be 8 to 2,000 characters")
+            g = {"name": "Weekly summary", "start": "fetch", "secrets": ["ANTHROPIC_API_KEY"],
+                 "nodes": [{"id": "fetch", "kind": "run", "label": "Fetch", "cmd": "echo hi"},
+                           {"id": "ok", "kind": "branch", "label": "Did it work?", "question": "Fetch passed", "from": "fetch"}],
+                 "edges": [{"from": "fetch", "to": "ok", "when": "always"}]}
+            d = {"name": g["name"], "summary": ["Fetches the issues.", "Checks the fetch worked."], "graph": g, "guards": self.GUARDS,
+                 "key": body.get("key") or "ANTHROPIC_API_KEY", "costUsd": 0.04}
+            if body.get("save"):
+                f = {"id": self.id("flw"), "name": g["name"], "graph": g, "guards": self.GUARDS, "layout": {}, "recipe": None,
+                     "createdAt": "now", "updatedAt": "now", "versions": []}
+                self._record(f, "Created")
+                self.flows[f["id"]] = f
+                return 201, {**d, "flowId": f["id"]}
+            return 200, d
         if parts == ["flows", "schema"]:
             return 200, {"$id": f"{self.url}/api/v1/flows/schema", "title": "Agent Playground flow"}
         if parts == ["flows", "validate"]:
