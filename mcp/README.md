@@ -94,8 +94,13 @@ and run the tests".
 | `pause_sandbox` / `resume_sandbox` | Freezes it (paused time isn't billed) and picks up again |
 | `sandbox_report` | What happened in a sandbox, from its audit log: approvals, hosts reached and blocked, files, timeline |
 | `destroy_sandbox` | Deletes it |
+| `list_recipes` | Agent Playground recipes: ready-made flows to start from, with their default guards |
+| `list_flows` / `get_flow` | Your saved Playground flows; one as flow JSON (`{name, graph, guards, layout}`), the same document the Playground's JSON editor shows |
+| `validate_flow` | Checks flow JSON, a saved flow or a recipe without running it: the same checks as a run, your plan's sandboxes at once, and the steps your Policies will likely hold. Each problem points at its step and field |
+| `save_flow` | Saves flow JSON as a new flow or over one, or a new flow from a recipe |
+| `run_flow` / `get_run` / `cancel_run` | Runs a saved flow on real sandboxes (it stops at its guards: loops, time, spend), follows it step by step, or stops it |
 
-That's 20 tools. Every result carries `_meta["quietrobot/serverMs"]`, the time
+That's 28 tools. Every result carries `_meta["quietrobot/serverMs"]`, the time
 the server spent on the call, so you can tell it apart from time your client
 spends (approval prompts, the model thinking).
 

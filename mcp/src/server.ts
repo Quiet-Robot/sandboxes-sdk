@@ -11,7 +11,7 @@
  * server starts are destroyed when it exits, unless QR_MCP_KEEP=1.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { CommandDeniedError, type Execution, Sandbox, Sandboxes, SandboxesError } from "@quietrobot/sandboxes";
+import { CommandDeniedError, type Execution, type FlowDocument, type Run, Sandbox, Sandboxes, SandboxesError } from "@quietrobot/sandboxes";
 import { z } from "zod";
 
 export const VERSION = "0.2.3";
@@ -621,6 +621,227 @@ export function createServer(opts: ServerOptions = {}) {
       }
     });
   }
+
+  // -- Agent Playground: flows and runs ----------------------------------------
+  //
+  // A flow is steps that run in sandboxes, the arrows between them and the
+  // guards that stop a run. The flow JSON is the same document the
+  // playground's JSON editor shows: {name, graph, guards, layout?}. Runs check
+  // the plan's sandboxes at once and the organization's Policies on the server.
+
+  const flowDoc = z
+    .object({
+      name: z.string().optional(),
+      graph: z.record(z.string(), z.unknown()).describe("{start, nodes: [{id, kind, ...}], edges: [{from, to, when?}], template?, secrets?, policy?}"),
+      guards: z.object({ maxLoops: z.number().int().optional(), timeSec: z.number().int().optional(), budgetUsd: z.number().optional() }).optional(),
+      layout: z.record(z.string(), z.object({ x: z.number(), y: z.number() })).optional(),
+    })
+    .passthrough();
+  const flowHelp =
+    "Step kinds: run {cmd}, code {code, lang: python|node|bash}, model {prompt, output: text|json|decision, choices?}, agent {goal, done?, maxTurns?, maxUsd?}, " +
+    "branch {cmd: a check whose exit code picks the pass or fail arrow}, approval {ask}, wait {seconds}, team {members}, fork {lanes}, judge {metric, best: min|max}, end. " +
+    "Arrows: {from, to, when: pass (default) | fail | always | choice:<label>}; an arrow back to an earlier step makes a loop. " +
+    "Guards: maxLoops (1-50), timeSec (10-3600), budgetUsd (0.01-5). Model and agent steps need their key's secret name in graph.secrets. " +
+    "The full JSON Schema is at GET /api/v1/flows/schema.";
+
+  const runView = (r: Run) => ({
+    id: r.id,
+    name: r.name,
+    status: r.status,
+    flowId: r.flowId,
+    flowVersion: r.flowVersion,
+    loops: r.loops,
+    costUsd: r.costUsd,
+    elapsedSec: r.elapsedSec,
+    stopReason: r.stopReason,
+    error: r.error,
+    guards: r.guards,
+    steps: (r.steps ?? []).map((st) => ({ node: st.node, label: st.label, status: st.status, message: st.message, choice: st.choice ?? undefined, output: st.output ? clip(st.output).slice(-2000) : undefined })),
+  });
+
+  server.registerTool(
+    "list_recipes",
+    {
+      title: "List Playground recipes",
+      description: "Ready-made Agent Playground flows to start from (fix until tests pass, review a pull request, scrape with retries and more), with their default guards. Save one with save_flow's recipe.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      try {
+        return json((await qr().recipes.list()).map((r) => ({ id: r.id, name: r.name, category: r.category, description: r.description, guards: r.guards })));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "list_flows",
+    {
+      title: "List Playground flows",
+      description: "The organization's saved Agent Playground flows, newest change first: id, name, steps, and whether each can run (problem says why not).",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      try {
+        return json(await qr().flows.list());
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_flow",
+    {
+      title: "Get a Playground flow",
+      description: "A saved flow as flow JSON ({name, graph, guards, layout}), the same document the playground's JSON editor shows. Change it and pass it to save_flow.",
+      inputSchema: { flowId: z.string().describe("The flow's id (flw_...)") },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        return json({ id: a.flowId, ...(await qr().flows.export(a.flowId)) });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "validate_flow",
+    {
+      title: "Check a Playground flow",
+      description:
+        "Checks a flow without saving or running it: the same checks as a run, the plan's sandboxes at once (Free runs 3), model keys, and which steps the organization's Policies will likely hold for a person. " +
+        "Give flow (flow JSON), flowId or recipe. Each problem says where it is (a step and a JSON path). " +
+        flowHelp,
+      inputSchema: { flow: flowDoc.optional(), flowId: z.string().optional(), recipe: z.string().optional() },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        const given = [a.flow, a.flowId, a.recipe].filter((x) => x !== undefined).length;
+        if (given !== 1) return text("Give one of flow, flowId or recipe.", true);
+        const v = a.flow ? await qr().flows.validate(a.flow as unknown as FlowDocument) : a.flowId ? await qr().flows.validate({ flow: a.flowId }) : await qr().flows.validate({ recipe: a.recipe! });
+        return json(v);
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "save_flow",
+    {
+      title: "Save a Playground flow",
+      description:
+        "Saves flow JSON as a new flow, or over flowId (fields left out keep their value), or a new flow from a recipe. A flow may be saved as a draft that can't run yet: problem says why. " +
+        "Run validate_flow first to see problems with their place. " +
+        flowHelp,
+      inputSchema: {
+        flow: flowDoc.optional().describe("The flow JSON"),
+        flowId: z.string().optional().describe("Save over this flow instead of making a new one"),
+        recipe: z.string().optional().describe("A recipe id (list_recipes), for a new flow"),
+        name: z.string().optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    async (a) => {
+      try {
+        const c = qr();
+        if (a.recipe && (a.flow || a.flowId)) return text("Give a recipe for a new flow, or flow JSON: not both.", true);
+        const doc = a.flow as unknown as FlowDocument | undefined;
+        const f = a.recipe
+          ? await c.flows.create({ recipe: a.recipe, name: a.name })
+          : a.flowId
+            ? await c.flows.update(a.flowId, { name: a.name ?? doc?.name, graph: doc?.graph, guards: doc?.guards, layout: doc?.layout })
+            : doc
+              ? await c.flows.create({ name: a.name ?? doc.name, graph: doc.graph, guards: doc.guards, layout: doc.layout })
+              : null;
+        if (!f) return text("Give flow JSON, a flowId with flow JSON, or a recipe.", true);
+        return json({ id: f.id, name: f.name, runnable: f.runnable, problem: f.problem, steps: f.graph.nodes.length, updatedAt: f.updatedAt });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "run_flow",
+    {
+      title: "Run a Playground flow",
+      description:
+        "Runs a saved flow on real sandboxes. It stops itself at a guard (loops, time, spend), checked on the server; guards left out are the flow's. " +
+        "Refused when the flow needs more sandboxes at once than the plan runs. A step the Policies hold waits for a person in the dashboard: never try to get around it. " +
+        "Waits up to waitSec (default 60, at most 300) and returns the run; if it is still going, check it with get_run.",
+      inputSchema: {
+        flowId: z.string(),
+        guards: z.object({ maxLoops: z.number().int().optional(), timeSec: z.number().int().optional(), budgetUsd: z.number().optional() }).optional(),
+        waitSec: z.number().int().min(0).max(300).optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    },
+    async (a) => {
+      try {
+        const c = qr();
+        const r = await c.flows.run(a.flowId, { guards: a.guards, metadata: startedBy() });
+        const wait = (a.waitSec ?? 60) * 1000;
+        if (!wait) return json(runView(r));
+        try {
+          return json(runView(await c.runs.wait(r.id, { timeoutMs: wait })));
+        } catch (e) {
+          if (e instanceof SandboxesError && e.code === "run_timeout") return json({ ...runView(await c.runs.get(r.id)), note: "Still going: check it with get_run." });
+          throw e;
+        }
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_run",
+    {
+      title: "Get a Playground run",
+      description: "A run's status, loops, cost and each step (a step waiting for a person shows status waiting). Give waitSec to wait up to that long (at most 300) for it to finish.",
+      inputSchema: { runId: z.string(), waitSec: z.number().int().min(0).max(300).optional() },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        const c = qr();
+        if (!a.waitSec) return json(runView(await c.runs.get(a.runId)));
+        try {
+          return json(runView(await c.runs.wait(a.runId, { timeoutMs: a.waitSec * 1000 })));
+        } catch (e) {
+          if (e instanceof SandboxesError && e.code === "run_timeout") return json({ ...runView(await c.runs.get(a.runId)), note: "Still going." });
+          throw e;
+        }
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "cancel_run",
+    {
+      title: "Cancel a Playground run",
+      description: "Stops a run. Its sandboxes are deleted as usual.",
+      inputSchema: { runId: z.string() },
+      annotations: { readOnlyHint: false, destructiveHint: true },
+    },
+    async (a) => {
+      try {
+        return json(runView(await qr().runs.cancel(a.runId)));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
 
   async function cleanup() {
     if (keep) return;

@@ -110,6 +110,36 @@ one sandbox for its tools, found again when the graph resumes. Held commands
 interrupt the same way as in a node. Pass `names=[...]` for fewer tools, or
 `group=` to give a second tool set its own sandbox.
 
+## Loops and graphs on the dashboard
+
+Wrap the compiled graph in a `RunTracker` to see each execution as a run on
+the Quiet Robot dashboard, with server-side guards that stop a loop that runs
+too long or spends too much. It is off unless you use one.
+
+```python
+from langgraph_quietrobot import RunStopped, RunTracker
+
+tracker = RunTracker(guards={"maxLoops": 5, "timeSec": 600, "budgetUsd": 0.50})
+app = tracker.wrap(g.compile(checkpointer=InMemorySaver()))
+
+try:
+    app.invoke({"code": code}, {"configurable": {"thread_id": "fix-42"}})
+except RunStopped as stop:
+    print("stopped:", stop.reason)        # e.g. the loop guard (5 loops)
+```
+
+When the graph starts, the tracker creates an external run whose graph is
+your graph's nodes and edges. Each `sandbox_node` reports when it starts and
+finishes, with its sandbox and the snapshot it took on entry; a node paused
+at an approval shows as waiting. Going back to a node is one loop. Once a
+guard is reached the server stops the run and the node raises `RunStopped`
+(never retried by `sandbox_retry()`), which ends the graph. A graph that
+completes finishes its run as done, one that raises as failed, and one paused
+at an interrupt keeps it open: resuming with `Command(resume=...)`, even in
+another process, carries on with the same run. `track_runs(app, guards=...)`
+is the same in one call. Nodes that aren't sandbox nodes are drawn but not
+reported.
+
 ## Cleaning up
 
 Every sandbox is tagged with its thread. `SandboxManager.close(thread_id)`

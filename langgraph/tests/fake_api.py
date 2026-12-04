@@ -29,6 +29,10 @@ class FakeApi:
         self.sandboxes: Dict[str, Dict[str, Any]] = {}
         self.executions: Dict[str, Dict[str, Any]] = {}
         self.snapshots: Dict[str, Dict[str, Any]] = {}
+        #: Graph runs by id, newest last. Managed runs stay queued until a test moves them on.
+        self.runs: Dict[str, Dict[str, Any]] = {}
+        #: Saved flows by id, each with its "versions" (newest first).
+        self.flows: Dict[str, Dict[str, Any]] = {}
         #: Every command that actually ran, in order: (sandbox id, cmd).
         self.ran: List[tuple] = []
         self.calls: List[tuple] = []
@@ -61,6 +65,9 @@ class FakeApi:
 
             def do_PUT(self) -> None:
                 self._go("PUT")
+
+            def do_PATCH(self) -> None:
+                self._go("PATCH")
 
             def do_DELETE(self) -> None:
                 self._go("DELETE")
@@ -113,8 +120,9 @@ class FakeApi:
 
     def handle(self, method: str, path: str, q: Dict[str, str], raw: bytes) -> "tuple[int, Any]":
         self.calls.append((method, path))
-        body = json.loads(raw) if raw and method in ("POST",) and raw[:1] == b"{" else {}
         parts = [p for p in path.split("/") if p]
+        as_json = method == "POST" or (method in ("PUT", "PATCH") and parts[:1] == ["flows"])
+        body = json.loads(raw) if raw and as_json and raw[:1] == b"{" else {}
         with self._lock:
             if parts == ["sandboxes"] and method == "POST":
                 sid = self.id("sbx")
@@ -133,6 +141,10 @@ class FakeApi:
                 if snap:
                     shutil.rmtree(snap["dir"], ignore_errors=True)
                 return 200, {"deleted": True}
+            if parts[:1] in (["recipes"], ["flows"]):
+                return self.saved(method, parts, q, body)
+            if parts[:1] in (["graph-templates"], ["graphs"], ["runs"]):
+                return self.graphs(method, parts, q, body)
             if parts[:1] != ["sandboxes"] or len(parts) < 2:
                 return 404, {"error": {"code": "not_found", "message": path}}
             sid = parts[1]
@@ -190,3 +202,214 @@ class FakeApi:
                            for n in sorted(os.listdir(d))]
                 return 200, {"entries": entries}
         return 404, {"error": {"code": "not_found", "message": path}}
+
+    # -- loops and graphs ------------------------------------------------
+
+    TEMPLATE = {
+        "name": "Fix until tests pass",
+        "start": "test",
+        "nodes": [{"id": "test", "kind": "run", "cmd": "python3 test.py", "passRate": 0.4}, {"id": "fix", "kind": "run", "cmd": "./fix.sh"}],
+        "edges": [{"from": "test", "to": "fix", "when": "fail"}, {"from": "fix", "to": "test", "when": "always"}],
+    }
+    GUARDS = {"maxLoops": 5, "timeSec": 300, "budgetUsd": 0.25}
+
+    def forecast(self, graph: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "trials": 2000, "costUsd": {"p50": 0.0009, "p90": 0.0014, "max": 0.002, "mean": 0.001},
+            "seconds": {"p50": 38, "p90": 55}, "loops": {"mean": 2.8, "p90": 4},
+            "outcomes": {"done": 1800, "failed": 0, "guard": 200}, "guardHits": {"loops": 0.1, "time": 0, "budget": 0},
+            "maxSandboxes": 1, "worstCaseUsd": 0.0031, "worstCaseWhy": "the time cap (300s) on up to 1 sandbox",
+            "estimates": {n["id"]: {"sec": 5, "passRate": 0.9, "source": "default"} for n in graph.get("nodes", [])}, "hourlyUsd": 0.045,
+        }
+
+    def _source(self, body: Dict[str, Any]) -> "tuple[Optional[Dict[str, Any]], Optional[str]]":
+        recipe = body.get("recipe") or body.get("template")
+        if recipe:
+            return (dict(self.TEMPLATE) if recipe == "fix-until-pass" else None), recipe
+        g = body.get("graph")
+        if not g or not g.get("nodes") or not g.get("start"):
+            return None, None
+        if any("id" not in n for n in g["nodes"]):
+            return None, None
+        return g, None
+
+    def graphs(self, method: str, parts: List[str], q: Dict[str, str], body: Dict[str, Any]) -> "tuple[int, Any]":
+        bad = (400, {"error": {"code": "bad_graph", "message": "Give a graph with a start and nodes, or a template id"}})
+        if parts == ["graph-templates"]:
+            return 200, {"templates": [{"id": "fix-until-pass", "name": self.TEMPLATE["name"], "description": "Test, fix, test again.",
+                                        "graph": self.TEMPLATE, "guards": self.GUARDS}]}
+        flow = None
+        if body.get("flow") and method == "POST":
+            flow = self.flows.get(body["flow"])
+            if flow is None:
+                return 404, {"error": {"code": "not_found", "message": "No flow with that id"}}
+            body = {**body, "graph": flow["graph"], "guards": body.get("guards") or flow["guards"]}
+        if parts == ["graphs", "simulate"] and method == "POST":
+            g, t = self._source(body)
+            if g is None:
+                return bad
+            return 200, {"graph": g.get("name") or "Graph", "recipe": t, "template": t, "guards": {**self.GUARDS, **(body.get("guards") or {})},
+                         "size": body.get("size") or {"cpuClass": "standard", "cpus": 1, "memoryMb": 2048}, "forecast": self.forecast(g)}
+        if parts == ["runs"] and method == "POST":
+            g, t = self._source(body)
+            if g is None:
+                return bad
+            rid = self.id("run")
+            run = {"id": rid, "name": g.get("name") or "Graph", "recipe": t, "template": t, "flowId": flow and flow["id"],
+                   "flowVersion": flow and flow["versions"][0]["version"], "mode": body.get("mode") or "managed",
+                   "status": "running" if body.get("mode") == "external" else "queued",
+                   "guards": {**self.GUARDS, **(body.get("guards") or {})}, "size": body.get("size"), "loops": 0, "costUsd": 0,
+                   "elapsedSec": 0, "stopReason": None, "error": None, "sandboxes": {}, "graph": g, "forecast": self.forecast(g),
+                   "metadata": body.get("metadata") or {}, "steps": [], "createdAt": "now", "startedAt": "now", "finishedAt": None}
+            self.runs[rid] = run
+            return 201, run
+        if parts == ["runs"] and method == "GET":
+            rows = list(reversed(list(self.runs.values())))[: int(q.get("limit") or 20)]
+            return 200, {"runs": [{k: v for k, v in r.items() if k != "steps"} for r in rows]}
+        run = self.runs.get(parts[1]) if len(parts) > 1 else None
+        if run is None:
+            return 404, {"error": {"code": "not_found", "message": "No such run"}}
+        rest = parts[2:]
+        if not rest and method == "GET":
+            return 200, run
+        if rest == ["cancel"]:
+            if run["status"] in ("queued", "running"):
+                run.update(status="cancelled", finishedAt="now")
+            return 200, run
+        if rest == ["finish"]:
+            if run["mode"] != "external":
+                return 409, {"error": {"code": "not_external", "message": "Only an external run is finished by its caller"}}
+            if body.get("status") not in ("done", "failed"):
+                return 400, {"error": {"code": "bad_status", "message": "status is done or failed"}}
+            if run["status"] == "running":
+                run.update(status=body["status"], error=body.get("error"), finishedAt="now")
+            return 200, run
+        if rest == ["steps"] and method == "POST":
+            if run["mode"] != "external":
+                return 409, {"error": {"code": "not_external", "message": "Steps are reported only for an external run"}}
+            if run["status"] != "running":
+                return 200, {"step": None, "stop": True, "reason": run.get("stopReason") or f"the run is {run['status']}"}
+            fields = {k: body.get(k) for k in ("label", "sandboxId", "snapshotId", "message", "startedAt", "finishedAt") if body.get(k) is not None}
+            steps = run["steps"]
+            open_step = next((s for s in reversed(steps) if s["node"] == body["node"] and s["status"] in ("running", "waiting")), None)
+            if open_step:
+                open_step.update(status=body["status"], **fields)
+                step = open_step
+            else:
+                if any(s["node"] == body["node"] for s in steps):
+                    run["loops"] += 1
+                step = {"id": self.id("stp"), "seq": len(steps) + 1, "node": body["node"], "status": body["status"], **fields}
+                steps.append(step)
+            if run["loops"] >= run["guards"]["maxLoops"]:
+                reason = f"the loop guard ({run['guards']['maxLoops']} loops)"
+                run.update(status="stopped", stopReason=reason, finishedAt="now")
+                return 200, {"step": step, "stop": True, "reason": reason}
+            return 200, {"step": step, "stop": False, "reason": None}
+        return 404, {"error": {"code": "not_found", "message": "/".join(parts)}}
+
+    # -- recipes and saved flows -----------------------------------------
+
+    RECIPE = {"id": "fix-until-pass", "name": TEMPLATE["name"], "shape": "a loop", "category": "Coding", "icon": "loop",
+              "description": "Test, fix, test again.", "guards": GUARDS, "graph": TEMPLATE}
+    BLANK = {"name": "Untitled flow", "template": "base", "start": "start",
+             "nodes": [{"id": "start", "kind": "run", "label": "Start", "cmd": "echo 'Hello from a sandbox'"}], "edges": []}
+
+    def _flow(self, f: Dict[str, Any]) -> Dict[str, Any]:
+        problem = None if f["graph"].get("nodes") else "Add a step before this flow can run"
+        out = {k: v for k, v in f.items() if k != "versions"}
+        return {**out, "starter": f["recipe"], "runnable": problem is None, "problem": problem}
+
+    def _record(self, f: Dict[str, Any], note: Optional[str]) -> int:
+        n = f["versions"][0]["version"] + 1 if f["versions"] else 1
+        f["versions"].insert(0, {"version": n, "createdAt": "now", "createdBy": "key", "note": note, "steps": len(f["graph"].get("nodes") or []),
+                                 "name": f["name"], "graph": f["graph"], "guards": f["guards"], "layout": f["layout"]})
+        return n
+
+    def saved(self, method: str, parts: List[str], q: Dict[str, str], body: Dict[str, Any]) -> "tuple[int, Any]":
+        def missing(what: str) -> "tuple[int, Any]":
+            return 404, {"error": {"code": "not_found", "message": f"No {what} with that id"}}
+
+        def invalid(message: str) -> "tuple[int, Any]":
+            return 400, {"error": {"code": "invalid_request", "message": message}}
+
+        if parts == ["recipes"]:
+            return 200, {"recipes": [self.RECIPE]}
+        if parts[0] == "recipes":
+            return (200, self.RECIPE) if parts[1:] == [self.RECIPE["id"]] else missing("recipe")
+        if parts == ["flows"] and method == "GET":
+            rows = [self._flow(f) for f in reversed(list(self.flows.values()))]
+            return 200, {"flows": [{**{k: v for k, v in f.items() if k not in ("graph", "guards", "layout")}, "steps": len(f["graph"].get("nodes") or [])}
+                                   for f in rows]}
+        if parts == ["flows"] and method == "POST":
+            recipe = body.get("recipe")
+            if recipe and body.get("graph"):
+                return invalid("Send graph or recipe, not both")
+            if recipe and recipe != self.RECIPE["id"]:
+                return invalid(f"No recipe called {recipe}")
+            g = self.TEMPLATE if recipe else body.get("graph") or self.BLANK
+            if not isinstance(g.get("nodes"), list):
+                return invalid("graph.nodes must be a list")
+            name = body.get("name") or g.get("name") or "Untitled flow"
+            f = {"id": self.id("flw"), "name": name, "graph": {**g, "name": name}, "guards": {**self.GUARDS, **(body.get("guards") or {})},
+                 "layout": body.get("layout") or {}, "recipe": recipe, "createdAt": "now", "updatedAt": "now", "versions": []}
+            self._record(f, "Created")
+            self.flows[f["id"]] = f
+            return 201, self._flow(f)
+        if parts == ["flows", "schema"]:
+            return 200, {"$id": f"{self.url}/api/v1/flows/schema", "title": "Agent Playground flow"}
+        if parts == ["flows", "validate"]:
+            if body.get("flow") and body["flow"] not in self.flows:
+                return missing("flow")
+            g = self.flows[body["flow"]]["graph"] if body.get("flow") else self.TEMPLATE if body.get("recipe") else body.get("graph") or {}
+            lanes = max([len(n.get("lanes") or []) for n in g.get("nodes") or [] if n.get("kind") == "fork"] or [0])
+            problems = []
+            if not g.get("nodes"):
+                problems.append({"message": "graph.nodes must be a list of at least one step", "code": "invalid_flow", "path": "/graph/nodes"})
+            if lanes + 1 > 3:
+                problems.append({"message": f"Needs Pay as you go: runs {lanes + 1} sandboxes at once, and Free runs 3", "code": "plan_limit"})
+            return 200, {"valid": not problems, "problems": problems, "sandboxes": {"atOnce": lanes + 1, "limit": 3, "plan": "free"}, "policy": {}}
+        f = self.flows.get(parts[1])
+        if f is None:
+            return missing("flow")
+        rest = parts[2:]
+        if rest == ["export"]:
+            doc = {"$schema": f"{self.url}/api/v1/flows/schema", "name": f["name"], "graph": f["graph"], "guards": f["guards"]}
+            return 200, {**doc, **({"layout": f["layout"]} if f["layout"] else {})}
+        if not rest and method == "GET":
+            return 200, self._flow(f)
+        if not rest and method == "PUT":
+            f.update({k: body[k] for k in ("name", "graph", "guards", "layout") if k in body}, updatedAt="later")
+            return 200, self._flow(f)
+        if not rest and method == "DELETE":
+            del self.flows[f["id"]]
+            return 200, {"id": f["id"], "deleted": True}
+        if rest == ["versions"] and method == "GET":
+            return 200, {"versions": [{k: v[k] for k in ("version", "createdAt", "createdBy", "note", "steps")} for v in f["versions"]]}
+        if rest == ["versions"] and method == "POST":
+            return 201, {"version": self._record(f, body.get("note"))}
+        if rest[:1] == ["versions"] or rest == ["restore"]:
+            want = body.get("version") if rest == ["restore"] else rest[1]
+            v = next((v for v in f["versions"] if str(v["version"]) == str(want)), None)
+            if v is None:
+                return 404, {"error": {"code": "not_found", "message": f"This flow has no version {want}. Only the newest 50 are kept."}}
+            if rest != ["restore"]:
+                return 200, v
+            f.update(graph=v["graph"], guards=v["guards"], layout=v["layout"])
+            self._record(f, f"Restored version {v['version']}")
+            return 200, self._flow(f)
+        if rest == ["runs"] and method == "POST":
+            for k in ("flow", "graph", "recipe", "template", "mode"):
+                if k in body:
+                    return invalid(f"{k} isn't taken here: this runs the flow in the address")
+            return self.graphs("POST", ["runs"], q, {**body, "flow": f["id"]})
+        if rest == ["runs"]:
+            rows = [r for r in reversed(list(self.runs.values())) if r.get("flowId") == f["id"]][: int(q.get("limit") or 20)]
+            return 200, {"runs": [{k: v for k, v in r.items() if k != "steps"} for r in rows]}
+        return 404, {"error": {"code": "not_found", "message": "/".join(parts)}}
+
+    def advance(self, run_id: str, steps: List[Dict[str, Any]], status: Optional[str] = None) -> None:
+        """Moves a managed run on: appends steps and, given a status, ends it."""
+        run = self.runs[run_id]
+        for s in steps:
+            run["steps"].append({"id": self.id("stp"), "seq": len(run["steps"]) + 1, **s})
+        run["status"] = status or "running"

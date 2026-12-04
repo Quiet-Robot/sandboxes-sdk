@@ -272,3 +272,127 @@ def test_ship_example_runs_end_to_end(api, monkeypatch, capsys):
     assert "Tests: OK" in out
     assert "ready to ship (approved by person@example.com)" in out
     assert api.live() == [], "the example cleans up its sandboxes"
+
+
+# -- runs on the dashboard ----------------------------------------------------
+
+from langgraph_quietrobot import RunStopped, RunTracker, graph_of, track_runs  # noqa: E402
+
+
+class L(TypedDict, total=False):
+    tries: int
+    out: str
+
+
+def loop_graph(mgr, saver=None, fail_until=2, **node_kw):
+    """write -> test -> (fail) fix -> test ... -> (pass) END, with test and fix in sandboxes."""
+
+    def test(state, sbx):
+        tries = state.get("tries", 0) + 1
+        r = sbx.run(f"test {tries} -gt {fail_until} && echo pass || echo fail")
+        return {"tries": tries, "out": r.stdout.strip()}
+
+    def fix(state, sbx):
+        sbx.run("echo fixing >> log")
+        return {}
+
+    g = StateGraph(L)
+    g.add_node("test", sandbox_node(test, manager=mgr, share="ws", **node_kw))
+    g.add_node("fix", sandbox_node(fix, manager=mgr, share="ws", **node_kw))
+    g.add_edge(START, "test")
+    g.add_conditional_edges("test", lambda s: END if s["out"] == "pass" else "fix", ["fix", END])
+    g.add_edge("fix", "test")
+    return g.compile(checkpointer=saver or InMemorySaver())
+
+
+def test_graph_of_draws_nodes_and_edges(mgr):
+    g = graph_of(loop_graph(mgr), "Fix loop")
+    assert g["name"] == "Fix loop" and g["start"] == "test"
+    assert g["nodes"] == [
+        {"id": "test", "kind": "run", "label": "test"},
+        {"id": "fix", "kind": "run", "label": "fix"},
+        {"id": "__end__", "kind": "end", "label": "End"},
+    ]
+    assert sorted((e["from"], e["to"]) for e in g["edges"]) == [("fix", "test"), ("test", "__end__"), ("test", "fix")]
+    assert all("cmd" not in n for n in g["nodes"])
+    assert all(e["when"] == "always" for e in g["edges"])
+
+
+def test_untracked_graph_reports_nothing(api, mgr):
+    assert loop_graph(mgr).invoke({}, cfg())["out"] == "pass"
+    assert api.runs == {} and not [c for c in api.calls if c[1].startswith("/runs")]
+
+
+def test_tracked_graph_reports_each_node_and_finishes_done(api, mgr):
+    app = RunTracker(mgr.client, guards={"maxLoops": 5}, name="Fix loop").wrap(loop_graph(mgr))
+    assert app.invoke({}, cfg("t9"))["out"] == "pass"
+    (run,) = api.runs.values()
+    assert run["mode"] == "external" and run["name"] == "Fix loop" and run["status"] == "done"
+    assert run["metadata"] == {"langgraph_thread": "t9"} and run["guards"]["maxLoops"] == 5
+    assert [(s["node"], s["status"]) for s in run["steps"]] == [
+        ("test", "ok"), ("fix", "ok"), ("test", "ok"), ("fix", "ok"), ("test", "ok"),
+    ]
+    assert run["loops"] == 3
+    sid = next(iter(api.sandboxes))
+    assert all(s["sandboxId"] == sid and s["snapshotId"].startswith("snp_") and s["startedAt"] and s["finishedAt"] for s in run["steps"])
+    assert app.get_state(cfg("t9")).values["out"] == "pass", "other calls go to the graph"
+
+
+def test_a_guard_stops_the_loop(api, mgr):
+    app = track_runs(loop_graph(mgr, fail_until=99), mgr.client, guards={"maxLoops": 2})
+    with pytest.raises(RunStopped, match="loop guard") as err:
+        app.invoke({}, cfg())
+    # test, fix, test (loop 1), fix (loop 2: the guard)
+    assert err.value.node == "fix"
+    (run,) = api.runs.values()
+    assert run["status"] == "stopped", "the server stopped it; the tracker doesn't mark it failed"
+    assert [s["node"] for s in run["steps"]] == ["test", "fix", "test", "fix"]
+    assert [c for _, c in api.ran].count("echo fixing >> log") == 1, "the step the guard stopped did not run"
+    assert api.snapshots == {}, "the stopped step's snapshot is cleaned up"
+
+
+def test_a_failing_node_reports_fail_and_the_run_fails(api, mgr):
+    def work(state, sbx):
+        sbx.run("echo nope >&2; exit 2", check=True)
+
+    app = RunTracker(mgr.client).wrap(one_node_graph(work, mgr))
+    with pytest.raises(CommandFailed):
+        app.invoke({}, cfg())
+    (run,) = api.runs.values()
+    assert run["status"] == "failed" and "CommandFailed" in run["error"]
+    # sandbox_retry ran it 3 times: each attempt is a step (two loops back to it)
+    assert [(s["node"], s["status"]) for s in run["steps"]] == [("work", "fail")] * 3
+    assert "exited 2: nope" in run["steps"][0]["message"]
+
+
+def test_an_interrupted_graph_keeps_its_run_and_resumes_into_it(api, mgr):
+    saver = InMemorySaver()
+
+    def work(state, sbx):
+        sbx.run("echo built")
+        return {"out": sbx.run("deploy").stdout}
+
+    tracker = RunTracker(mgr.client)
+    app = tracker.wrap(one_node_graph(work, mgr, saver, approval_wait=0.1))
+    intr = app.invoke({}, cfg())["__interrupt__"][0]
+    (run,) = api.runs.values()
+    assert run["status"] == "running"
+    assert [(s["node"], s["status"]) for s in run["steps"]] == [("work", "waiting")]
+    api.decide(intr.value["execution_id"])
+
+    # A new process: a new tracker finds the open run by its thread tag.
+    again = RunTracker(Sandboxes(api_key="k", base_url=api.url)).wrap(one_node_graph(work, mgr, saver, approval_wait=0.1))
+    again.invoke(Command(resume=True), cfg())
+    assert len(api.runs) == 1
+    assert run["status"] == "done"
+    assert [(s["node"], s["status"]) for s in run["steps"]] == [("work", "ok")], "the start was not reported twice"
+
+
+def test_stream_is_tracked_too(api, mgr):
+    app = RunTracker(mgr.client).wrap(loop_graph(mgr, fail_until=0))
+    chunks = list(app.stream({}, cfg()))
+    assert chunks and next(iter(api.runs.values()))["status"] == "done"
+
+
+def test_retry_policy_never_retries_a_stopped_run():
+    assert sandbox_retry().retry_on(RunStopped("run_1", "the loop guard")) is False

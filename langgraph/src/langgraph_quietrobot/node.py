@@ -13,6 +13,7 @@ from quietrobot_sandboxes import CommandDeniedError, Sandbox, Sandboxes, Sandbox
 
 from ._approval import CommandFailed, CommandResult, _call, _snapshot, run_governed, snapshot_task
 from ._sandboxes import SandboxManager
+from .runs import RunStopped, _now, _report, check, report, report_task, run_of
 
 _default_manager: Optional[SandboxManager] = None
 
@@ -135,20 +136,33 @@ def sandbox_node(
         sbx = NodeSandbox(raw, where=node_name, approval=approval, approval_wait=approval_wait)
         cl = raw._client
 
+        run_id = run_of(config)  # set only when a RunTracker runs the graph
+        step: Dict[str, Any] = {"node": node_name, "label": node_name, "sandboxId": raw.id}
+
         if rewind_on_error:
             snap = _call(snapshot_task, _snapshot, cl, raw.id, f"langgraph {node_name}: before")
             sbx.snapshot_id = snap["id"]
+            step["snapshotId"] = snap["id"]
         try:
+            if run_id:
+                started = _call(report_task, _report, cl, run_id, {**step, "status": "running", "startedAt": _now()})
+                check(started, run_id, node_name)
             out = fn(state, sbx, config) if wants_config else fn(state, sbx)
         except GraphBubbleUp:
+            if run_id:
+                _quietly(report, cl, run_id, node_name, "waiting", sandboxId=raw.id, message="Waiting for a person to approve a command")
             raise  # an interrupt: the graph pauses, nothing failed
-        except Exception:
+        except Exception as err:
             if sbx.snapshot_id:
                 try:
                     raw.rewind(sbx.snapshot_id)
                     cl.delete_snapshot(sbx.snapshot_id)
                 except SandboxesError:
                     pass
+            if run_id and not isinstance(err, RunStopped):
+                answer = _quietly(report, cl, run_id, node_name, "fail", sandboxId=raw.id, message=str(err)[:2000], finishedAt=_now())
+                if answer and answer.get("stop"):
+                    raise RunStopped(run_id, answer.get("reason"), node_name) from err
             raise
         if sbx.snapshot_id:
             try:
@@ -163,6 +177,8 @@ def sandbox_node(
                 raw.pause()
         except SandboxesError:
             pass
+        if run_id:
+            check(_quietly(report, cl, run_id, node_name, "ok", sandboxId=raw.id, finishedAt=_now()), run_id, node_name)
         return out
 
     # Not functools.wraps: LangGraph reads the signature to pass config, and fn's would hide it.
@@ -171,12 +187,20 @@ def sandbox_node(
     return node
 
 
+def _quietly(f: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """A report that must not hide the error the node is already raising."""
+    try:
+        return f(*args, **kwargs)
+    except SandboxesError:
+        return None
+
+
 def sandbox_retry(max_attempts: int = 3, **kwargs: Any) -> RetryPolicy:
     """A RetryPolicy for sandbox nodes: retries failures and CommandFailed, but
-    never a command a person denied or a request the API refused."""
+    never a command a person denied, a run a guard stopped, or a request the API refused."""
 
     def retry_on(exc: Exception) -> bool:
-        if isinstance(exc, CommandDeniedError):
+        if isinstance(exc, (CommandDeniedError, RunStopped)):
             return False
         if isinstance(exc, SandboxesError):
             return exc.status >= 500 or exc.status in (408, 409, 429)
