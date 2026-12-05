@@ -331,6 +331,8 @@ export interface BrowserLoginInfo {
   lastUsedAt: string | null;
   /** Sandboxes started with it. */
   uses: number;
+  /** What the vault can type (sandbox.fillLogin); never the values. */
+  vault: { username: string | null; hasPassword: boolean; hasTwoStep: boolean; setAt: string | null; fills: number };
   createdAt: string;
 }
 
@@ -1372,6 +1374,13 @@ export class Sandboxes {
     startSignIn: (id: string, opts: { url?: string } = {}): Promise<SandboxInfo> => this.request<SandboxInfo>("POST", `/browser-logins/${enc(id)}/sign-in`, opts),
     /** Saves what a running sandbox's browser is signed in to, replacing the saved copy. */
     save: (id: string, sandboxId: string): Promise<BrowserLoginInfo> => this.request<BrowserLoginInfo>("POST", `/browser-logins/${enc(id)}/save`, { sandboxId }),
+    /**
+     * Sets the vault the browser types from (sandbox.fillLogin): username,
+     * password, two-step setup key. Each optional; null clears one. Write-only.
+     */
+    setCredentials: (id: string, creds: { username?: string | null; password?: string | null; totpSecret?: string | null }): Promise<BrowserLoginInfo> =>
+      this.request("PUT", `/browser-logins/${enc(id)}/credentials`, creds),
+    clearCredentials: (id: string): Promise<BrowserLoginInfo> => this.request("DELETE", `/browser-logins/${enc(id)}/credentials`),
   };
 
   /** Lifecycle events sent to your own URLs, signed the Standard Webhooks way. Check them with verifyWebhook(). */
@@ -2054,6 +2063,16 @@ export class Sandbox {
    * approval, an API key gets { status: "pending_approval", executionId } first;
    * once a person approves it, call again with that executionId.
    */
+  /**
+   * Types a saved login's username, password and current two-step code into
+   * this sandbox's Quiet Robot Agent Browser, on an https page of the login's
+   * sites only (409 wrong_site otherwise). Your code never receives the values.
+   * submit (default true) presses Enter after the last field.
+   */
+  async fillLogin(login: string, opts: { submit?: boolean } = {}): Promise<{ login: string; filled: string[]; host: string | null; submitted: boolean }> {
+    return this.client.request("POST", this.path("/browser-fill"), { login, ...opts });
+  }
+
   async openEditor(opts: { executionId?: string } = {}): Promise<EditorLink> {
     return this.client.request<EditorLink>("POST", this.path("/editor"), opts);
   }

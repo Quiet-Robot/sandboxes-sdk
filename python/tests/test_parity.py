@@ -90,3 +90,21 @@ def test_browser_logins() -> None:
         ("DELETE", "/browser-logins/acme-crm", {}),
         ("POST", "/sandboxes", {"template": "browser-agent", "browserLogin": "acme-crm"}),
     ]
+
+
+
+def test_browser_login_vault() -> None:
+    qr, calls = client()
+    qr.request = lambda m, p, b=None, **_: (calls.append((m, p, b)), {"id": "sbx_1", "status": "running"})[1]  # type: ignore[method-assign]
+    qr.set_browser_login_credentials("acme-crm", username="dana@acme.com", password="hunter2", totp_secret="")
+    qr.clear_browser_login_credentials("acme-crm")
+    sbx = qr.get("sbx_1")
+    sbx.fill_login("acme-crm")
+    sbx.fill_login("acme-crm", submit=False)
+    assert calls == [
+        ("PUT", "/browser-logins/acme-crm/credentials", {"username": "dana@acme.com", "password": "hunter2", "totpSecret": None}),
+        ("DELETE", "/browser-logins/acme-crm/credentials", None),
+        ("GET", "/sandboxes/sbx_1", None),
+        ("POST", "/sandboxes/sbx_1/browser-fill", {"login": "acme-crm", "submit": True}),
+        ("POST", "/sandboxes/sbx_1/browser-fill", {"login": "acme-crm", "submit": False}),
+    ]
