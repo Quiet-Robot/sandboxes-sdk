@@ -799,6 +799,7 @@ class Sandboxes:
         ephemeral: Optional[bool] = None,
         if_exists: Optional[str] = None,
         volumes: Optional[List[Json]] = None,
+        browser_login: Optional[str] = None,
     ) -> "Sandbox":
         """Starts a sandbox. egress is {"mode": "deny"|"allowlist"|"open", "allow": [...], "deny": [...],
         "lock": bool, "maxMode": ...}. Rules are domains, IP addresses or CIDR ranges with an optional
@@ -832,6 +833,10 @@ class Sandboxes:
         can't be). if_exists ("error" or "return") says what happens when a
         saved sandbox already has that name. volumes attaches folders kept between sandboxes:
         [{"name": "cache", "path": "cache"}].
+
+        browser_login names a saved login (see browser_logins): the Quiet Robot
+        Agent Browser starts already signed in to its sites. Needs template
+        "browser-agent" or "browser"; any number of sandboxes can use one login at once.
         """
         body = {
             "name": name,
@@ -857,6 +862,7 @@ class Sandboxes:
             "ephemeral": ephemeral,
             "ifExists": if_exists,
             "volumes": volumes,
+            "browserLogin": browser_login,
         }
         return Sandbox(self, self.request("POST", "/sandboxes", body))
 
@@ -1070,6 +1076,35 @@ class Sandboxes:
 
     def delete_volume(self, volume_id: str) -> Json:
         return self.request("DELETE", f"/volumes/{_q(volume_id)}")
+
+    # -- saved logins (Quiet Robot Agent Browser) ---------------------------
+
+    def browser_logins(self) -> List[Json]:
+        """Saved logins: websites a person signed in to once. Start a sandbox signed in with
+        create(template="browser-agent", browser_login=name). Cookies and storage are never returned."""
+        return self.request("GET", "/browser-logins")["logins"]
+
+    def create_browser_login(self, name: str, sites: List[str]) -> Json:
+        """An empty saved login. Sign in next with start_browser_login_sign_in, then save_browser_login."""
+        return self.request("POST", "/browser-logins", {"name": name, "sites": sites})
+
+    def get_browser_login(self, login_id: str) -> Json:
+        return self.request("GET", f"/browser-logins/{_q(login_id)}")
+
+    def update_browser_login(self, login_id: str, sites: List[str]) -> Json:
+        return self.request("PATCH", f"/browser-logins/{_q(login_id)}", {"sites": sites})
+
+    def delete_browser_login(self, login_id: str) -> Json:
+        return self.request("DELETE", f"/browser-logins/{_q(login_id)}")
+
+    def start_browser_login_sign_in(self, login_id: str, url: Optional[str] = None) -> Json:
+        """Starts a 30-minute browser sandbox open at the site (or url). Sign in from its live view,
+        then call save_browser_login with its id."""
+        return self.request("POST", f"/browser-logins/{_q(login_id)}/sign-in", {"url": url} if url else {})
+
+    def save_browser_login(self, login_id: str, sandbox_id: str) -> Json:
+        """Saves what a running sandbox's browser is signed in to, replacing the saved copy."""
+        return self.request("POST", f"/browser-logins/{_q(login_id)}/save", {"sandboxId": sandbox_id})
 
     # -- webhooks --------------------------------------------------------
 

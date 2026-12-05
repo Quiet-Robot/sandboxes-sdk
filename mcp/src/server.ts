@@ -405,6 +405,10 @@ export function createServer(opts: ServerOptions = {}) {
         egress: z.enum(["deny", "allowlist", "open"]).optional().describe("Network mode. Left out: your organization's default network from the Policies page"),
         allow: z.array(z.string()).optional().describe("Domains, IPs or CIDR ranges to allow (allowlist mode)"),
         snapshotId: z.string().optional().describe("Start with this snapshot's files"),
+        browserLogin: z
+          .string()
+          .optional()
+          .describe("A saved login's name (see list_browser_logins): the Quiet Robot Agent Browser starts already signed in to its sites. Needs template browser-agent or browser. Each sandbox gets its own copy, so many can use one login at once"),
         secrets: z.array(z.string()).optional().describe("Names of stored secrets the sandbox may use without holding them"),
         channels: z
           .array(z.string())
@@ -438,6 +442,7 @@ export function createServer(opts: ServerOptions = {}) {
           timeoutSec: a.timeoutSec ?? defaults.timeoutSec,
           region: a.region,
           snapshotId: a.snapshotId,
+          ...(a.browserLogin ? { browserLogin: a.browserLogin } : {}),
           ...(a.ephemeral ? { ephemeral: true } : {}),
           egress: a.egress || a.allow ? { mode: a.egress ?? "allowlist", allow: a.allow } : defaults.egress,
           metadata: startedBy(),
@@ -689,6 +694,28 @@ export function createServer(opts: ServerOptions = {}) {
     async (a) => {
       try {
         return json(await (await sandbox(a.sandboxId)).snapshot(a.name));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "list_browser_logins",
+    {
+      title: "List saved logins",
+      description:
+        "Lists the organization's saved logins for the Quiet Robot Agent Browser: websites a person has signed in to once. Pass a name as create_sandbox's browserLogin (with template browser-agent) and the browser starts signed in. People add and replace logins on the dashboard's Saved logins page; an agent can't read the passwords or cookies.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      try {
+        const rows = await qr().browserLogins.list();
+        return json({
+          logins: rows.map((l) => ({ name: l.name, sites: l.sites, signedIn: l.signedIn, savedAt: l.savedAt, lastUsedAt: l.lastUsedAt })),
+          note: rows.some((l) => !l.signedIn) ? "Logins with signedIn false have never been saved: a person needs to sign in on the Saved logins page first" : undefined,
+        });
       } catch (e) {
         return failure(e);
       }
