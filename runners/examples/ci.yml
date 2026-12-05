@@ -1,0 +1,26 @@
+# A typical CI workflow on Quiet Robot runners. Copy it to .github/workflows/ci.yml.
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: quietrobot-performance-2cpu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+  build:
+    runs-on: quietrobot-performance-4cpu
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci && npm run build

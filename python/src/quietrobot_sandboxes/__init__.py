@@ -3,6 +3,7 @@
 __version__ = "0.2.3"
 
 from .client import (
+    Channels,
     CommandDeniedError,
     Files,
     Flows,
@@ -23,6 +24,7 @@ __all__ = [
     "Sandbox",
     "Files",
     "Graphs",
+    "Channels",
     "Recipes",
     "Flows",
     "Runs",

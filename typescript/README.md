@@ -211,13 +211,42 @@ answer Yes or No, and `{ kind: "branch", question: "the tests passed", from: "te
 uses that step's result, with no AI. An agent's `doneIf` is the same kind of
 check for when it says it is done.
 
+## Messages between sandboxes (channels)
+
+A channel is a named queue your sandboxes and your own code share. Start a
+sandbox with the channels it may use; inside, `Channels.inSandbox()` needs no
+key, and only that sandbox can use its address.
+
+```ts
+import { Channels, Sandboxes } from "@quietrobot/sandboxes";
+
+const qr = new Sandboxes();
+const worker = await qr.create({ channels: ["jobs", "results"] });
+
+// From your code (API key):
+await qr.channels.send("jobs", { file: "report.py" });
+for await (const m of qr.channels.listen("results")) console.log(m.body);
+
+// Inside the sandbox (no key; QR_CHANNELS_URL is set for you):
+const ch = Channels.inSandbox();
+const job = await ch.take("jobs", { wait: 25, leaseSec: 300 }); // one worker per job
+if (job) {
+  await ch.send("results", { done: job.body });
+  await ch.ack("jobs", job.seq);
+}
+```
+
+`read(name, { after, wait })` gives every reader every message, oldest first;
+`take` hands each message to one caller only. Messages are any JSON up to
+64 KB, kept 7 days. Sandboxes in deny mode can't use channels.
+
 ## Everything else
 
 - Sandboxes: `qr.get(id)` / `qr.connect(id)`, `qr.list(status)`, `sbx.refresh()`,
   `sbx.setTimeout(sec)`, `sbx.setEgress({...})`, `sbx.metrics(hours)`,
   `sbx.executions()`, `sbx.audit()`, `sbx.destroy()`.
 - Create options: `template`, `region`, `cpus`, `memoryMb`, `timeoutSec`,
-  `cpuClass`, `autoPauseSec`, `egress`, `secrets`, `secretBudgets`, `env`, `snapshotId`, `name`, `ephemeral`,
+  `cpuClass`, `autoPauseSec`, `egress`, `secrets`, `secretBudgets`, `channels`, `env`, `snapshotId`, `name`, `ephemeral`,
   `durable`, `ifExists`, `volumes`.
 - Key rules and budgets: `qr.secrets.set(name, value, hosts, { rules, budget })`
   or `qr.secrets.update(name, { rules, budget })` limits which calls a key may
@@ -236,7 +265,20 @@ check for when it says it is done.
   for a throwaway one that is deleted when it stops. Take a snapshot to keep
   files longer.
 - Account: `qr.snapshots()`, `qr.deleteSnapshot(id)`, `qr.reservations()`,
-  `qr.usage(days)`, `qr.audit()`, `qr.secrets`, `qr.volumes`, `qr.webhooks`.
+  `qr.usage(days)`, `qr.aiKeyUsage({ days, key })` (what your own Claude and OpenAI
+  keys were used for), `qr.storage()` (everything stored, with its monthly cost),
+  `qr.policy()` (your organization's rules, read-only), `qr.outboundCheck()`,
+  `qr.audit()`, `qr.secrets`, `qr.volumes`, `qr.webhooks`.
+- Live clones: `await sbx.clone({ count: 3 })` starts running copies with
+  memory and programs as they are this instant; the original keeps running.
+- Flow triggers: `qr.flows.triggers(id)`, `qr.flows.addTrigger(id, { kind:
+  "schedule", schedule: { every: "day", hour: 9 } })` (or `"webhook"`,
+  `"github"`), `updateTrigger`, `deleteTrigger`. Needs Pay as you go with a card.
+- GitHub Actions runners: `qr.githubRunners.create({ repository, token })`,
+  then put `runs-on: quietrobot` in a workflow; also `list`, `get`, `update`,
+  `delete`, `rotateSecret`. See [runners/](../runners/README.md).
+- Recipes carry `links` (`open`, `simulate`, `run`): pages to hand a person
+  that open the recipe in their Playground.
 - Templates: start from one of ours with `template: "code-interpreter"` (or
   `browser`, `desktop`, `coding-agent`, `fullstack-js`, `go`, `rust`,
   `postgres`), or build your own from a Dockerfile:

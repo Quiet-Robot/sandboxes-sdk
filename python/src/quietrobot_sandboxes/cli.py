@@ -37,7 +37,7 @@ from typing import Any, List, Optional
 
 from . import __version__
 from . import _cli_account
-from .client import CommandDeniedError, Sandbox, Sandboxes, SandboxesError
+from .client import Channels, CommandDeniedError, Sandbox, Sandboxes, SandboxesError
 
 
 def _print(args: argparse.Namespace, data: Any, text: Optional[str] = None) -> None:
@@ -152,11 +152,17 @@ def cmd_create(qr: Sandboxes, a: argparse.Namespace) -> int:
 
 
 def _create(qr: Sandboxes, a: argparse.Namespace) -> Sandbox:
-    egress = None
-    if a.egress or a.allow or a.deny:
-        egress = {"mode": a.egress or "allowlist", "allow": a.allow or [], "deny": a.deny or []}
-    if a.lock:
-        egress = {**(egress or {}), "lock": True}
+    # Only what was asked for: everything left out comes from the organization's
+    # default network (the dashboard's Policies page). --allow alone means allowlist.
+    egress: dict = {}
+    if a.egress or a.allow:
+        egress["mode"] = a.egress or "allowlist"
+    if a.allow:
+        egress["allow"] = a.allow
+    if a.deny:
+        egress["deny"] = a.deny
+    if a.lock is not None:
+        egress["lock"] = a.lock
     return qr.create(
         name=a.name,
         template=a.template,
@@ -166,11 +172,12 @@ def _create(qr: Sandboxes, a: argparse.Namespace) -> Sandbox:
         timeout_sec=a.timeout,
         region=a.region,
         snapshot_id=a.snapshot,
-        egress=egress,
+        egress=egress or None,
         env=_kv(a.env, "--env"),
         metadata=_kv(a.meta, "--meta"),
         secrets=a.secret,
         secret_budgets=_secret_budgets(a.secret_budget),
+        channels=a.channel,
         ephemeral=a.ephemeral or None,
         auto_pause_sec=a.auto_pause,
     )
@@ -308,6 +315,22 @@ def cmd_audit(qr: Sandboxes, a: argparse.Namespace) -> int:
 
 def cmd_usage(qr: Sandboxes, a: argparse.Namespace) -> int:
     _print(a, qr.usage(a.days))
+    return 0
+
+
+def cmd_ai_usage(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.ai_key_usage(days=a.days, key=a.key)
+    money = lambda n: "$0" if not n else (f"${n:.4f}" if n < 0.01 else f"${n:.3f}" if n < 1 else f"${n:.2f}")
+    lines = [f"Your AI keys, {r['from']} to {r['to']}: {money(r['total']['usd'])} estimated, {r['total']['requests']} calls"]
+    for k in r["keys"]:
+        lines.append(f"  {k['key']}  {money(k['total']['usd'])}")
+        for s in k["bySource"]:
+            tokens = s["tokensIn"] + s["tokensOut"] + s["cacheRead"] + s["cacheWrite"]
+            lines.append(f"    {s['label']:<18} {s['requests']:>6} calls  {tokens:>10} tokens  {money(s['usd'])}")
+    if not r["keys"]:
+        lines.append("  No calls with your AI keys in this window.")
+    lines.append("Estimated at list price; your provider's bill is the record.")
+    _print(a, r, "\n".join(lines))
     return 0
 
 
@@ -502,6 +525,38 @@ def cmd_fork(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0 if ids else 1
 
 
+def cmd_clone(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.get(a.id).clone(a.count, name=a.name, timeout_sec=a.timeout)
+    ids = [s.id for s in r["sandboxes"]]
+    for err in r.get("errors") or []:
+        print(f"qr: a copy failed: {err}", file=sys.stderr)
+    _print(a, {**r, "sandboxes": [s.info for s in r["sandboxes"]]}, "\n".join(ids))
+    return 0 if ids else 1
+
+
+def cmd_policy(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.policy()
+    d = r.get("defaults") or {}
+    lines = ["Defaults for new sandboxes:"]
+    net = d.get("egressMode", "?")
+    if d.get("egressAllow"):
+        net += " (" + ", ".join(d["egressAllow"]) + ")"
+    lines.append(f"  network      {net}{' locked' if d.get('egressLock') else ''}")
+    if d.get("egressDeny"):
+        lines.append(f"  always block {', '.join(d['egressDeny'])}")
+    lines.append(f"  time limit   {d.get('timeoutSec')} s")
+    lines.append(f"  at once      {d.get('maxConcurrent')}")
+    cap = d.get("spendCapUsd")
+    lines.append(f"  spend cap    {'none' if cap is None else f'${cap}'}")
+    rules = [x for x in r.get("approvalRules") or [] if x.get("enabled")]
+    lines.append(f"Approval rules ({len(rules)} on):")
+    for x in rules:
+        lines.append(f"  {x.get('pattern')}  {x.get('description') or ''}".rstrip())
+    lines.append("Change them on the dashboard's Policies page.")
+    _print(a, r, "\n".join(lines))
+    return 0
+
+
 def cmd_resize(qr: Sandboxes, a: argparse.Namespace) -> int:
     if not (a.cpu_class or a.cpus or a.memory_mb):
         print("qr: give --cpus, --memory-mb or --cpu-class", file=sys.stderr)
@@ -520,6 +575,58 @@ def cmd_rewind(qr: Sandboxes, a: argparse.Namespace) -> int:
 
 def cmd_metrics(qr: Sandboxes, a: argparse.Namespace) -> int:
     _print(a, qr.get(a.id).metrics(a.hours))
+    return 0
+
+
+def _msg_line(m: dict) -> str:
+    body = m.get("body")
+    text = body if isinstance(body, str) else json.dumps(body)
+    who = (m.get("from") or {}).get("label") or ""
+    return f"{m['seq']:>6}  {who:<28} {text}"
+
+
+def cmd_channels(qr: Optional[Sandboxes], a: argparse.Namespace) -> int:
+    """Channels: from your machine with an API key, or inside a sandbox started
+    with --channel (through $QR_CHANNELS_URL, no key)."""
+    ch = qr.channels if qr is not None else Channels.in_sandbox()
+    if a.action in ("list", "ls"):
+        rows = ch.list()
+        text = "\n".join(f"{c['name']:<32} last {c['lastSeq']:<7} kept {c['messages']:<7} waiting {c['waiting']}" for c in rows)
+        _print(a, rows, text or "No channels yet. qr channels send <name> <message> makes one.")
+    elif a.action == "send":
+        raw = sys.stdin.read() if a.body == "-" else a.body
+        try:
+            body = json.loads(raw) if a.as_json else raw
+        except ValueError:
+            print("qr channels send: --json-body was given but the message isn't JSON", file=sys.stderr)
+            return 2
+        m = ch.send(a.name, body)
+        _print(a, m, f"sent #{m['seq']} to {a.name}")
+    elif a.action == "read":
+        after: Any = a.after
+        while True:
+            r = ch.read(a.name, after=after, limit=a.limit, wait=25 if a.follow else a.wait)
+            if a.json:
+                for m in r["messages"]:
+                    print(json.dumps(m), flush=True)
+            else:
+                for m in r["messages"]:
+                    print(_msg_line(m), flush=True)
+                if not r["messages"] and not a.follow:
+                    print("No messages." if after in (0, "0") else f"No messages after #{after}.")
+            after = r["next"]
+            if not a.follow:
+                break
+    elif a.action == "take":
+        m = ch.take(a.name, lease_sec=a.lease, wait=a.wait)
+        if m is None:
+            _print(a, None, "Nothing to take.")
+            return 3
+        _print(a, m, _msg_line(m) + (f"\n(ack it within {a.lease} s: qr channels ack {a.name} {m['seq']})" if a.lease else ""))
+    elif a.action == "ack":
+        _print(a, ch.ack(a.name, a.seq), f"acked #{a.seq}")
+    elif a.action == "delete":
+        _print(a, ch.delete(a.name), f"deleted {a.name} and its messages")
     return 0
 
 
@@ -846,10 +953,11 @@ def _flow_line(f: dict) -> str:
 
 
 def cmd_recipes(qr: Sandboxes, a: argparse.Namespace) -> int:
-    rs = qr.recipes.list()
+    rs = qr.recipes.list(level=getattr(a, "level", None))
     lines = []
     for r in rs:
-        lines.append(f"{r['id']:<22} {r.get('category') or '':<8} {r.get('name') or ''}")
+        key = "  (needs a Claude key)" if r.get("needsKey") else ""
+        lines.append(f"{r['id']:<22} {r.get('level') or '':<9} {r.get('category') or '':<9} {r.get('name') or ''}{key}")
         if r.get("description"):
             lines.append(f"  {r['description']}")
         lines.append(f"  {_guards_text(r.get('guards') or {})}")
@@ -969,17 +1077,24 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument("--template")
         c.add_argument("--cpu-class", choices=["standard", "performance"])
         c.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16])
-        c.add_argument("--memory-mb", type=int)
+        c.add_argument("--memory-mb", type=int, help="memory in MB, a multiple of 256 (default 2048)")
         c.add_argument("--timeout", type=int, help="session length in seconds")
         c.add_argument("--region")
         c.add_argument("--snapshot", help="start from this snapshot id")
         c.add_argument("--egress", choices=["deny", "allowlist", "open"])
         c.add_argument("--allow", action="append", metavar="RULE", help="allowed domain, IP or CIDR range, optional :port (repeatable)")
         c.add_argument("--deny", action="append", metavar="RULE", help="blocked domain, IP or CIDR range (repeatable)")
-        c.add_argument("--lock", action="store_true", help="the network rules can never be widened later")
+        c.add_argument("--lock", action="store_true", default=None, help="the network rules can never be widened later")
+        c.add_argument("--no-lock", dest="lock", action="store_false", help="not locked, even if your default network is")
         c.add_argument("--env", action="append", metavar="KEY=VALUE")
         c.add_argument("--meta", action="append", metavar="KEY=VALUE")
         c.add_argument("--secret", action="append", metavar="NAME", help="a stored secret the sandbox may use (repeatable)")
+        c.add_argument(
+            "--channel",
+            action="append",
+            metavar="NAME",
+            help='a channel programs in the sandbox may use at $QR_CHANNELS_URL with no key, or "*" for all (repeatable)',
+        )
         c.add_argument(
             "--secret-budget",
             action="append",
@@ -1063,7 +1178,8 @@ def parser() -> argparse.ArgumentParser:
 
     rc = sub.add_parser("recipes", aliases=["recipe"], help="recipes: ready-made flows to start from")
     rc.set_defaults(fn=cmd_recipes)
-    rc.add_subparsers(dest="action", required=True).add_parser("list", aliases=["ls"], parents=[common], help="the recipes, with their default guards")
+    rl = rc.add_subparsers(dest="action", required=True).add_parser("list", aliases=["ls"], parents=[common], help="the recipes, with their level and default guards")
+    rl.add_argument("--level", choices=["everyday", "advanced"], help="only this level")
 
     sh = add("shell", cmd_shell, "open an interactive terminal in a sandbox", ["terminal", "ssh"])
     sh.add_argument("id")
@@ -1106,6 +1222,11 @@ def parser() -> argparse.ArgumentParser:
     fk.add_argument("--cpu-class", choices=["standard", "performance"], help="a different CPU class for the copies")
     fk.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16], help="a different size for the copies (how a sandbox is resized)")
     fk.add_argument("--memory-mb", type=int)
+    cl = add("clone", cmd_clone, "start running copies of a sandbox: memory, programs and files as they are this instant")
+    cl.add_argument("id")
+    cl.add_argument("--count", type=int, default=1, help="1 to 10")
+    cl.add_argument("--name", help="copies are named NAME-1, NAME-2, ...")
+    cl.add_argument("--timeout", type=int, help="each copy's time limit in seconds from now")
     rz = add("resize", cmd_resize, "change a sandbox's size (copies it at the new size, then destroys the original; prints the new id)")
     rz.add_argument("id")
     rz.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16])
@@ -1120,6 +1241,33 @@ def parser() -> argparse.ArgumentParser:
     m.add_argument("id")
     m.add_argument("--hours", type=int)
     add("volumes", cmd_volumes, "list volumes")
+
+    chp = sub.add_parser(
+        "channels",
+        aliases=["channel"],
+        help="messages between sandboxes: list, send, read (-f follows), take, ack, delete. Works inside a sandbox started with --channel, with no key",
+    )
+    chp.set_defaults(fn=cmd_channels)
+    cha = chp.add_subparsers(dest="action", required=True)
+    cha.add_parser("list", aliases=["ls"], parents=[common], help="channels you can use, with counts")
+    cs = cha.add_parser("send", parents=[common], help="send a message (text, or JSON with --json-body; - reads stdin)")
+    cs.add_argument("name")
+    cs.add_argument("body")
+    cs.add_argument("--json-body", dest="as_json", action="store_true", help="the message is JSON (an object, list or number), not text")
+    cr = cha.add_parser("read", parents=[common], help="messages after a number, oldest first")
+    cr.add_argument("name")
+    cr.add_argument("--after", default=0, help='a message number, or "latest" for only new ones (default 0: the oldest kept)')
+    cr.add_argument("--limit", type=int)
+    cr.add_argument("--wait", type=int, help="seconds to wait for a message (up to 25)")
+    cr.add_argument("-f", "--follow", action="store_true", help="keep printing new messages")
+    ct = cha.add_parser("take", parents=[common], help="take the next message nobody has (exit 3 when none)")
+    ct.add_argument("name")
+    ct.add_argument("--lease", type=int, metavar="SECONDS", help="give it back unless acked in time")
+    ct.add_argument("--wait", type=int, help="seconds to wait for one (up to 25)")
+    ck = cha.add_parser("ack", parents=[common], help="mark a message you took with a lease as done")
+    ck.add_argument("name")
+    ck.add_argument("seq", type=int)
+    cha.add_parser("delete", parents=[common], help="delete a channel and its messages").add_argument("name")
 
     def limits_args(sl: argparse.ArgumentParser) -> None:
         sl.add_argument("name")
@@ -1168,6 +1316,10 @@ def parser() -> argparse.ArgumentParser:
     au.add_argument("id", nargs="?")
     au.add_argument("--limit", type=int)
     add("usage", cmd_usage, "show this month's usage and limits").add_argument("--days", type=int)
+    add("policy", cmd_policy, "show your organization's rules: defaults for new sandboxes and the approval rules")
+    aiu = add("ai-usage", cmd_ai_usage, "show what your own Claude and OpenAI keys were used for, and the estimated cost")
+    aiu.add_argument("--days", type=int, help="1 to 400, default 30")
+    aiu.add_argument("--key", help="one key, by its secret name")
     add("templates", cmd_templates, "list our templates and yours")
     tb = add("template-build", cmd_template_build, "build (or rebuild) your own template from a Dockerfile", ["build"])
     tb.add_argument("name")
@@ -1210,6 +1362,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         if getattr(a, "account", None):
             return a.account(a)
+        # Inside a sandbox started with channels: no key, the sandbox's own address.
+        if getattr(a, "fn", None) is cmd_channels and os.environ.get("QR_CHANNELS_URL") and not (a.api_key or os.environ.get("QR_API_KEY")):
+            return a.fn(None, a)
         qr = Sandboxes(api_key=a.api_key, base_url=a.base_url)
         return a.fn(qr, a)
     except ValueError as err:

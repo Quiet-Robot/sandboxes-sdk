@@ -22,6 +22,7 @@ import os
 import ssl
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any, Callable, Dict, List, Optional, Union
@@ -113,6 +114,91 @@ def _graph_body(
     return {"graph": graph, "recipe": recipe, "flow": flow, "template": template, **rest}
 
 
+class Channels:
+    """Channels: messages between your sandboxes, and between them and your
+    own code. Sending to a new name makes a channel. Every reader sees every
+    message (read); take hands each message to one caller only, for work
+    queues. Bodies are any JSON value, up to 64 KB.
+
+    Outside a sandbox use ``Sandboxes().channels``. Inside a sandbox started
+    with ``channels=[...]`` use ``Channels.in_sandbox()``: no API key, and only
+    that sandbox can use it.
+    """
+
+    def __init__(self, request: Callable[..., Any], prefix: str = "/channels") -> None:
+        self._request = request
+        self._prefix = prefix
+
+    @classmethod
+    def in_sandbox(cls, url: Optional[str] = None, timeout: float = 60) -> "Channels":
+        """Channels from inside a sandbox, through $QR_CHANNELS_URL (no key)."""
+        base = (url if url is not None else os.environ.get("QR_CHANNELS_URL", "")).rstrip("/")
+        if not base:
+            raise RuntimeError('No QR_CHANNELS_URL: start this sandbox with channels=["<name>"] to use channels from inside it')
+
+        def request(method: str, path: str, body: Any = None) -> Any:
+            data = None if body is None else json.dumps(body).encode()
+            req = urllib.request.Request(base + path, data=data, method=method)
+            if data is not None:
+                req.add_header("Content-Type", "application/json")
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as r:
+                    raw = r.read()
+            except urllib.error.HTTPError as e:
+                try:
+                    err = json.loads(e.read()).get("error") or {}
+                except (ValueError, AttributeError):
+                    err = {}
+                raise SandboxesError(e.code, err.get("code", "http_error"), err.get("message", f"HTTP {e.code}")) from None
+            return json.loads(raw) if raw else None
+
+        return cls(request, prefix="")
+
+    def _path(self, rest: str = "") -> str:
+        return (self._prefix + rest) or "/"
+
+    def list(self) -> List[Json]:
+        """The channels you can use (inside a sandbox: the ones it was started with)."""
+        return self._request("GET", self._path("" if self._prefix else "/"))["channels"]
+
+    def get(self, name: str) -> Json:
+        return self._request("GET", self._path(f"/{_q(name)}"))
+
+    def send(self, name: str, body: Any) -> Json:
+        """Sends any JSON value. Readers waiting on the channel get it at once."""
+        return self._request("POST", self._path(f"/{_q(name)}/messages"), {"body": body})
+
+    def read(self, name: str, after: Union[int, str] = 0, limit: Optional[int] = None, wait: Optional[int] = None) -> Json:
+        """Messages after ``after`` (0 = the oldest kept, "latest" = only new ones), oldest
+        first; wait (seconds, up to 25) waits for one. Pass the answer's "next" as after."""
+        q = urllib.parse.urlencode({k: v for k, v in {"after": after, "limit": limit, "wait": wait}.items() if v is not None})
+        return self._request("GET", self._path(f"/{_q(name)}/messages?{q}"))
+
+    def listen(self, name: str, after: Union[int, str] = "latest"):
+        """Yields every new message, in order, waiting as long as it takes."""
+        while True:
+            r = self.read(name, after=after, wait=25)
+            for m in r["messages"]:
+                yield m
+            after = r["next"]
+
+    def take(self, name: str, lease_sec: Optional[int] = None, wait: Optional[int] = None) -> Optional[Json]:
+        """Takes the oldest message nobody has (one taker per message), or None when none
+        came within wait seconds. With lease_sec it is offered again unless acked in time."""
+        body = {k: v for k, v in {"leaseSec": lease_sec, "wait": wait}.items() if v is not None}
+        return self._request("POST", self._path(f"/{_q(name)}/take"), body)["message"]
+
+    def ack(self, name: str, seq: int) -> Json:
+        """Marks a message you took with a lease as done."""
+        return self._request("POST", self._path(f"/{_q(name)}/messages/{int(seq)}/ack"))
+
+    def delete(self, name: str) -> Json:
+        """Deletes a channel and its messages (API key only)."""
+        if not self._prefix:
+            raise SandboxesError(403, "forbidden", "Channels can only be deleted with an API key, not from inside a sandbox")
+        return self._request("DELETE", self._path(f"/{_q(name)}"))
+
+
 class Graphs:
     """Loops and graphs: what a graph will do and cost before it runs. A graph
     is a dict: {"name", "template", "start", "nodes": [{"id", "kind", ...}],
@@ -123,8 +209,10 @@ class Graphs:
     at most), written into the run's sandbox before the first step.
 
     A finished run (runs.get) has "results": {"output", "files": [{"path",
-    "bytes", "modified", "text", "cut"}], "moreFiles", "note"}: the files its
-    steps wrote, each with its first 24 KB of text.
+    "bytes", "modified", "text", "cut", "url"}], "moreFiles", "note", "link"}:
+    the files its steps wrote, each with its first 24 KB of text, and
+    "link": {"url", "entry", "zipUrl"}, a lasting result link to them all.
+    "serve": {"command", "port"} on a graph is how runs.preview starts an app it builds.
 
     Step kinds: "run" (a shell command, "cmd"), "code" (a script, "code" and
     "lang"), "model" (asks a model with your own key: "prompt", "output",
@@ -165,10 +253,14 @@ class Recipes:
     def __init__(self, client: "Sandboxes"):
         self._c = client
 
-    def list(self) -> List[Json]:
-        """Each is {"id", "name", "shape", "description", "category", "icon",
-        "guards", "graph"}."""
-        return self._c.request("GET", "/recipes")["recipes"]
+    def list(self, level: Optional[str] = None) -> List[Json]:
+        """Each is {"id", "name", "shape", "description", "category", "level",
+        "needsKey", "icon", "sandboxes", "paidPlan", "guards", "graph", "links"}.
+        "links" is {"open", "simulate", "run"}: pages that open the recipe in a
+        person's Playground builder (hand them to a person; they are not API
+        calls). level="everyday" or "advanced" lists one level."""
+        path = f"/recipes?level={_q(level)}" if level else "/recipes"
+        return self._c.request("GET", path)["recipes"]
 
     def get(self, recipe_id: str) -> Json:
         return self._c.request("GET", f"/recipes/{_q(recipe_id)}")
@@ -313,6 +405,88 @@ class Flows:
         """What a run of the flow will do and cost, like qr.graphs.simulate(flow=flow_id)."""
         return self._c.request("POST", "/graphs/simulate", {"flow": flow_id, "guards": guards, "size": size})
 
+    # -- triggers: what starts a flow on its own ---------------------------
+
+    def triggers(self, flow_id: str) -> List[Json]:
+        """The flow's triggers: {"id", "kind", "enabled", "schedule", "nextFireAt",
+        "events", "repo", "url", "lastFiredAt", "lastRunId", "lastError", ...}."""
+        return self._c.request("GET", f"/flows/{_q(flow_id)}/triggers")["triggers"]
+
+    def add_trigger(
+        self,
+        flow_id: str,
+        kind: str,
+        *,
+        schedule: Optional[Json] = None,
+        events: Optional[List[str]] = None,
+        repo: Optional[str] = None,
+        enabled: Optional[bool] = None,
+    ) -> Json:
+        """Adds a trigger, up to 10 a flow. kind is "webhook", "schedule" or "github".
+        schedule: {"every": "minutes", "minutes": 15 or more}, {"every": "hour", "minute": 0},
+        {"every": "day", "hour": 9, "minute": 0} or {"every": "week", "weekday": 1, "hour": 9,
+        "minute": 0} (UTC; weekday 0 is Sunday). github: events from push, pull_request,
+        release and repo "owner/name". Returns {"trigger", "secret"}: the secret (the webhook's
+        X-QR-Token, or GitHub's webhook secret) is shown only here. Triggers need Pay as you
+        go with a card; otherwise 402 card_required."""
+        body = {"kind": kind, "schedule": schedule, "events": events, "repo": repo, "enabled": enabled}
+        return self._c.request("POST", f"/flows/{_q(flow_id)}/triggers", body)
+
+    def update_trigger(
+        self,
+        flow_id: str,
+        trigger_id: str,
+        *,
+        enabled: Optional[bool] = None,
+        schedule: Optional[Json] = None,
+        events: Optional[List[str]] = None,
+        repo: Optional[str] = None,
+    ) -> Json:
+        """Turns a trigger on or off, or changes its schedule, events or repository."""
+        body = {"enabled": enabled, "schedule": schedule, "events": events, "repo": repo}
+        return self._c.request("PATCH", f"/flows/{_q(flow_id)}/triggers/{_q(trigger_id)}", body)
+
+    def delete_trigger(self, flow_id: str, trigger_id: str) -> Json:
+        return self._c.request("DELETE", f"/flows/{_q(flow_id)}/triggers/{_q(trigger_id)}")
+
+
+class GitHubRunners:
+    """GitHub Actions runner pools: each queued job in the repository or organization
+    whose runs-on asks for quietrobot (or quietrobot-4cpu, quietrobot-performance-8cpu,
+    ...) gets a fresh sandbox for that one job, destroyed when the job ends and billed
+    by the second."""
+
+    def __init__(self, client: "Sandboxes"):
+        self._c = client
+
+    def list(self) -> List[Json]:
+        return self._c.request("GET", "/github-runners")["pools"]
+
+    def get(self, pool_id: str, limit: Optional[int] = None) -> Json:
+        """The pool and its latest jobs."""
+        return self._c.request("GET", f"/github-runners/{_q(pool_id)}" + (f"?limit={int(limit)}" if limit else ""))
+
+    def create(self, token: str, *, repository: Optional[str] = None, organization: Optional[str] = None, **options: Any) -> Json:
+        """Adds a pool for repository ("owner/name") or organization. token is a GitHub token
+        (fine-grained is best) with Administration or Self-hosted runners: Read and write.
+        options: labels, template, cpuClass, cpus, region, egress, maxRunners, jobTimeoutSec,
+        enabled, name. Paste webhookUrl and webhookSecret into GitHub's webhook form."""
+        body = {"token": token, "repository": repository, "organization": organization, **options}
+        return self._c.request("POST", "/github-runners", body)
+
+    def update(self, pool_id: str, **options: Any) -> Json:
+        """Changes the pool: token, labels, template, cpuClass, cpus, region, egress,
+        maxRunners, jobTimeoutSec, enabled, name."""
+        return self._c.request("PATCH", f"/github-runners/{_q(pool_id)}", options)
+
+    def delete(self, pool_id: str) -> Json:
+        """Removes the pool; its running runners are stopped."""
+        return self._c.request("DELETE", f"/github-runners/{_q(pool_id)}")
+
+    def rotate_secret(self, pool_id: str) -> Json:
+        """A new webhook secret: the old one stops working at once."""
+        return self._c.request("POST", f"/github-runners/{_q(pool_id)}/rotate-secret")
+
 
 class Runs:
     """Runs play a graph on real sandboxes and stop themselves at a guard (loops,
@@ -352,6 +526,32 @@ class Runs:
     def cancel(self, run_id: str) -> Json:
         """Stops a run; its sandboxes are deleted as usual."""
         return self._c.request("POST", f"/runs/{_q(run_id)}/cancel")
+
+    def pin(self, run_id: str) -> Json:
+        """Keeps a finished run's step outputs past your plan's run history."""
+        return self._c.request("POST", f"/runs/{_q(run_id)}/pin")
+
+    def unpin(self, run_id: str) -> Json:
+        """Lets a pinned run's outputs be removed with your other old runs."""
+        return self._c.request("DELETE", f"/runs/{_q(run_id)}/pin")
+
+    def link(self, run_id: str) -> Json:
+        """A new result link for the files a finished run kept: {"url", "entry"}. The old address stops working."""
+        return self._c.request("POST", f"/runs/{_q(run_id)}/page")
+
+    def unlink(self, run_id: str) -> Json:
+        """Turns a run's result link off at once."""
+        return self._c.request("DELETE", f"/runs/{_q(run_id)}/page")
+
+    def preview(self, run_id: str, command: Optional[str] = None, port: Optional[int] = None) -> Json:
+        """Starts what a finished run built from its last checkpoint and shares its port for an hour:
+        {"sandboxId", "command", "port", "url", "expiresAt"}. Left out: the flow's graph serve, else a guess."""
+        body: Json = {}
+        if command:
+            body["command"] = command
+        if port:
+            body["port"] = port
+        return self._c.request("POST", f"/runs/{_q(run_id)}/preview", body)
 
     def wait(
         self,
@@ -446,6 +646,10 @@ class Sandboxes:
         self.flows = Flows(self)
         #: Runs of a graph: create, list, get, cancel, wait, report_step, finish.
         self.runs = Runs(self)
+        #: GitHub Actions runner pools.
+        self.github_runners = GitHubRunners(self)
+        #: Messages between your sandboxes and your code (inside a sandbox: Channels.in_sandbox()).
+        self.channels = Channels(lambda method, path, body=None: self.request(method, path, body if body is not None else None))
 
     # -- transport -------------------------------------------------------
     # One connection per thread, kept alive between calls, so only the first
@@ -589,6 +793,7 @@ class Sandboxes:
         secrets: Optional[List[str]] = None,
         secret_budgets: Optional[Dict[str, Json]] = None,
         identity_hosts: Optional[List[str]] = None,
+        channels: Optional[List[str]] = None,
         auto_pause_sec: Optional[int] = None,
         durable: Optional[bool] = None,
         ephemeral: Optional[bool] = None,
@@ -597,8 +802,8 @@ class Sandboxes:
     ) -> "Sandbox":
         """Starts a sandbox. egress is {"mode": "deny"|"allowlist"|"open", "allow": [...], "deny": [...],
         "lock": bool, "maxMode": ...}. Rules are domains, IP addresses or CIDR ranges with an optional
-        port. Left out, your organization's default is used (allowlist with package sites for new
-        organizations). The rules can later be widened with set_egress to anything your plan allows,
+        port. Anything left out (mode, allow, deny, lock) comes from your organization's default network,
+        set on the dashboard's Policies page (open internet for new organizations). The rules can later be widened with set_egress to anything your plan allows,
         unless lock is true (copies keep the lock) or maxMode sets a narrower ceiling.
 
         run is a first command (a string, or {"cmd", "cwd", "env", "timeoutMs"})
@@ -613,6 +818,9 @@ class Sandboxes:
 
         identity_hosts gives the sandbox QR_IDENTITY_TOKEN, which the gateway
         swaps for a signed five-minute token those hosts can check.
+        channels names channels (or ["*"] for all) programs in the sandbox may
+        send to and read from with Channels.in_sandbox(), at $QR_CHANNELS_URL,
+        with no key. Needs egress mode allowlist or open.
         auto_pause_sec pauses the sandbox after that many idle seconds; any
         command or file call wakes it again.
 
@@ -643,6 +851,7 @@ class Sandboxes:
             "secrets": secrets,
             "secretBudgets": secret_budgets,
             "identity": {"hosts": identity_hosts} if identity_hosts else None,
+            "channels": channels,
             "autoPauseSec": auto_pause_sec,
             "durable": durable,
             "ephemeral": ephemeral,
@@ -755,6 +964,32 @@ class Sandboxes:
         """This month's usage and limits, or the last `days` days."""
         return self.request("GET", "/usage" + (f"?days={int(days)}" if days else ""))
 
+    def ai_key_usage(self, days: Optional[int] = None, key: Optional[str] = None) -> Json:
+        """What your own AI keys (Claude, OpenAI) were used for: every call made or passed on
+        with one, by key, where it was used, model and day, with tokens (cache reads and writes
+        too) and the cost estimated at list price. `days`: 1 to 400 (default 30); `key`: one key."""
+        q = urllib.parse.urlencode({k: v for k, v in {"days": days, "key": key}.items() if v is not None})
+        return self.request("GET", "/usage/ai-keys" + (f"?{q}" if q else ""))
+
+    def storage(self) -> Json:
+        """Everything the organization stores, item by item, with its monthly cost and this month's storage bill."""
+        return self.request("GET", "/storage")
+
+    def policy(self) -> Json:
+        """Your organization's rules, read-only: {"defaults", "approvalRules",
+        "checkpointRisky", ...}. Owners and admins change them on the dashboard's
+        Policies page, so an API key can't loosen them."""
+        return self.request("GET", "/policy")
+
+    def outbound_check(self) -> Json:
+        """Your outbound check's address: {"url"}, null when there is none."""
+        return self.request("GET", "/outbound-check")
+
+    def audit(self, before: Optional[int] = None, limit: Optional[int] = None, action: Optional[str] = None) -> List[Json]:
+        params = {k: v for k, v in {"before": before, "limit": limit, "action": action}.items() if v is not None}
+        q = "?" + urllib.parse.urlencode(params) if params else ""
+        return self.request("GET", f"/audit{q}")["events"]
+
     # -- templates -------------------------------------------------------
 
     def templates(self) -> Json:
@@ -783,7 +1018,9 @@ class Sandboxes:
 
     def rebuild_template(self, id_or_name: str, dockerfile: Optional[str] = None) -> Json:
         """Builds a template again, with a new Dockerfile or the same one. Returns the build."""
-        return self.request("POST", f"/templates/{_q(id_or_name)}/builds", {"dockerfile": dockerfile})
+        r = self.request("POST", f"/templates/{_q(id_or_name)}/builds", {"dockerfile": dockerfile})
+        # The API answers {"build": ..., "warnings": [...]}.
+        return r.get("build", r) if isinstance(r, dict) else r
 
     def update_template(self, id_or_name: str, **fields: Any) -> Json:
         """Changes description or warmPool."""
@@ -1020,11 +1257,6 @@ class Terminal(Process):
 
     def resize(self, cols: int, rows: int) -> None:
         self._client.request("POST", f"/executions/{_q(self.id)}/resize", {"cols": cols, "rows": rows})
-
-    def audit(self, before: Optional[int] = None, limit: Optional[int] = None, action: Optional[str] = None) -> List[Json]:
-        params = {k: v for k, v in {"before": before, "limit": limit, "action": action}.items() if v is not None}
-        q = "?" + urllib.parse.urlencode(params) if params else ""
-        return self.request("GET", f"/audit{q}")["events"]
 
 
 class Files:
@@ -1315,6 +1547,19 @@ class Sandbox:
             },
         )
         r["sandboxes"] = [Sandbox(self._client, s) for s in r.get("sandboxes") or []]
+        return r
+
+    def clone(self, count: Optional[int] = None, *, name: Optional[str] = None, timeout_sec: Optional[int] = None) -> Json:
+        """Starts up to 10 running copies of this sandbox with everything in it at this
+        instant: memory, running programs, env and files. Each copy has the source's size,
+        template, network rules and metadata, its own id and no ports. The source keeps
+        running; it is held paused only while it is copied (freezeMs). Copies are named
+        <name>-1, <name>-2, ... Returns {"sandboxes": [Sandbox, ...], "errors", "freezeMs", "totalMs"}."""
+        r = self._client.request(
+            "POST", f"/sandboxes/{_q(self.id)}/clone", {"count": count, "name": name, "timeoutSec": timeout_sec}
+        )
+        r["sandboxes"] = [Sandbox(self._client, s) for s in r.get("sandboxes") or []]
+        r.setdefault("errors", [])
         return r
 
     def resize(self, *, cpu_class: Optional[str] = None, cpus: Optional[int] = None, memory_mb: Optional[int] = None) -> "Sandbox":

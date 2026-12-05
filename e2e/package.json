@@ -1,0 +1,44 @@
+{
+  "name": "@quietrobot/e2e",
+  "version": "0.1.0",
+  "description": "Quiet Robot Sandboxes browsers for e2e: run web targets in Chromium leased from a sandbox",
+  "keywords": ["e2e", "end-to-end", "testing", "ai-testing", "cloud-browsers", "hosted-browsers", "browser-automation", "chromium", "sandbox", "quietrobot"],
+  "homepage": "https://quietrobot.ai/sandboxes",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Quiet-Robot/sandboxes-sdk.git",
+    "directory": "e2e"
+  },
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" }
+  },
+  "bin": { "quietrobot-e2e": "dist/cli.js" },
+  "files": ["dist", "template/Dockerfile", "README.md", "LICENSE"],
+  "sideEffects": false,
+  "scripts": {
+    "gen": "node scripts/gen-template.mjs",
+    "build": "node scripts/gen-template.mjs --check && tsc -p .",
+    "prepack": "node scripts/gen-template.mjs --check && tsc -p .",
+    "typecheck": "tsc -p . --noEmit",
+    "test": "node scripts/gen-template.mjs --check && vitest run"
+  },
+  "peerDependencies": {
+    "@e2e-dev/web": ">=0.17.0 <1",
+    "@quietrobot/sandboxes": ">=0.2.1 <1",
+    "e2e": ">=0.25.1 <1"
+  },
+  "devDependencies": {
+    "@e2e-dev/web": "0.17.2",
+    "@quietrobot/sandboxes": "^0.2.1",
+    "@types/node": "^22.10.0",
+    "e2e": "0.26.1",
+    "typescript": "~5.9.0",
+    "vitest": "^3.2.4"
+  },
+  "publishConfig": { "access": "public" },
+  "license": "Apache-2.0",
+  "engines": { "node": "^22.22.3 || >=24.8.0" }
+}

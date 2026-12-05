@@ -93,6 +93,8 @@ try {
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
     max_iterations: 60,
+    // Cache the conversation so far: each turn pays full price only for what is new.
+    cache_control: { type: "ephemeral" },
     system:
       "You are a careful software engineer working in a sandboxed copy of the user's repository at /home/sandbox/repo. " +
       "Explore before editing, make the smallest change that does the job, and run the tests to check your work. " +

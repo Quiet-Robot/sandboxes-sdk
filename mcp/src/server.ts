@@ -91,6 +91,7 @@ function sandboxView(i: Sandbox["info"]) {
     cpus: i.cpus,
     memoryMb: i.memoryMb,
     egress: i.egress,
+    ...(i.channels?.length ? { channels: i.channels } : {}),
     deadlineAt: i.deadlineAt,
     // Saved (kept, deleted 72 hours after its last use) or ephemeral (deleted when it stops).
     keep: i.durable ? "saved" : "ephemeral",
@@ -202,6 +203,173 @@ export function createServer(opts: ServerOptions = {}) {
     },
   );
 
+  // Channels: messages between sandboxes, and between them and the agent.
+  const channel = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,62}$/).describe("Channel name: lowercase letters, digits, dots, dashes or underscores, like jobs or results");
+  server.registerTool(
+    "list_channels",
+    {
+      title: "List channels",
+      description: "The organization's channels: message queues sandboxes started with `channels` use from inside (at $QR_CHANNELS_URL, no key) to pass work and results to each other. Shows each one's last message number and how many wait to be taken.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      try {
+        return json(await qr().channels.list());
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "send_message",
+    {
+      title: "Send a message to a channel",
+      description: "Sends a message (text or any JSON, up to 64 KB) to a channel; sending to a new name makes it. Sandboxes reading or taking from the channel get it at once.",
+      inputSchema: { channel, body: z.unknown().describe("The message: a string, number, list or object") },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    async (a) => {
+      try {
+        return json(await qr().channels.send(a.channel, a.body ?? null));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "read_messages",
+    {
+      title: "Read a channel's messages",
+      description: "Messages in a channel after a message number, oldest first. Every reader sees every message. Pass the answer's next as after to carry on; wait (seconds, up to 25) waits for one when there are none yet.",
+      inputSchema: {
+        channel,
+        after: z.number().int().min(0).optional().describe("Return messages after this number (default 0: the oldest kept)"),
+        limit: z.number().int().min(1).max(100).optional(),
+        wait: z.number().int().min(0).max(25).optional(),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        return json(await qr().channels.read(a.channel, { after: a.after, limit: a.limit, wait: a.wait }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "take_message",
+    {
+      title: "Take the next message from a channel",
+      description: "Takes the oldest message nobody has taken, so only you get it (a work queue). With leaseSec it goes back to the queue unless acked in time: call again with ackSeq set to its number. Returns null when none came within wait seconds.",
+      inputSchema: {
+        channel,
+        leaseSec: z.number().int().min(5).max(3600).optional(),
+        wait: z.number().int().min(0).max(25).optional(),
+        ackSeq: z.number().int().min(1).optional().describe("Instead of taking: ack this message number, one you took with a lease"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    async (a) => {
+      try {
+        if (a.ackSeq !== undefined) return json(await qr().channels.ack(a.channel, a.ackSeq));
+        return json(await qr().channels.take(a.channel, { leaseSec: a.leaseSec, wait: a.wait }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "ai_key_usage",
+    {
+      title: "Report on your own AI keys",
+      description:
+        "What the organization's own Claude and OpenAI keys were used for: every call made or passed on with one (Agent Playground steps, flow drafting, sandboxes, hosted Kip), by key, where it was used, model and day, with tokens (cache reads and writes too) and the cost estimated at list price. The provider bills the key, not Quiet Robot.",
+      inputSchema: {
+        days: z.number().int().min(1).max(400).optional().describe("How many days back, today included (default 30)"),
+        key: z.string().optional().describe("One key, by its secret name"),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        return json(await qr().aiKeyUsage({ days: a.days, key: a.key }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "storage_report",
+    {
+      title: "Report on stored data",
+      description: "What the organization stores (saved sandboxes, snapshots, volumes, templates, Playground runs), item by item with size and monthly cost, plus this month's storage bill and the free allowance.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      try {
+        return json(await qr().storage());
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_policy",
+    {
+      title: "Read the organization's rules",
+      description:
+        "The organization's rules, read-only: the network, time limit and spend cap new sandboxes get, the approval rules that hold commands for a person, Undo checkpoints, and the outbound check. Owners and admins change them on the dashboard's Policies page; an API key can't.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      try {
+        return json(await qr().policy());
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "clone_sandbox",
+    {
+      title: "Clone a running sandbox",
+      description:
+        "Starts up to 10 running copies of a sandbox with everything in it right now: memory, running programs, env and files. Each copy has the same size, template and network rules, its own id and no open ports. The original keeps running. Use it to try several approaches from the same state at once.",
+      inputSchema: {
+        sandboxId: sid,
+        count: z.number().int().min(1).max(10).optional().describe("How many copies (default 1)"),
+        name: z.string().optional().describe("Copies are named <name>-1, <name>-2, ..."),
+        timeoutSec: z.number().int().min(10).optional().describe("Each copy's time limit from now"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    },
+    async (a) => {
+      try {
+        if (!a.sandboxId && !(await load())) return text("No current sandbox.", true);
+        const s = await sandbox(a.sandboxId);
+        const r = await s.clone({ count: a.count, name: a.name, timeoutSec: a.timeoutSec });
+        for (const c of r.sandboxes) {
+          known.set(c.id, c);
+          if (!c.info.durable) started.set(c.id, c);
+        }
+        return json({ sourceId: s.id, ids: r.sandboxes.map((c) => c.id), errors: r.errors, freezeMs: r.freezeMs });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
   server.registerTool(
     "sandbox_report",
     {
@@ -238,6 +406,11 @@ export function createServer(opts: ServerOptions = {}) {
         allow: z.array(z.string()).optional().describe("Domains, IPs or CIDR ranges to allow (allowlist mode)"),
         snapshotId: z.string().optional().describe("Start with this snapshot's files"),
         secrets: z.array(z.string()).optional().describe("Names of stored secrets the sandbox may use without holding them"),
+        channels: z
+          .array(z.string())
+          .max(20)
+          .optional()
+          .describe("Channels programs in the sandbox may send to and read from at $QR_CHANNELS_URL with no key, or [\"*\"] for all. Use it to let sandboxes pass work and results to each other"),
         secretBudgets: z
           .record(z.string(), z.object({ requests: z.number().int().min(1).optional(), usd: z.number().min(0.01).optional() }))
           .optional()
@@ -261,6 +434,7 @@ export function createServer(opts: ServerOptions = {}) {
           cpuClass: a.cpuClass,
           secrets: a.secrets,
           secretBudgets: a.secretBudgets,
+          channels: a.channels,
           timeoutSec: a.timeoutSec ?? defaults.timeoutSec,
           region: a.region,
           snapshotId: a.snapshotId,
@@ -668,13 +842,13 @@ export function createServer(opts: ServerOptions = {}) {
     "list_recipes",
     {
       title: "List Playground recipes",
-      description: "Ready-made Agent Playground flows to start from (fix until tests pass, review a pull request, scrape with retries and more), with their default guards. Save one with save_flow's recipe.",
-      inputSchema: {},
+      description: "Ready-made Agent Playground flows to start from, with their level (everyday: office work with no code; advanced: agents, evals and safety), whether they need a Claude key, their default guards, and links that open each one in a person's Playground builder (open, simulate, run; give these to the person). Save one with save_flow's recipe.",
+      inputSchema: { level: z.enum(["everyday", "advanced"]).optional().describe("Only recipes of this level") },
       annotations: { readOnlyHint: true },
     },
-    async () => {
+    async ({ level }) => {
       try {
-        return json((await qr().recipes.list()).map((r) => ({ id: r.id, name: r.name, category: r.category, description: r.description, guards: r.guards })));
+        return json((await qr().recipes.list({ level })).map((r) => ({ id: r.id, name: r.name, level: r.level, category: r.category, needsKey: r.needsKey, description: r.description, guards: r.guards, links: r.links })));
       } catch (e) {
         return failure(e);
       }
@@ -835,7 +1009,7 @@ export function createServer(opts: ServerOptions = {}) {
     "get_run",
     {
       title: "Get a Playground run",
-      description: "A run's status, loops, cost and each step (a step waiting for a person shows status waiting). Give waitSec to wait up to that long (at most 300) for it to finish.",
+      description: "A run's status, loops, cost and each step (a step waiting for a person shows status waiting). Once it ends, results has its output, the files it wrote and its lasting result link (results.link.url): give that link to the person, never a localhost address. Give waitSec to wait up to that long (at most 300) for it to finish.",
       inputSchema: { runId: z.string(), waitSec: z.number().int().min(0).max(300).optional() },
       annotations: { readOnlyHint: true },
     },
@@ -880,6 +1054,44 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "run_link",
+    {
+      title: "Turn a run's result link on or off",
+      description:
+        "A finished run keeps the files it wrote and serves them at a lasting result link (get_run: results.link.url, opening at results.link.entry, an HTML page, when there is one; all files as a zip at results.link.zipUrl). Anyone with the link can open it. " +
+        "on: false turns the link off at once; on: true makes a new address. The link lasts as long as the run keeps its outputs: pin_run keeps it for good.",
+      inputSchema: { runId: z.string(), on: z.boolean().describe("true: a new link. false: turn it off.") },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    },
+    async (a) => {
+      try {
+        return json(a.on ? await qr().runs.link(a.runId) : await qr().runs.unlink(a.runId));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "open_run_preview",
+    {
+      title: "Open a live preview of what a run built",
+      description:
+        "For a web app that has to run (a server, not a page): starts a new sandbox from the run's last checkpoint, runs command in the background and shares port with a private link that expires in an hour (url). " +
+        "Left out: the flow's graph.serve, else a guess from the files it wrote. A page that needs no server is already on the run's result link (get_run: results.link). The sandbox is billed while it runs.",
+      inputSchema: { runId: z.string(), command: z.string().max(500).optional().describe("Starts the app, e.g. python3 app/server.py"), port: z.number().int().min(1024).max(65535).optional() },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    async (a) => {
+      try {
+        return json(await qr().runs.preview(a.runId, { ...(a.command ? { command: a.command } : {}), ...(a.port ? { port: a.port } : {}) }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "cancel_run",
     {
       title: "Cancel a Playground run",
@@ -890,6 +1102,25 @@ export function createServer(opts: ServerOptions = {}) {
     async (a) => {
       try {
         return json(runView(await qr().runs.cancel(a.runId)));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "pin_run",
+    {
+      title: "Pin or unpin a Playground run",
+      description:
+        "A finished run keeps its step outputs and agent conversations for your plan's run history (7 days on Free, 30 on Pay as you go), then only its status, cost and timing. A flow's newest 10 runs are always kept. Pin a run to keep it in full; pinned: false unpins.",
+      inputSchema: { runId: z.string(), pinned: z.boolean().optional().describe("false unpins. Default true.") },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    async (a) => {
+      try {
+        const r = a.pinned === false ? await qr().runs.unpin(a.runId) : await qr().runs.pin(a.runId);
+        return json({ ...runView(r), pinned: r.pinned ?? a.pinned !== false, trimmedAt: r.trimmedAt ?? null });
       } catch (e) {
         return failure(e);
       }

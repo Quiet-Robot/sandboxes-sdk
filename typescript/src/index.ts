@@ -103,6 +103,8 @@ export interface SandboxInfo {
   /** Per-run limits this sandbox adds to its secrets' own budgets, if any. */
   secretBudgets?: Record<string, KeyLimit> | null;
   identity: { hosts: string[] };
+  /** Channels it may use from inside, or ["*"] for all. */
+  channels?: string[];
   autoPauseSec: number | null;
   lastActiveAt: string | null;
   /**
@@ -155,6 +157,17 @@ export interface OutputChunk {
   timedOut: boolean;
 }
 
+/** Calls made with your own AI key and their likely cost. usd is estimated at list price; your provider's bill is the record. */
+export type AiUse = { requests: number; failed: number; tokensIn: number; tokensOut: number; cacheRead: number; cacheWrite: number; usd: number };
+/** GET /usage/ai-keys. source: playground, flow_draft, sandbox or kip. */
+export type AiKeyUsage = {
+  from: string;
+  to: string;
+  total: AiUse;
+  keys: { key: string; keyRef: string; provider: string; total: AiUse; bySource: (AiUse & { source: string; label: string })[]; byModel: (AiUse & { model: string })[] }[];
+  days: (AiUse & { day: string })[];
+};
+
 export interface AuditEvent {
   seq: number;
   sandboxId: string | null;
@@ -188,6 +201,119 @@ export interface SnapshotInfo {
   sizeBytes: number;
   sourceSandboxId: string | null;
   createdAt: string;
+}
+
+/** A message in a channel. */
+export interface ChannelMessage {
+  channel: string;
+  /** Its number in the channel, from 1, in the order messages were sent. */
+  seq: number;
+  /** Any JSON value, as sent. */
+  body: unknown;
+  from: { kind: "sandbox" | "api_key" | "user" | "system"; id: string | null; label: string | null };
+  createdAt: string;
+  /** Set once it was taken (take()): who took it, and when a lease runs out. */
+  takenBy?: string;
+  takenAt?: string;
+  leaseUntil?: string | null;
+  doneAt?: string | null;
+}
+
+export interface ChannelInfo {
+  name: string;
+  /** The last message number handed out. */
+  lastSeq: number;
+  /** Messages kept (7 days, at most 10,000). */
+  messages: number;
+  /** Messages nobody has taken yet. */
+  waiting: number;
+  createdAt: string;
+  lastMessageAt: string | null;
+}
+
+type ChannelRequest = <T>(method: string, path: string, body?: unknown) => Promise<T>;
+
+/**
+ * Channels: messages between your sandboxes, and between them and your own
+ * code. Sending to a new name makes a channel. Every reader sees every
+ * message (read); take() hands each message to one caller only, for work
+ * queues. Outside a sandbox use `new Sandboxes().channels`; inside a sandbox
+ * started with { channels: [...] } use `Channels.inSandbox()`, which needs no
+ * key.
+ */
+export class Channels {
+  /** @internal */
+  constructor(private req: ChannelRequest) {}
+
+  /**
+   * Channels from inside a sandbox started with `channels`, through
+   * $QR_CHANNELS_URL: no API key, and only this sandbox can use it.
+   */
+  static inSandbox(opts: { url?: string; fetch?: typeof fetch } = {}): Channels {
+    const env = typeof process !== "undefined" && process ? process.env : ({} as Record<string, string | undefined>);
+    const base = (opts.url ?? env.QR_CHANNELS_URL ?? "").replace(/\/$/, "");
+    if (!base) throw new Error("No QR_CHANNELS_URL: start this sandbox with { channels: [\"<name>\"] } to use channels from inside it");
+    const f = opts.fetch ?? fetch;
+    return new Channels(async <T,>(method: string, path: string, body?: unknown) => {
+      const res = await f(base + path, {
+        method,
+        headers: body === undefined ? {} : { "Content-Type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => null)) as { error?: { code: string; message: string } } | null;
+        throw new SandboxesError(res.status, j?.error?.code ?? "http_error", j?.error?.message ?? `HTTP ${res.status}`);
+      }
+      return (await res.json()) as T;
+    });
+  }
+
+  /** The channels you can use (inside a sandbox: the ones it was started with). */
+  async list(): Promise<ChannelInfo[]> {
+    return (await this.req<{ channels: ChannelInfo[] }>("GET", "/")).channels;
+  }
+
+  get(name: string): Promise<ChannelInfo> {
+    return this.req("GET", `/${enc(name)}`);
+  }
+
+  /** Sends any JSON value (64 KB at most). Readers waiting on the channel get it at once. */
+  send(name: string, body: unknown): Promise<ChannelMessage> {
+    return this.req("POST", `/${enc(name)}/messages`, { body });
+  }
+
+  /**
+   * Messages after `after` (0 = the oldest kept, "latest" = only new ones),
+   * oldest first. `wait` (seconds, up to 25) waits for one when there are none
+   * yet. Pass `next` back as `after` to carry on.
+   */
+  read(name: string, opts: { after?: number | "latest"; limit?: number; wait?: number } = {}): Promise<{ channel: string; messages: ChannelMessage[]; next: number }> {
+    return this.req("GET", `/${enc(name)}/messages${query(opts)}`);
+  }
+
+  /** Waits for and yields every new message, in order, until `signal` aborts. */
+  async *listen(name: string, opts: { after?: number | "latest"; signal?: AbortSignal } = {}): AsyncGenerator<ChannelMessage> {
+    let after: number | "latest" = opts.after ?? "latest";
+    while (!opts.signal?.aborted) {
+      const r = await this.read(name, { after, wait: 25 });
+      for (const m of r.messages) yield m;
+      after = r.next;
+    }
+  }
+
+  /**
+   * Takes the oldest message nobody has (a work queue: one taker per
+   * message), or null when none came within `wait` seconds. With leaseSec it
+   * is offered again unless you ack() it in time.
+   */
+  async take(name: string, opts: { leaseSec?: number; wait?: number } = {}): Promise<ChannelMessage | null> {
+    return (await this.req<{ message: ChannelMessage | null }>("POST", `/${enc(name)}/take`, opts)).message;
+  }
+
+  /** Marks a message you took with a lease as done. */
+  ack(name: string, seq: number): Promise<ChannelMessage> {
+    return this.req("POST", `/${enc(name)}/messages/${seq}/ack`);
+  }
 }
 
 export interface VolumeInfo {
@@ -307,7 +433,9 @@ export interface CreateOptions {
   template?: OfficialTemplate | (string & {});
   /** standard = shared CPU (cheaper), performance = dedicated CPU (Pay as you go with a card). */
   cpuClass?: "standard" | "performance";
+  /** Defaults to 1 (Performance: 2). */
   cpus?: 1 | 2 | 4 | 8 | 16;
+  /** Memory in MB, a multiple of 256. Defaults to 2048 (Performance: 4096 for 2 vCPU). */
   memoryMb?: number;
   timeoutSec?: number;
   /** Region code, e.g. "us-virginia" or "eu-frankfurt". Performance CPUs run in US and European regions only. */
@@ -333,8 +461,9 @@ export interface CreateOptions {
   /**
    * Network rules. allow and deny take domains (pypi.org, *.github.com), IP
    * addresses and CIDR ranges, with an optional port (db.example.com:5432).
-   * Left out, your organization's default (allowlist with package sites for
-   * new organizations). By default the rules can later be widened with
+   * Anything left out (mode, allow, deny, lock) comes from your organization's
+   * default network, set on the dashboard's Policies page (open internet for new
+   * organizations). By default the rules can later be widened with
    * setEgress to anything your plan allows; lock: true fixes them to what
    * these rules need so they never can be (copies keep the lock). maxMode
    * sets a narrower ceiling instead. Send lock or maxMode, not both.
@@ -356,6 +485,8 @@ export interface CreateOptions {
   secretBudgets?: Record<string, KeyLimit>;
   /** Hosts this sandbox may prove itself to with QR_IDENTITY_TOKEN (checked against /api/v1/identity/jwks.json). */
   identity?: { hosts: string[] };
+  /** Channels this sandbox may send to and read from with Channels.inSandbox() (or $QR_CHANNELS_URL), or ["*"] for all. */
+  channels?: string[];
   /** Pause after this many seconds (60 to 86400) with no calls. Any command or file call wakes it again. */
   autoPauseSec?: number;
   metadata?: Record<string, string>;
@@ -685,6 +816,9 @@ export interface RunSize {
   memoryMb?: number;
 }
 
+/** A recipe's level. */
+export type RecipeLevel = "everyday" | "advanced";
+
 /** A recipe: a ready-made flow to start from. */
 export interface Recipe {
   id: string;
@@ -692,10 +826,135 @@ export interface Recipe {
   /** Its shape in a few words, like "a loop". */
   shape?: string;
   description?: string;
-  category?: "Coding" | "Data" | "Evals" | "Safety" | (string & {});
+  category?: "Coding" | "Data" | "Evals" | "Safety" | "Research" | "Customers" | "Office" | (string & {});
+  /** "everyday" for office work that needs no code, "advanced" for engineers. */
+  level?: RecipeLevel;
+  /** True when it needs a Claude key saved on the Secrets page. */
+  needsKey?: boolean;
   icon?: string;
+  /** Sandboxes it runs at once: the main one and its biggest fork's lanes. */
+  sandboxes?: number;
+  /** True when it runs more sandboxes at once than the Free plan allows. */
+  paidPlan?: boolean;
+  /**
+   * Pages that open the recipe in a person's Playground builder as a flow of
+   * their own, signing in first if needed. Hand one to a person; they are not
+   * API calls.
+   */
+  links?: RecipeLinks;
   graph: Graph;
   guards: Guards;
+  [k: string]: unknown;
+}
+
+export interface RecipeLinks {
+  /** Opens it. */
+  open?: string;
+  /** Opens it and shows the forecast. */
+  simulate?: string;
+  /** Opens it and asks before it runs, with the likely cost and any missing key. */
+  run?: string;
+}
+
+/** A schedule for a flow trigger. Times are UTC; weekday 0 is Sunday. Every 15 minutes at most. */
+export type TriggerSchedule =
+  | { every: "minutes"; minutes: number }
+  | { every: "hour"; minute?: number }
+  | { every: "day"; hour: number; minute?: number }
+  | { every: "week"; weekday: number; hour: number; minute?: number };
+
+/** What starts a flow on its own: a webhook, a schedule or GitHub events. */
+export interface FlowTrigger {
+  id: string;
+  flowId: string;
+  kind: "webhook" | "schedule" | "github";
+  enabled: boolean;
+  /** schedule: the schedule, with description in words ("Daily at 09:00 UTC"). */
+  schedule: (Partial<TriggerSchedule> & { description?: string }) | null;
+  nextFireAt: string | null;
+  /** github: push, pull_request, release. */
+  events?: string[];
+  /** github: owner/name, or null for any repository that sends events. */
+  repo?: string | null;
+  /** webhook and github: where to send. */
+  url: string | null;
+  lastFiredAt: string | null;
+  lastRunId: string | null;
+  /** Why the last fire didn't start a run. */
+  lastError: string | null;
+  createdAt: string;
+}
+
+export interface TriggerOptions {
+  enabled?: boolean;
+  schedule?: TriggerSchedule;
+  events?: ("push" | "pull_request" | "release")[];
+  repo?: string | null;
+}
+
+/** A GitHub Actions runner pool: each queued job whose runs-on asks for quietrobot gets a fresh sandbox. */
+export interface GitHubRunnerPool {
+  id: string;
+  name: string;
+  scope: "repo" | "org";
+  owner: string;
+  repo: string | null;
+  labels: string[];
+  /** Labels a workflow can put in runs-on. */
+  runsOn: string[];
+  template: string;
+  cpuClass: string;
+  cpus: number;
+  region: string | null;
+  egress: { mode: string; allow?: string[] };
+  allowSudo: boolean;
+  maxRunners: number;
+  jobTimeoutSec: number;
+  enabled: boolean;
+  /** Paste into GitHub's webhook settings. */
+  webhookUrl: string;
+  /** Shown when the pool is made and when the secret is rotated. */
+  webhookSecret?: string;
+  /** get(): the latest jobs. */
+  jobs?: Record<string, unknown>[];
+  [k: string]: unknown;
+}
+
+export interface GitHubRunnerOptions {
+  /** owner/name. Give repository or organization. */
+  repository?: string;
+  organization?: string;
+  /** A GitHub token (fine-grained is best) with Administration or Self-hosted runners: Read and write. */
+  token?: string;
+  /** Extra labels a job may ask for besides quietrobot. */
+  labels?: string[];
+  /** github-runner (default) or your own template built FROM quietrobot/github-runner. */
+  template?: string;
+  cpuClass?: "standard" | "performance";
+  cpus?: 1 | 2 | 4 | 8 | 16;
+  region?: string | null;
+  egress?: { mode: "allowlist" | "open"; allow?: string[] };
+  /** Root for job steps. Only a signed-in person can turn it on. */
+  allowSudo?: boolean;
+  maxRunners?: number;
+  jobTimeoutSec?: number;
+  enabled?: boolean;
+  name?: string;
+}
+
+/** The organization's rules, read-only: owners and admins change them on the dashboard's Policies page. */
+export interface OrgPolicy {
+  defaults: {
+    egressMode: string;
+    egressAllow: string[];
+    egressDeny: string[];
+    egressLock: boolean;
+    timeoutSec: number;
+    maxConcurrent: number;
+    spendCapUsd: number | null;
+  };
+  approvalRules: { id: string; pattern: string; description: string; enabled: boolean }[];
+  checkpointRisky?: boolean;
   [k: string]: unknown;
 }
 
@@ -767,10 +1026,28 @@ export interface RunResults {
   /** The last step's output. */
   output: { step: string; label: string | null; text: string } | null;
   /** The files the run's steps wrote or changed in its main sandbox, newest first (at most 20; dot folders, package folders and the flow's own files are left out). */
-  files: { path: string; bytes: number; modified: string; text: string | null; cut: boolean }[];
+  files: { path: string; bytes: number; modified: string; text: string | null; cut: boolean; saved?: boolean; url?: string | null }[];
   moreFiles: number;
   /** Why there are no files, when there are none. */
   note: string | null;
+  /** The run's lasting result link: the files it kept, at https://<name>.quietrobot.dev/, opening at entry (an HTML page) when it wrote one. Anyone with the link can open it. */
+  link?: { url: string; entry: string | null; files: number; bytes: number; zipUrl: string } | null;
+  keptFiles?: number;
+  keptNote?: string | null;
+  /** localhost addresses a step printed: they only worked inside the run's sandbox. */
+  localLinks?: string[];
+  /** The flow's graph.serve, which runs.preview uses. */
+  serve?: { command: string; port: number } | null;
+}
+
+/** A live preview: a sandbox from the run's last checkpoint running the app, and a private link to its port that expires. */
+export interface RunPreview {
+  sandboxId: string;
+  executionId: string | null;
+  command: string;
+  port: number;
+  url: string;
+  expiresAt: string | null;
 }
 
 export interface Run {
@@ -801,6 +1078,10 @@ export interface Run {
   /** Once the run has ended: its last output and the files it wrote. null while it runs. */
   results?: RunResults | null;
   metadata?: Record<string, string>;
+  /** Kept in full past the plan's run history (runs.pin). */
+  pinned?: boolean;
+  /** When the run's step outputs were removed for age; its status, cost and timing stay. */
+  trimmedAt?: string | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
@@ -1038,6 +1319,12 @@ export class Sandboxes {
     list: async (): Promise<Execution[]> => (await this.request<{ approvals: Execution[] }>("GET", "/approvals")).approvals,
   };
 
+  /** Messages between your sandboxes and your code. Inside a sandbox, use Channels.inSandbox() instead. */
+  readonly channels: Channels & { delete(name: string): Promise<{ deleted: boolean }> } = Object.assign(
+    new Channels(<T,>(method: string, path: string, body?: unknown) => this.request<T>(method, `/channels${path === "/" ? "" : path}`, body)),
+    { delete: (name: string) => this.request<{ deleted: boolean }>("DELETE", `/channels/${enc(name)}`) },
+  );
+
   /** Folders kept between sandboxes. Attach one with create({ volumes: [{ name, path }] }). */
   readonly volumes = {
     list: async (): Promise<VolumeInfo[]> => (await this.request<{ volumes: VolumeInfo[] }>("GET", "/volumes")).volumes,
@@ -1076,7 +1363,9 @@ export class Sandboxes {
 
   /** Recipes: ready-made flows to start from, by category, each with its default guards. */
   readonly recipes = {
-    list: async (): Promise<Recipe[]> => (await this.request<{ recipes: Recipe[] }>("GET", "/recipes")).recipes,
+    /** Every recipe, or one level: list({ level: "everyday" }). */
+    list: async (opts: { level?: RecipeLevel } = {}): Promise<Recipe[]> =>
+      (await this.request<{ recipes: Recipe[] }>("GET", opts.level ? `/recipes?level=${enc(opts.level)}` : "/recipes")).recipes,
     get: (id: string): Promise<Recipe> => this.request<Recipe>("GET", `/recipes/${enc(id)}`),
   };
 
@@ -1130,9 +1419,45 @@ export class Sandboxes {
     /** The flow's runs, newest first (limit up to 100). */
     runs: async (id: string, opts: { limit?: number } = {}): Promise<Run[]> =>
       (await this.request<{ runs: Run[] }>("GET", `/flows/${enc(id)}/runs${query({ limit: opts.limit })}`)).runs,
+    /** The flow's triggers: what starts it on its own. */
+    triggers: async (id: string): Promise<FlowTrigger[]> =>
+      (await this.request<{ triggers: FlowTrigger[] }>("GET", `/flows/${enc(id)}/triggers`)).triggers,
+    /**
+     * Adds a trigger, up to 10 a flow: a webhook, a schedule or GitHub events.
+     * secret is in this answer only: the webhook's token (send it in
+     * X-QR-Token), or the secret for GitHub's webhook form. Triggers need Pay
+     * as you go with a card; otherwise 402 card_required.
+     */
+    addTrigger: (id: string, opts: TriggerOptions & { kind: FlowTrigger["kind"] }): Promise<{ trigger: FlowTrigger; secret?: string }> =>
+      this.request("POST", `/flows/${enc(id)}/triggers`, opts),
+    /** Turns a trigger on or off, or changes its schedule, events or repository. */
+    updateTrigger: (id: string, triggerId: string, opts: TriggerOptions): Promise<FlowTrigger> =>
+      this.request<FlowTrigger>("PATCH", `/flows/${enc(id)}/triggers/${enc(triggerId)}`, opts),
+    deleteTrigger: (id: string, triggerId: string): Promise<{ id: string; deleted: boolean }> =>
+      this.request("DELETE", `/flows/${enc(id)}/triggers/${enc(triggerId)}`),
     /** What a run of the flow will do and cost, like graphs.simulate({ flow: id }). */
     simulate: (id: string, opts: { guards?: Guards; size?: RunSize } = {}): Promise<Simulation> =>
       this.request<Simulation>("POST", "/graphs/simulate", { flow: id, ...opts }),
+  };
+
+  /**
+   * GitHub Actions runner pools: each queued job in the repository or
+   * organization whose runs-on asks for quietrobot (or quietrobot-4cpu,
+   * quietrobot-performance-8cpu, ...) gets a fresh sandbox for that one job,
+   * destroyed when the job ends and billed by the second.
+   */
+  readonly githubRunners = {
+    list: async (): Promise<GitHubRunnerPool[]> => (await this.request<{ pools: GitHubRunnerPool[] }>("GET", "/github-runners")).pools,
+    /** The pool and its latest jobs. */
+    get: (id: string, opts: { limit?: number } = {}): Promise<GitHubRunnerPool> =>
+      this.request<GitHubRunnerPool>("GET", `/github-runners/${enc(id)}${query({ limit: opts.limit })}`),
+    /** Adds a pool. Paste webhookUrl and webhookSecret into the GitHub webhook form. */
+    create: (opts: GitHubRunnerOptions & { token: string }): Promise<GitHubRunnerPool> => this.request<GitHubRunnerPool>("POST", "/github-runners", opts),
+    update: (id: string, opts: GitHubRunnerOptions): Promise<GitHubRunnerPool> => this.request<GitHubRunnerPool>("PATCH", `/github-runners/${enc(id)}`, opts),
+    /** Removes the pool; its running runners are stopped. */
+    delete: (id: string): Promise<{ id: string; deleted: boolean }> => this.request("DELETE", `/github-runners/${enc(id)}`),
+    /** A new webhook secret: the old one stops working at once. */
+    rotateSecret: (id: string): Promise<GitHubRunnerPool> => this.request<GitHubRunnerPool>("POST", `/github-runners/${enc(id)}/rotate-secret`),
   };
 
   /**
@@ -1150,6 +1475,16 @@ export class Sandboxes {
     get: (id: string): Promise<Run> => this.request<Run>("GET", `/runs/${enc(id)}`),
     /** Stops a run; its sandboxes are deleted as usual. */
     cancel: (id: string): Promise<Run> => this.request<Run>("POST", `/runs/${enc(id)}/cancel`),
+    /** Keeps a finished run's step outputs past your plan's run history. */
+    pin: (id: string): Promise<Run> => this.request<Run>("POST", `/runs/${enc(id)}/pin`),
+    /** Lets a pinned run's outputs be removed with your other old runs. */
+    unpin: (id: string): Promise<Run> => this.request<Run>("DELETE", `/runs/${enc(id)}/pin`),
+    /** Makes a new result link for the files a finished run kept (the old address stops working). */
+    link: (id: string): Promise<{ url: string | null; entry: string | null }> => this.request("POST", `/runs/${enc(id)}/page`),
+    /** Turns a run's result link off at once. */
+    unlink: (id: string): Promise<{ url: string | null; entry: string | null }> => this.request("DELETE", `/runs/${enc(id)}/page`),
+    /** Starts what a finished run built from its last checkpoint and shares its port for an hour. Left out: the flow's graph.serve, else a guess from its files. */
+    preview: (id: string, opts: { command?: string; port?: number } = {}): Promise<RunPreview> => this.request<RunPreview>("POST", `/runs/${enc(id)}/preview`, opts),
     /** Polls the run every second until it is done, failed, stopped or cancelled, and returns it. */
     wait: async (id: string, opts: WaitOptions = {}): Promise<Run> => {
       const deadline = Date.now() + (opts.timeoutMs ?? 30 * 60_000);
@@ -1237,7 +1572,9 @@ export class Sandboxes {
 
   /** Builds a template again, with a new Dockerfile or the same one. */
   async rebuildTemplate(idOrName: string, dockerfile?: string): Promise<TemplateBuild> {
-    return this.request<TemplateBuild>("POST", `/templates/${enc(idOrName)}/builds`, dockerfile === undefined ? {} : { dockerfile });
+    // The API answers { build, warnings }.
+    const r = await this.request<{ build?: TemplateBuild } & Partial<TemplateBuild>>("POST", `/templates/${enc(idOrName)}/builds`, dockerfile === undefined ? {} : { dockerfile });
+    return (r.build ?? r) as TemplateBuild;
   }
 
   async updateTemplate(idOrName: string, changes: { description?: string | null; warmPool?: number }): Promise<TemplateInfo> {
@@ -1283,6 +1620,37 @@ export class Sandboxes {
   /** This month's usage and limits, or the last `days` days. */
   async usage(days?: number): Promise<Record<string, unknown>> {
     return this.request("GET", `/usage${query({ days })}`);
+  }
+
+  /**
+   * What your own AI keys (Claude, OpenAI) were used for: every call Quiet Robot
+   * made or passed on with one (Playground steps, flow drafting, sandboxes,
+   * hosted Kip), by key, where it was used, model and day, with tokens (cache
+   * reads and writes too) and the cost estimated at list price. `days`: 1 to
+   * 400 (default 30); `key`: one key by its secret name.
+   */
+  async aiKeyUsage(opts: { days?: number; key?: string } = {}): Promise<AiKeyUsage> {
+    return this.request("GET", `/usage/ai-keys${query({ days: opts.days, key: opts.key })}`);
+  }
+
+  /** Everything the organization stores, item by item, with its monthly cost and this month's storage bill. */
+  async storage(): Promise<Record<string, unknown>> {
+    return this.request("GET", "/storage");
+  }
+
+  /**
+   * Your organization's rules, read-only: the defaults new sandboxes get, the
+   * approval rules that hold commands, Undo checkpoints and the outbound
+   * check. Owners and admins change them on the dashboard's Policies page, so
+   * an API key can't loosen them.
+   */
+  async policy(): Promise<OrgPolicy> {
+    return this.request<OrgPolicy>("GET", "/policy");
+  }
+
+  /** Your outbound check's address, or null when there is none. Set on the dashboard's Policies page. */
+  async outboundCheck(): Promise<{ url: string | null }> {
+    return this.request("GET", "/outbound-check");
   }
 
   async audit(opts: { before?: number; limit?: number; action?: string } = {}): Promise<AuditEvent[]> {
@@ -1662,6 +2030,18 @@ export class Sandbox {
   ): Promise<{ snapshot: SnapshotInfo; sandboxes: Sandbox[]; errors: unknown[] }> {
     const r = await this.client.request<{ snapshot: SnapshotInfo; sandboxes: SandboxInfo[]; errors: unknown[] }>("POST", this.path("/fork"), opts);
     return { snapshot: r.snapshot, sandboxes: r.sandboxes.map((s) => new Sandbox(this.client, s)), errors: r.errors ?? [] };
+  }
+
+  /**
+   * Starts up to 10 running copies of this sandbox with everything in it at
+   * this instant: memory, running programs, env and files. Each copy has the
+   * source's size, template, network rules and metadata, its own id and no
+   * ports. The source keeps running; it is held paused only while it is
+   * copied (freezeMs). Copies are named <name>-1, <name>-2, ...
+   */
+  async clone(opts: { count?: number; name?: string; timeoutSec?: number } = {}): Promise<{ sandboxes: Sandbox[]; errors: { code: string; message: string }[]; freezeMs?: number; totalMs?: number }> {
+    const r = await this.client.request<{ sandboxes: SandboxInfo[]; errors?: { code: string; message: string }[]; freezeMs?: number; totalMs?: number }>("POST", this.path("/clone"), opts);
+    return { ...r, sandboxes: r.sandboxes.map((s) => new Sandbox(this.client, s)), errors: r.errors ?? [] };
   }
 
   /**
