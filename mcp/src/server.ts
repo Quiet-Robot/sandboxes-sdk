@@ -435,6 +435,7 @@ export function createServer(opts: ServerOptions = {}) {
             locale: z.string().optional(),
             screen: z.string().optional(),
             proxy: z.string().optional().describe("A browser proxy's name (see list_browser_proxies): the browser's traffic leaves through it"),
+            signed: z.boolean().optional().describe("Sign the browser's https requests with Quiet Robot's agent identity, so sites that check can tell it's a known agent"),
           })
           .optional()
           .describe(
