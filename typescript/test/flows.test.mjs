@@ -79,6 +79,10 @@ function fake() {
       flows.set(f.id, f);
       return json(201, shown(f));
     }
+    if (path === "/flows/draft") {
+      const g = { name: "Weekly summary", start: "fetch", secrets: ["ANTHROPIC_API_KEY"], nodes: [{ id: "fetch", kind: "run", cmd: "echo hi" }, { id: "ok", kind: "branch", question: "Fetch passed", from: "fetch" }], edges: [{ from: "fetch", to: "ok", when: "always" }] };
+      return json(body.save ? 201 : 200, { name: g.name, summary: ["Fetches the issues.", "Checks the fetch worked."], graph: g, guards, key: body.key ?? "ANTHROPIC_API_KEY", costUsd: 0.04, ...(body.save ? { flowId: "flw_draft" } : {}) });
+    }
     if (path === "/flows/schema") return json(200, { $id: "http://fake/api/v1/flows/schema", title: "Agent Playground flow" });
     if (path === "/flows/validate") {
       const g = body.flow ? flows.get(body.flow)?.graph : body.graph;
@@ -252,4 +256,17 @@ test("flows.validate, export and schema: the flow JSON round trip", async () => 
 
   assert.equal((await client.flows.schema()).title, "Agent Playground flow");
   assert.equal(calls.at(-1).path, "/flows/schema");
+});
+
+test("flows.draft: plain words to a checked flow", async () => {
+  const { client, calls } = fake();
+  const d = await client.flows.draft({ description: "every Monday, summarize last week's issues" });
+  assert.deepEqual(calls.at(-1).body, { description: "every Monday, summarize last week's issues" });
+  assert.equal(calls.at(-1).path, "/flows/draft");
+  assert.equal(d.summary.length, 2);
+  assert.equal(d.graph.nodes[1].question, "Fetch passed");
+  assert.equal(d.flowId, undefined);
+  const saved = await client.flows.draft({ description: "every Monday, summarize last week's issues", key: "CLAUDE_WORK", save: true });
+  assert.equal(saved.flowId, "flw_draft");
+  assert.equal(saved.key, "CLAUDE_WORK");
 });

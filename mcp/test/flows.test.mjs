@@ -26,6 +26,7 @@ function fake() {
     if (path === "/flows" && method === "POST") return json(201, { id: "flw_2", name: body.name ?? "Fix until tests pass", graph: body.graph ?? graph, guards, layout: {}, runnable: true, problem: null, updatedAt: "now" });
     if (path === "/flows/flw_1" && method === "PUT") return json(200, { id: "flw_1", name: body.name, graph: body.graph, guards, layout: {}, runnable: false, problem: "step b: cmd is required", updatedAt: "later" });
     if (path === "/flows/flw_1/export") return json(200, { $schema: "x", name: "Fix", graph, guards });
+    if (path === "/flows/draft") return json(201, { name: "Weekly summary", summary: ["Fetches the issues."], graph, guards, key: "ANTHROPIC_API_KEY", costUsd: 0.04, flowId: "flw_9" });
     if (path === "/flows/validate")
       return json(200, body.graph?.nodes?.length > 2
         ? { valid: false, problems: [{ message: "Needs Pay as you go: runs 4 sandboxes at once, and Free runs 3", code: "plan_limit" }], sandboxes: { atOnce: 4, limit: 3, plan: "free" }, policy: {} }
@@ -54,7 +55,12 @@ const call = async (c, name, args = {}) => {
 test("the Playground tools are listed with honest hints", async () => {
   const c = await connect(fake());
   const tools = Object.fromEntries((await c.listTools()).tools.map((t) => [t.name, t]));
-  for (const n of ["list_recipes", "list_flows", "get_flow", "validate_flow", "save_flow", "run_flow", "get_run", "cancel_run"]) assert.ok(tools[n], n);
+  for (const n of ["list_recipes", "list_flows", "get_flow", "validate_flow", "save_flow", "run_flow", "get_run", "cancel_run", "draft_flow"]) assert.ok(tools[n], n);
+  assert.equal(tools.draft_flow.annotations.readOnlyHint, false);
+  assert.match(tools.save_flow.description + tools.validate_flow.description, /question/);
+  const drafted = (await call(c, "draft_flow", { description: "every Monday, summarize the issues", save: true })).data;
+  assert.equal(drafted.flowId, "flw_9");
+  assert.deepEqual(drafted.summary, ["Fetches the issues."]);
   for (const n of ["list_recipes", "list_flows", "get_flow", "validate_flow", "get_run"]) assert.equal(tools[n].annotations.readOnlyHint, true, n);
   assert.equal(tools.cancel_run.annotations.destructiveHint, true);
   assert.match(tools.validate_flow.description, /Free runs 3/);

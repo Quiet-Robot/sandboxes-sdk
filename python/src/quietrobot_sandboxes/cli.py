@@ -15,6 +15,7 @@
     qr flows run flw_123 --wait           # run a saved flow
     qr flows export flw_123 -o flow.json  # the flow as JSON; edit it, then:
     qr flows validate flow.json           # check it (plan limits, Policies) without running
+    qr flows draft "every Monday, summarize last week's issues and ask me before posting"
     qr secrets roll OPENAI_API_KEY        # paste the new key; it's tested, then swapped in
     qr approvals                          # commands waiting for a person
     qr rm sbx_123
@@ -901,6 +902,22 @@ def cmd_flows(qr: Sandboxes, a: argparse.Namespace) -> int:
             lines.append(f"  {step}: {note}")
         _print(a, v, "\n".join(lines))
         return 0 if v.get("valid") else 1
+    if a.action in ("draft", "describe"):
+        d = qr.flows.draft(" ".join(a.description), key=a.key, save=not a.no_save)
+        if a.output:
+            doc = {"name": d.get("name"), "graph": d.get("graph"), "guards": d.get("guards")}
+            with open(a.output, "w") as f:
+                f.write(json.dumps(doc, indent=2) + "\n")
+        lines = [d.get("name") or "Drafted flow"]
+        lines += [f"  {i}. {s}" for i, s in enumerate(d.get("summary") or [], 1)]
+        if d.get("flowId"):
+            lines.append(f"saved as {d['flowId']} (qr flows run {d['flowId']} --wait)")
+        if a.output:
+            lines.append(f"written to {a.output}")
+        if d.get("costUsd") is not None:
+            lines.append(f"drafting cost about ${d['costUsd']:.3f} on your key")
+        _print(a, d, "\n".join(lines))
+        return 0
     if a.action == "export":
         doc = qr.flows.export(a.id)
         text = json.dumps(doc, indent=2)
@@ -1009,7 +1026,7 @@ def parser() -> argparse.ArgumentParser:
     gr.add_argument("action", choices=["templates", "simulate"], help="templates is the old name for qr recipes list")
     _graph_args(gr)
 
-    fl = sub.add_parser("flows", aliases=["flow"], help="saved flows: list, get, create (from a JSON file or a recipe), update, validate, export, run, delete")
+    fl = sub.add_parser("flows", aliases=["flow"], help="saved flows: list, get, create (from a JSON file or a recipe), draft (from plain words), update, validate, export, run, delete")
     fl.set_defaults(fn=cmd_flows)
     fa = fl.add_subparsers(dest="action", required=True)
     fa.add_parser("list", aliases=["ls"], parents=[common], help="your flows, newest change first")
@@ -1027,6 +1044,11 @@ def parser() -> argparse.ArgumentParser:
     fv = fa.add_parser("validate", aliases=["check"], parents=[common], help="check a flow JSON file or a saved flow without running it; exits 1 when it wouldn't run")
     fv.add_argument("file", nargs="?", help="a flow JSON file (or - for stdin)")
     fv.add_argument("--flow", metavar="ID", help="a saved flow instead of a file")
+    fd = fa.add_parser("draft", aliases=["describe"], parents=[common], help="draft a flow from plain words with your saved Claude key, and save it")
+    fd.add_argument("description", nargs="+", help="what the flow should do, in plain words")
+    fd.add_argument("--key", metavar="SECRET", help="the saved Claude key to draft with (default ANTHROPIC_API_KEY)")
+    fd.add_argument("--no-save", action="store_true", help="only print it; don't save a flow")
+    fd.add_argument("-o", "--output", metavar="FILE", help="also write the flow JSON to a file")
     fe = fa.add_parser("export", parents=[common], help="a flow as JSON, to keep, edit or copy (qr flows create FILE)")
     fe.add_argument("id")
     fe.add_argument("-o", "--output", metavar="FILE", help="write it to a file instead of printing it")

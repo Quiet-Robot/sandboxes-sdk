@@ -117,8 +117,14 @@ class Graphs:
     """Loops and graphs: what a graph will do and cost before it runs. A graph
     is a dict: {"name", "template", "start", "nodes": [{"id", "kind", ...}],
     "edges": [{"from", "to", "when": "pass"|"fail"|"always"|"choice:<label>"}],
-    "rewindTo", "secrets", "policy"}. An edge with no "when" is taken only when
-    the step passes. "template" is the sandbox template the run starts from.
+    "rewindTo", "secrets", "policy", "files"}. An edge with no "when" is taken
+    only when the step passes. "template" is the sandbox template the run starts
+    from. "files" are the flow's input files, {path: text} (20 files and 256 KB
+    at most), written into the run's sandbox before the first step.
+
+    A finished run (runs.get) has "results": {"output", "files": [{"path",
+    "bytes", "modified", "text", "cut"}], "moreFiles", "note"}: the files its
+    steps wrote, each with its first 24 KB of text.
 
     Step kinds: "run" (a shell command, "cmd"), "code" (a script, "code" and
     "lang"), "model" (asks a model with your own key: "prompt", "output",
@@ -238,6 +244,20 @@ class Flows:
         if size is not None:
             body["size"] = size
         return self._c.request("POST", "/flows/validate", body)
+
+    def draft(self, description: str, *, key: Optional[str] = None, save: bool = False) -> Json:
+        """Drafts a flow from plain words, like "Every morning, summarize the news
+        about our competitors and ask me before posting it". Claude drafts it
+        with your own saved Claude key (ANTHROPIC_API_KEY first, or name one in
+        key), and it is checked like any flow. Returns {"name", "summary" (one
+        sentence per step), "graph", "guards", "key", "costUsd"}, and "flowId"
+        with save=True."""
+        body: Json = {"description": description}
+        if key is not None:
+            body["key"] = key
+        if save:
+            body["save"] = True
+        return self._c.request("POST", "/flows/draft", body)
 
     def export(self, flow_id: str) -> Json:
         """The flow JSON ({"$schema", "name", "graph", "guards", "layout"}) without
@@ -822,7 +842,8 @@ class Sandboxes:
 
     def create_webhook(self, url: str, events: Optional[List[str]] = None, description: Optional[str] = None) -> Json:
         """Adds an endpoint. The answer carries its signing secret, shown this once.
-        events defaults to sandbox.*, approval.* and volume.save_failed."""
+        events defaults to sandbox.*, approval.*, volume.save_failed and run.*
+        (flow runs started, finished, failed, stopped, cancelled or waiting for a person)."""
         return self.request("POST", "/webhooks", {"url": url, "events": events, "description": description})
 
     def update_webhook(self, webhook_id: str, **fields: Any) -> Json:

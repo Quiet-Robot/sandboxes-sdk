@@ -313,3 +313,22 @@ def test_cli_flows_validate_export_update(env, tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)["name"] == "Edited"
     assert main(["flows", "schema"]) == 0
     assert json.loads(capsys.readouterr().out)["title"] == "Agent Playground flow"
+
+
+def test_draft_from_plain_words(api, qr):
+    d = qr.flows.draft("every Monday, summarize last week's issues")
+    assert api.calls[-1] == ("POST", "/flows/draft")
+    assert d["summary"][0] == "Fetches the issues." and d["key"] == "ANTHROPIC_API_KEY" and "flowId" not in d
+    assert d["graph"]["nodes"][1]["question"] == "Fetch passed"
+    saved = qr.flows.draft("every Monday, summarize last week's issues", key="CLAUDE_WORK", save=True)
+    assert saved["key"] == "CLAUDE_WORK" and qr.flows.get(saved["flowId"])["name"] == "Weekly summary"
+
+
+def test_cli_flows_draft(env, tmp_path, capsys):
+    out_file = tmp_path / "drafted.json"
+    assert main(["flows", "draft", "every", "Monday,", "summarize", "the", "issues", "-o", str(out_file)]) == 0
+    out = capsys.readouterr().out
+    assert "1. Fetches the issues." in out and "saved as flw_" in out and "about $0.040" in out
+    assert json.loads(out_file.read_text())["graph"]["start"] == "fetch"
+    assert main(["flows", "describe", "every Monday, summarize the issues", "--no-save", "--json"]) == 0
+    assert "flowId" not in json.loads(capsys.readouterr().out)

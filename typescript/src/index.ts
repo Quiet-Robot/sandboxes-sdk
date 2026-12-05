@@ -485,8 +485,19 @@ export interface GraphNode {
   /** "run" when left out. */
   kind?: GraphNodeKind;
   label?: string;
-  /** run: the command (exit 0 passes). branch: the check, like "test -s findings.txt". Not needed in an external run. */
+  /** run: the command (exit 0 passes). branch: the check as a command, like "test -s findings.txt" (or use question). Not needed in an external run. */
   cmd?: string;
+  /**
+   * branch: the condition in plain words, like "the tests passed" or "the
+   * summary mentions pricing", up to 500 characters. With from, it is answered
+   * by that earlier step's result (no AI, free); otherwise Claude answers Yes
+   * or No with key, from what the earlier steps did. Yes follows pass.
+   */
+  question?: string;
+  /** branch with question: the earlier step whose result answers it. */
+  from?: string;
+  /** branch with from: "pass" (the default) when Yes means that step passed, "fail" when it means it failed. */
+  want?: "pass" | "fail";
   cwd?: string;
   /** run: files written before the command, path to text. */
   files?: Record<string, string>;
@@ -527,13 +538,23 @@ export interface GraphNode {
   choiceOdds?: number[];
   /** agent: what it should get done. Takes the same {{references}} as a prompt. */
   goal?: string;
-  /** agent: the tools it may use ("shell", "files"; both by default). Every command goes through your Policies. */
-  tools?: ("shell" | "files")[];
+  /**
+   * agent: the tools it may use, by Claude Code's names (all six by default). Read, Grep and Glob only read.
+   * The old names "shell" (Bash) and "files" (the other five) are still taken. Every command goes through your Policies.
+   */
+  tools?: ("Bash" | "Read" | "Write" | "Edit" | "Grep" | "Glob" | "shell" | "files")[];
+  /**
+   * agent: what waits for a person, as in Claude Code. "ask": every Bash command, Write and Edit.
+   * "acceptEdits": only Bash commands. "auto" (the default): nothing beyond your Policies and the flow's.
+   */
+  permissionMode?: "ask" | "acceptEdits" | "auto";
   /** agent: the most model calls (12 by default, at most 40) and the most model spend in dollars (0.50 by default) before it fails. */
   maxTurns?: number;
   maxUsd?: number;
   /** agent: a shell check that must exit 0 for the step to pass, like "pytest -q". */
   done?: string;
+  /** agent: the check in plain words instead of done, like "the README explains how to install it". Claude answers it from the agent's report; a No goes back to the agent. */
+  doneIf?: string;
   /** Hint for the simulator: about how many turns the agent takes (6 by default). */
   estTurns?: number;
   /** team: 2 to 6 agent, run or code steps working at once in the team's sandbox; all must pass, or any one. */
@@ -543,8 +564,12 @@ export interface GraphNode {
   network?: "none" | "inherit";
   /** With network "none": also stop every program already running in the sandbox when the network goes off. */
   strict?: boolean;
-  /** true: a person approves this step before it runs. */
+  /** true: a person approves this step before it runs. On an agent this is permissionMode "ask". */
   approve?: boolean;
+  /** run, code, model and agent: when the step fails, try it again up to this many times (1 to 5) before following its fail edge. A refused command is never retried. */
+  retries?: number;
+  /** With retries: seconds before trying again (10 by default), doubling each time, at most 600. */
+  retryDelaySec?: number;
   /** fork: the lanes to make, 2 to 10 names like ["A", "B", "C"], one copy of the sandbox each. */
   lanes?: string[];
   /** judge: the key read from each lane's last JSON line, and which value wins. */
@@ -586,6 +611,12 @@ export interface Graph {
   /** Saved secrets the run's sandboxes may use (a model step's key goes here). */
   secrets?: string[];
   policy?: FlowPolicy;
+  /** Instructions for every agent and model step in the flow, like a CLAUDE.md (up to 10,000 characters). */
+  instructions?: string;
+  /** false: agents don't read CLAUDE.md, .claude/CLAUDE.md and AGENTS.md from the sandbox (they do by default). */
+  projectInstructions?: boolean;
+  /** The flow's input files, path (relative to the home folder) to text: written into the run's sandbox before the first step. At most 20 files and 256 KB in all. */
+  files?: Record<string, string>;
   [k: string]: unknown;
 }
 
@@ -610,6 +641,21 @@ export interface FlowProblem {
   code: string;
   step?: string;
   path?: string;
+}
+
+/** A flow drafted from plain words (flows.draft). */
+export interface DraftedFlow {
+  name: string;
+  /** One plain sentence per step, in order. */
+  summary: string[];
+  graph: Graph;
+  guards: Guards;
+  /** The saved key it drafted with, and that its AI steps use. */
+  key: string;
+  /** About what the draft cost on your key, at list prices. */
+  costUsd: number;
+  /** With save: true, the new flow's id. */
+  flowId?: string;
 }
 
 /** The answer to flows.validate: whether the flow would run, and why not. */
@@ -716,6 +762,17 @@ export interface RunStep {
   [k: string]: unknown;
 }
 
+/** What a finished run gave back. Text files keep their first 24 KB (cut: true when longer); text is null for a binary file or one past the first 8. */
+export interface RunResults {
+  /** The last step's output. */
+  output: { step: string; label: string | null; text: string } | null;
+  /** The files the run's steps wrote or changed in its main sandbox, newest first (at most 20; dot folders, package folders and the flow's own files are left out). */
+  files: { path: string; bytes: number; modified: string; text: string | null; cut: boolean }[];
+  moreFiles: number;
+  /** Why there are no files, when there are none. */
+  note: string | null;
+}
+
 export interface Run {
   id: string;
   name: string;
@@ -741,6 +798,8 @@ export interface Run {
   forecast: Forecast | null;
   /** In get() and wait(); a list may leave them out. */
   steps?: RunStep[];
+  /** Once the run has ended: its last output and the files it wrote. null while it runs. */
+  results?: RunResults | null;
   metadata?: Record<string, string>;
   createdAt: string;
   startedAt: string | null;
@@ -990,7 +1049,7 @@ export class Sandboxes {
   /** Lifecycle events sent to your own URLs, signed the Standard Webhooks way. Check them with verifyWebhook(). */
   readonly webhooks = {
     list: (): Promise<{ webhooks: WebhookInfo[]; events: string[] }> => this.request("GET", "/webhooks"),
-    /** The answer carries the signing secret, shown this once. events defaults to sandbox.*, approval.* and volume.save_failed. */
+    /** The answer carries the signing secret, shown this once. events defaults to sandbox.*, approval.*, volume.save_failed and run.* (flow runs started, finished, failed, stopped, cancelled or waiting for a person). */
     create: (opts: { url: string; events?: string[]; description?: string }): Promise<WebhookInfo> => this.request("POST", "/webhooks", opts),
     get: (id: string): Promise<WebhookInfo> => this.request("GET", `/webhooks/${enc(id)}`),
     update: (id: string, opts: { url?: string; events?: string[]; description?: string; enabled?: boolean }): Promise<WebhookInfo> =>
@@ -1044,6 +1103,13 @@ export class Sandboxes {
      */
     validate: (opts: FlowDocument | { flow: string; size?: RunSize } | { recipe: string; guards?: Partial<Guards>; size?: RunSize }): Promise<FlowValidation> =>
       this.request<FlowValidation>("POST", "/flows/validate", opts),
+    /**
+     * Drafts a flow from plain words, like "Every morning, summarize the news
+     * about our competitors and ask me before posting it". Claude drafts it with
+     * your own saved Claude key (ANTHROPIC_API_KEY first, or name one in key),
+     * and it is checked like any flow. save: true also saves it (flowId).
+     */
+    draft: (opts: { description: string; key?: string; save?: boolean }): Promise<DraftedFlow> => this.request<DraftedFlow>("POST", "/flows/draft", opts),
     /** The flow JSON, without ids or timestamps. Pass it to create() to make a copy, here or in another organization. */
     export: (id: string): Promise<FlowDocument> => this.request<FlowDocument>("GET", `/flows/${enc(id)}/export`),
     /** The flow JSON's schema (JSON Schema 2020-12), for editors. */

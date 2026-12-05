@@ -223,8 +223,22 @@ keys, the steps your Policies will likely hold) without saving or starting
 anything; a flow that wouldn't run comes back `valid` False with its problems,
 not as an error. `qr.flows.schema()` is the JSON Schema for editors.
 
+Describe a flow in plain words and get one back, drafted with your own saved
+Claude key (a few cents) and checked like any other. A Decide (`branch`) step
+takes a plain-words `question` too ("the summary mentions pricing"; add
+`"from": "test"` to answer it with that step's result, no AI), and an agent a
+plain-words `doneIf`:
+
+```python
+d = qr.flows.draft("Every Monday, summarize last week's issues and ask me before posting it", save=True)
+for i, s in enumerate(d["summary"], 1):
+    print(i, s)                                     # one sentence per step
+qr.flows.run(d["flowId"])
+```
+
 ```sh
 qr recipes list
+qr flows draft "every Monday, summarize last week's issues"   # a flow from plain words, saved
 qr flows export flw_123 -o flow.json           # edit it, then
 qr flows validate flow.json                    # exits 1 with the problems when it wouldn't run
 qr flows update flw_123 flow.json              # save it back (or qr flows create flow.json for a new one)

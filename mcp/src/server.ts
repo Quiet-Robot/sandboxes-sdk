@@ -632,14 +632,15 @@ export function createServer(opts: ServerOptions = {}) {
   const flowDoc = z
     .object({
       name: z.string().optional(),
-      graph: z.record(z.string(), z.unknown()).describe("{start, nodes: [{id, kind, ...}], edges: [{from, to, when?}], template?, secrets?, policy?}"),
+      graph: z.record(z.string(), z.unknown()).describe("{start, nodes: [{id, kind, ...}], edges: [{from, to, when?}], template?, secrets?, policy?, files?, instructions?} (files: the flow's input files, path to text, written into the sandbox before the first step)"),
       guards: z.object({ maxLoops: z.number().int().optional(), timeSec: z.number().int().optional(), budgetUsd: z.number().optional() }).optional(),
       layout: z.record(z.string(), z.object({ x: z.number(), y: z.number() })).optional(),
     })
     .passthrough();
   const flowHelp =
-    "Step kinds: run {cmd}, code {code, lang: python|node|bash}, model {prompt, output: text|json|decision, choices?}, agent {goal, done?, maxTurns?, maxUsd?}, " +
-    "branch {cmd: a check whose exit code picks the pass or fail arrow}, approval {ask}, wait {seconds}, team {members}, fork {lanes}, judge {metric, best: min|max}, end. " +
+    "Step kinds: run {cmd}, code {code, lang: python|node|bash}, model {prompt, output: text|json|decision, choices?}, agent {goal, done?, maxTurns?, maxUsd?, tools?: Bash|Read|Write|Edit|Grep|Glob (all by default), permissionMode?: auto|acceptEdits|ask}, " +
+    "branch {question: the condition in plain words, like \"the tests passed\" (add from: <step id> to answer it by that step's result, no AI; otherwise Claude answers Yes or No with key), or cmd: a check whose exit code picks the pass or fail arrow}, " +
+    "agent doneIf: a plain-words check instead of done; retries (1-5) and retryDelaySec on run, code, model and agent steps; graph.instructions: a brief for every agent and model step, like a CLAUDE.md; approval {ask}, wait {seconds}, team {members}, fork {lanes}, judge {metric, best: min|max}, end. " +
     "Arrows: {from, to, when: pass (default) | fail | always | choice:<label>}; an arrow back to an earlier step makes a loop. " +
     "Guards: maxLoops (1-50), timeSec (10-3600), budgetUsd (0.01-5). Model and agent steps need their key's secret name in graph.secrets. " +
     "The full JSON Schema is at GET /api/v1/flows/schema.";
@@ -657,6 +658,10 @@ export function createServer(opts: ServerOptions = {}) {
     error: r.error,
     guards: r.guards,
     steps: (r.steps ?? []).map((st) => ({ node: st.node, label: st.label, status: st.status, message: st.message, choice: st.choice ?? undefined, output: st.output ? clip(st.output).slice(-2000) : undefined })),
+    // Once it has ended: its last output and the files it wrote, each file's text cut to 4,000 characters (get_run_file has more).
+    results: r.results
+      ? { ...r.results, output: r.results.output ? { ...r.results.output, text: clip(r.results.output.text).slice(-2000) } : null, files: r.results.files.map((f) => ({ ...f, text: f.text === null ? null : clip(f.text).slice(0, 4000), cut: f.cut || (f.text?.length ?? 0) > 4000 })) }
+      : undefined,
   });
 
   server.registerTool(
@@ -704,6 +709,30 @@ export function createServer(opts: ServerOptions = {}) {
     async (a) => {
       try {
         return json({ id: a.flowId, ...(await qr().flows.export(a.flowId)) });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "draft_flow",
+    {
+      title: "Draft a Playground flow from plain words",
+      description:
+        "Turns a plain-language request (\"every morning, summarize the news about our competitors and ask me before posting it\") into a flow, checked like any other. " +
+        "Claude drafts it with the organization's own saved Claude key; it costs a few cents on that key. Returns the flow JSON, a one-line summary per step, and with save: true the new flow's id. " +
+        "Show the person the summary, then change the flow with save_flow or run it with run_flow.",
+      inputSchema: {
+        description: z.string().min(8).max(2000).describe("What the flow should do, in plain words"),
+        key: z.string().optional().describe("The saved secret to draft with (default: ANTHROPIC_API_KEY, else another Claude key)"),
+        save: z.boolean().optional().describe("Also save it as a new flow"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    },
+    async (a) => {
+      try {
+        return json(await qr().flows.draft({ description: a.description, key: a.key, save: a.save }));
       } catch (e) {
         return failure(e);
       }
@@ -820,6 +849,30 @@ export function createServer(opts: ServerOptions = {}) {
           if (e instanceof SandboxesError && e.code === "run_timeout") return json({ ...runView(await c.runs.get(a.runId)), note: "Still going." });
           throw e;
         }
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_run_file",
+    {
+      title: "Read a file a Playground run wrote",
+      description:
+        "The text of one file a finished run wrote or changed (get_run lists them under results.files, cut to 4,000 characters): up to the first 24 KB the run kept. " +
+        "A binary file, or one past the first 8, has no text kept: start a sandbox from the step's checkpoint to get it.",
+      inputSchema: { runId: z.string(), path: z.string().describe("The path as results.files lists it") },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        const r = await qr().runs.get(a.runId);
+        if (!r.results) return text("The run hasn't ended yet: its files are kept when it ends.", true);
+        const f = r.results.files.find((x) => x.path === a.path.replace(/^\.\//, ""));
+        if (!f) return text(`No file ${a.path} in this run's results. It wrote: ${r.results.files.map((x) => x.path).join(", ") || "nothing"}.`, true);
+        if (f.text === null) return text(`${f.path} (${f.bytes} bytes) has no text kept: it is binary, or past the first 8 files.`, true);
+        return text(f.cut ? `${f.text}\n\n[the first ${f.text.length} characters of ${f.bytes} bytes]` : f.text);
       } catch (e) {
         return failure(e);
       }
