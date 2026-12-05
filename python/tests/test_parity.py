@@ -138,3 +138,18 @@ def test_browser_proxies() -> None:
         ("GET", "/browser-proxies/office-de", None),
         ("DELETE", "/browser-proxies/office-de", None),
     ]
+
+
+def test_ask_for_help() -> None:
+    qr, calls = client()
+    answers = iter([{"id": "sbx_1", "status": "running"}, {"id": "hlp_1", "status": "open"}, {"id": "hlp_1", "status": "open"}, {"id": "hlp_1", "status": "done", "note": "solved"}])
+    qr.request = lambda m, p, b=None, **_: (calls.append((m, p, b)), next(answers))[1]  # type: ignore[method-assign]
+    sbx = qr.get("sbx_1")
+    h = sbx.ask_for_help("captcha", url="https://shop.example.com/", wait_sec=600)
+    assert h["status"] == "done"
+    assert calls[1] == ("POST", "/sandboxes/sbx_1/browser-help", {"reason": "captcha", "url": "https://shop.example.com/"})
+    assert calls[2][0] == "GET" and calls[2][1] == "/sandboxes/sbx_1/browser-help/hlp_1?wait=55"
+    calls.clear()
+    qr.request = lambda m, p, b=None, **_: (calls.append((m, p, b)), {"id": "hlp_1", "status": "cancelled"})[1]  # type: ignore[method-assign]
+    sbx.finish_help("hlp_1", cancel=True)
+    assert calls == [("POST", "/sandboxes/sbx_1/browser-help/hlp_1/done", {"cancel": True})]

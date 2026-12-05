@@ -1761,6 +1761,38 @@ class Sandbox:
         call again on the next page when a site asks for them one at a time."""
         return self._client.request("POST", f"/sandboxes/{_q(self.id)}/browser-fill", {"login": login, "submit": submit})
 
+    def ask_for_help(self, reason: str = "captcha", message: Optional[str] = None, url: Optional[str] = None, wait_sec: float = 1800) -> Json:
+        """Asks a person for help with this sandbox's browser: a CAPTCHA ("captcha"), a
+        sign-in step ("sign_in") or anything only a person should do ("other"). The people
+        who get approval emails are told; one takes control in the live view, hands back
+        and presses Done. Waits up to wait_sec (default 30 minutes; 0 returns at once) and
+        returns the request: status "done" means carry on, "cancelled" or "expired" means
+        nobody helped."""
+        body: Dict[str, Any] = {"reason": reason}
+        if message is not None:
+            body["message"] = message
+        if url is not None:
+            body["url"] = url
+        h = self._client.request("POST", f"/sandboxes/{_q(self.id)}/browser-help", body)
+        until = time.monotonic() + wait_sec
+        while h.get("status") == "open" and time.monotonic() < until:
+            wait = max(1, min(55, int(until - time.monotonic() + 0.999)))
+            h = self.help(h["id"], wait)
+        return h
+
+    def help(self, help_id: str, wait_sec: int = 0) -> Json:
+        """A help request by id; wait_sec (up to 55) holds while it's open."""
+        q = f"?wait={int(wait_sec)}" if wait_sec else ""
+        return self._client.request("GET", f"/sandboxes/{_q(self.id)}/browser-help/{_q(help_id)}{q}")
+
+    def finish_help(self, help_id: str, cancel: bool = False, note: Optional[str] = None) -> Json:
+        """Finishes a help request: cancel=True when it's no longer needed (the agent got
+        past the page itself), else marks it done with an optional note."""
+        body: Dict[str, Any] = {"cancel": cancel}
+        if note is not None:
+            body["note"] = note
+        return self._client.request("POST", f"/sandboxes/{_q(self.id)}/browser-help/{_q(help_id)}/done", body)
+
     def open_editor(self, execution_id: Optional[str] = None) -> Json:
         """Opens the code editor in this sandbox (files, terminals, Run, a preview).
 
