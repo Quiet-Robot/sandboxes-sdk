@@ -421,15 +421,23 @@ class Flows:
         events: Optional[List[str]] = None,
         repo: Optional[str] = None,
         enabled: Optional[bool] = None,
+        form: Optional[Json] = None,
+        email: Optional[Json] = None,
+        slack: Optional[Json] = None,
+        signing_secret: Optional[str] = None,
     ) -> Json:
-        """Adds a trigger, up to 10 a flow. kind is "webhook", "schedule" or "github".
+        """Adds a trigger, up to 10 a flow. kind is "webhook", "schedule", "github", "form",
+        "email" or "slack". form: {"title", "fields": [{"name", "label", "type", "required"}],
+        "thanks"}; email: {"from": ["@acme.com"], "subject"}; slack: {"channel", "keyword"}
+        with signing_secret (your Slack app's). Form, email and Slack take "perHour" (1-60).
         schedule: {"every": "minutes", "minutes": 15 or more}, {"every": "hour", "minute": 0},
         {"every": "day", "hour": 9, "minute": 0} or {"every": "week", "weekday": 1, "hour": 9,
         "minute": 0} (UTC; weekday 0 is Sunday). github: events from push, pull_request,
         release and repo "owner/name". Returns {"trigger", "secret"}: the secret (the webhook's
         X-QR-Token, or GitHub's webhook secret) is shown only here. Triggers need Pay as you
         go with a card; otherwise 402 card_required."""
-        body = {"kind": kind, "schedule": schedule, "events": events, "repo": repo, "enabled": enabled}
+        body = {"kind": kind, "schedule": schedule, "events": events, "repo": repo, "enabled": enabled,
+                "form": form, "email": email, "slack": slack, "signingSecret": signing_secret}
         return self._c.request("POST", f"/flows/{_q(flow_id)}/triggers", body)
 
     def update_trigger(
@@ -441,9 +449,15 @@ class Flows:
         schedule: Optional[Json] = None,
         events: Optional[List[str]] = None,
         repo: Optional[str] = None,
+        form: Optional[Json] = None,
+        email: Optional[Json] = None,
+        slack: Optional[Json] = None,
+        signing_secret: Optional[str] = None,
     ) -> Json:
-        """Turns a trigger on or off, or changes its schedule, events or repository."""
-        body = {"enabled": enabled, "schedule": schedule, "events": events, "repo": repo}
+        """Turns a trigger on or off, or changes its schedule, events, repository or its
+        form, email or Slack settings."""
+        body = {"enabled": enabled, "schedule": schedule, "events": events, "repo": repo,
+                "form": form, "email": email, "slack": slack, "signingSecret": signing_secret}
         return self._c.request("PATCH", f"/flows/{_q(flow_id)}/triggers/{_q(trigger_id)}", body)
 
     def delete_trigger(self, flow_id: str, trigger_id: str) -> Json:

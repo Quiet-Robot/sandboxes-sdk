@@ -2,6 +2,15 @@
 
 Every package in this repository ships at one version (see [RELEASING.md](RELEASING.md)).
 
+## Unreleased
+
+### Form, email and Slack triggers
+- Flow triggers take `kind` `"form"`, `"email"` and `"slack"` (TypeScript
+  `FlowForm`, `FlowEmailTrigger`, `FlowSlackTrigger`; Python `add_trigger(...,
+  form=, email=, slack=, signing_secret=)`). A form gets a page to share, an
+  email trigger its own address, a Slack trigger a Request URL for your Slack
+  app. Each starts at most `perHour` runs an hour.
+
 ## 0.3.2
 
 ### Health check

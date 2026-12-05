@@ -910,11 +910,36 @@ export type TriggerSchedule =
   | { every: "day"; hour: number; minute?: number }
   | { every: "week"; weekday: number; hour: number; minute?: number };
 
-/** What starts a flow on its own: a webhook, a schedule or GitHub events. */
+/** A form trigger's page: 1 to 20 questions. Answers reach the run as {"form", "fields"}. */
+export interface FlowForm {
+  title: string;
+  description?: string;
+  fields: { name: string; label?: string; type?: "text" | "textarea" | "email" | "number" | "select"; required?: boolean; options?: string[] }[];
+  /** Shown after a good send. */
+  thanks?: string;
+  /** Runs it may start an hour, 1 to 60 (default 20). */
+  perHour?: number;
+}
+
+/** An email trigger: only these senders (addresses or @domains), only subjects holding this text. */
+export interface FlowEmailTrigger {
+  from?: string[];
+  subject?: string;
+  perHour?: number;
+}
+
+/** A Slack trigger: only this channel id (like C0123ABCD), only messages holding this text. */
+export interface FlowSlackTrigger {
+  channel?: string;
+  keyword?: string;
+  perHour?: number;
+}
+
+/** What starts a flow on its own: a webhook, a schedule, GitHub events, a form, an email or a Slack message. */
 export interface FlowTrigger {
   id: string;
   flowId: string;
-  kind: "webhook" | "schedule" | "github";
+  kind: "webhook" | "schedule" | "github" | "form" | "email" | "slack";
   enabled: boolean;
   /** schedule: the schedule, with description in words ("Daily at 09:00 UTC"). */
   schedule: (Partial<TriggerSchedule> & { description?: string }) | null;
@@ -923,8 +948,13 @@ export interface FlowTrigger {
   events?: string[];
   /** github: owner/name, or null for any repository that sends events. */
   repo?: string | null;
-  /** webhook and github: where to send. */
+  /** webhook, github and slack: where to send; form: the page to share. */
   url: string | null;
+  form?: FlowForm;
+  email?: FlowEmailTrigger;
+  /** email: the address that starts the flow. */
+  address?: string | null;
+  slack?: FlowSlackTrigger;
   lastFiredAt: string | null;
   lastRunId: string | null;
   /** Why the last fire didn't start a run. */
@@ -937,6 +967,11 @@ export interface TriggerOptions {
   schedule?: TriggerSchedule;
   events?: ("push" | "pull_request" | "release")[];
   repo?: string | null;
+  form?: FlowForm;
+  email?: FlowEmailTrigger;
+  slack?: FlowSlackTrigger;
+  /** slack: your Slack app's signing secret (Basic Information). Kept encrypted, never shown again. */
+  signingSecret?: string;
 }
 
 /** A GitHub Actions runner pool: each queued job whose runs-on asks for quietrobot gets a fresh sandbox. */
@@ -1507,7 +1542,8 @@ export class Sandboxes {
     triggers: async (id: string): Promise<FlowTrigger[]> =>
       (await this.request<{ triggers: FlowTrigger[] }>("GET", `/flows/${enc(id)}/triggers`)).triggers,
     /**
-     * Adds a trigger, up to 10 a flow: a webhook, a schedule or GitHub events.
+     * Adds a trigger, up to 10 a flow: a webhook, a schedule, GitHub events,
+     * a form, an email address or a Slack message.
      * secret is in this answer only: the webhook's token (send it in
      * X-QR-Token), or the secret for GitHub's webhook form. Triggers need Pay
      * as you go with a card; otherwise 402 card_required.
