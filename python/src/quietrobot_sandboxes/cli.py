@@ -187,8 +187,8 @@ def _create(qr: Sandboxes, a: argparse.Namespace) -> Sandbox:
 
 
 def _browser(a: argparse.Namespace) -> "dict | None":
-    """--chrome and its --timezone/--locale/--screen/--proxy/--signed, as the create option browser."""
-    b = {k: v for k, v in (("timezone", a.browser_timezone), ("locale", a.browser_locale), ("screen", a.browser_screen), ("proxy", a.browser_proxy), ("signed", a.browser_signed or None)) if v}
+    """--chrome and its --timezone/--locale/--screen/--proxy/--residential/--signed, as the create option browser."""
+    b = {k: v for k, v in (("timezone", a.browser_timezone), ("locale", a.browser_locale), ("screen", a.browser_screen), ("proxy", a.browser_proxy), ("signed", a.browser_signed or None), ("residential", a.browser_residential)) if v}
     if a.chrome or b:
         return {"mode": "chrome", **b}
     return None
@@ -1193,6 +1193,7 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument("--locale", dest="browser_locale", metavar="LANG", help="with --chrome: a language, like de-DE")
         c.add_argument("--screen", dest="browser_screen", metavar="WxH", help="with --chrome: a screen size, like 1920x1080")
         c.add_argument("--proxy", dest="browser_proxy", metavar="NAME", help="send the browser's traffic through one of your browser proxies (see qr proxies)")
+        c.add_argument("--residential", dest="browser_residential", metavar="COUNTRY", help="send the browser's traffic out through a home internet connection in this country, like us or de ($12 per GB, Pay as you go)")
         c.add_argument("--signed", dest="browser_signed", action="store_true", help="sign the browser's https requests with Quiet Robot's agent identity, so sites that check can tell it's a known agent")
         c.add_argument(
             "--login",

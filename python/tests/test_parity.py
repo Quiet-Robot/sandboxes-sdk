@@ -116,12 +116,13 @@ def test_cli_chrome_flags() -> None:
     from quietrobot_sandboxes.cli import _browser
     import argparse
 
-    ns = lambda **k: argparse.Namespace(**{"chrome": False, "browser_timezone": None, "browser_locale": None, "browser_screen": None, "browser_proxy": None, "browser_signed": False, **k})
+    ns = lambda **k: argparse.Namespace(**{"chrome": False, "browser_timezone": None, "browser_locale": None, "browser_screen": None, "browser_proxy": None, "browser_signed": False, "browser_residential": None, **k})
     assert _browser(ns()) is None
     assert _browser(ns(chrome=True)) == {"mode": "chrome"}
     assert _browser(ns(browser_locale="de-DE", browser_screen="1440x900")) == {"mode": "chrome", "locale": "de-DE", "screen": "1440x900"}
     assert _browser(ns(browser_proxy="office-de")) == {"mode": "chrome", "proxy": "office-de"}
     assert _browser(ns(browser_signed=True)) == {"mode": "chrome", "signed": True}
+    assert _browser(ns(browser_residential="de")) == {"mode": "chrome", "residential": "de"}
 
 
 def test_browser_proxies() -> None:
