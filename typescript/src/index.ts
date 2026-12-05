@@ -80,6 +80,17 @@ export interface EgressSuggestions {
   [k: string]: unknown;
 }
 
+export interface BrowserProxyInfo {
+  id: string;
+  name: string;
+  /** host:port, never the username or password. */
+  host: string;
+  country: string | null;
+  uses: number;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
+
 export interface SandboxInfo {
   id: string;
   name: string | null;
@@ -331,6 +342,8 @@ export interface BrowserLoginInfo {
   lastUsedAt: string | null;
   /** Sandboxes started with it. */
   uses: number;
+  /** What the vault can type (sandbox.fillLogin); never the values. */
+  vault: { username: string | null; hasPassword: boolean; hasTwoStep: boolean; setAt: string | null; fills: number };
   createdAt: string;
 }
 
@@ -516,6 +529,16 @@ export interface CreateOptions {
    * number of sandboxes can use one login at once; each gets its own copy.
    */
   browserLogin?: string;
+  /**
+   * How the Quiet Robot Agent Browser presents itself. { mode: "chrome" } runs
+   * it as a person's Chrome, with the time zone, languages and screen of the
+   * region its traffic leaves from unless given. Needs template "browser-agent" or "browser".
+   * residential: "de" sends its traffic out through a home internet connection
+   * in that country ($12 per GB, Pay as you go).
+   * signed: true signs its https requests with Quiet Robot's agent identity
+   * (Web Bot Auth), so sites that check can tell it's a known agent.
+   */
+  browser?: { mode?: "chrome" | "light"; timezone?: string; locale?: string; screen?: string; proxy?: string; signed?: boolean; residential?: string };
   /** A first command to run as soon as the sandbox is up, in the same request. Its result is in sandbox.info.run. */
   run?: { cmd: string; cwd?: string; env?: Record<string, string>; timeoutMs?: number; background?: boolean };
 }
@@ -1362,6 +1385,19 @@ export class Sandboxes {
    * (startSignIn, then save), and sandboxes created with { browserLogin } start
    * signed in. The cookies and site storage are never returned.
    */
+  /**
+   * Browser proxies: ways out for the Quiet Robot Agent Browser's traffic
+   * (create with browser: { proxy: name }). Addresses are never returned.
+   */
+  readonly browserProxies = {
+    list: async (): Promise<BrowserProxyInfo[]> => (await this.request<{ proxies: BrowserProxyInfo[] }>("GET", "/browser-proxies")).proxies,
+    /** Adds one, or replaces the one with that name. url: http://user:pass@host:port. country: like "de". */
+    put: (name: string, url: string, opts: { country?: string | null } = {}): Promise<BrowserProxyInfo> =>
+      this.request<BrowserProxyInfo>("POST", "/browser-proxies", { name, url, ...opts }),
+    get: (id: string): Promise<BrowserProxyInfo> => this.request<BrowserProxyInfo>("GET", `/browser-proxies/${enc(id)}`),
+    delete: (id: string): Promise<BrowserProxyInfo> => this.request<BrowserProxyInfo>("DELETE", `/browser-proxies/${enc(id)}`),
+  };
+
   readonly browserLogins = {
     list: async (): Promise<BrowserLoginInfo[]> => (await this.request<{ logins: BrowserLoginInfo[] }>("GET", "/browser-logins")).logins,
     create: (name: string, sites: string[]): Promise<BrowserLoginInfo> => this.request<BrowserLoginInfo>("POST", "/browser-logins", { name, sites }),
@@ -1372,6 +1408,13 @@ export class Sandboxes {
     startSignIn: (id: string, opts: { url?: string } = {}): Promise<SandboxInfo> => this.request<SandboxInfo>("POST", `/browser-logins/${enc(id)}/sign-in`, opts),
     /** Saves what a running sandbox's browser is signed in to, replacing the saved copy. */
     save: (id: string, sandboxId: string): Promise<BrowserLoginInfo> => this.request<BrowserLoginInfo>("POST", `/browser-logins/${enc(id)}/save`, { sandboxId }),
+    /**
+     * Sets the vault the browser types from (sandbox.fillLogin): username,
+     * password, two-step setup key. Each optional; null clears one. Write-only.
+     */
+    setCredentials: (id: string, creds: { username?: string | null; password?: string | null; totpSecret?: string | null }): Promise<BrowserLoginInfo> =>
+      this.request("PUT", `/browser-logins/${enc(id)}/credentials`, creds),
+    clearCredentials: (id: string): Promise<BrowserLoginInfo> => this.request("DELETE", `/browser-logins/${enc(id)}/credentials`),
   };
 
   /** Lifecycle events sent to your own URLs, signed the Standard Webhooks way. Check them with verifyWebhook(). */
@@ -2054,6 +2097,16 @@ export class Sandbox {
    * approval, an API key gets { status: "pending_approval", executionId } first;
    * once a person approves it, call again with that executionId.
    */
+  /**
+   * Types a saved login's username, password and current two-step code into
+   * this sandbox's Quiet Robot Agent Browser, on an https page of the login's
+   * sites only (409 wrong_site otherwise). Your code never receives the values.
+   * submit (default true) presses Enter after the last field.
+   */
+  async fillLogin(login: string, opts: { submit?: boolean } = {}): Promise<{ login: string; filled: string[]; host: string | null; submitted: boolean }> {
+    return this.client.request("POST", this.path("/browser-fill"), { login, ...opts });
+  }
+
   async openEditor(opts: { executionId?: string } = {}): Promise<EditorLink> {
     return this.client.request<EditorLink>("POST", this.path("/editor"), opts);
   }

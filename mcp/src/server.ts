@@ -428,6 +428,20 @@ export function createServer(opts: ServerOptions = {}) {
           .string()
           .optional()
           .describe("A saved login's name (see list_browser_logins): the Quiet Robot Agent Browser starts already signed in to its sites. Needs template browser-agent or browser. Each sandbox gets its own copy, so many can use one login at once"),
+        browser: z
+          .object({
+            mode: z.enum(["chrome", "light"]).optional(),
+            timezone: z.string().optional(),
+            locale: z.string().optional(),
+            screen: z.string().optional(),
+            proxy: z.string().optional().describe("A browser proxy's name (see list_browser_proxies): the browser's traffic leaves through it"),
+            residential: z.string().optional().describe("A country code like us or de: the browser's traffic leaves from a home internet connection there. $12 per GB, needs Pay as you go"),
+            signed: z.boolean().optional().describe("Sign the browser's https requests with Quiet Robot's agent identity, so sites that check can tell it's a known agent"),
+          })
+          .optional()
+          .describe(
+            'How the Quiet Robot Agent Browser presents itself. {"mode": "chrome"} runs it as a normal Chrome with the time zone, language and screen of the region its traffic leaves from (or the ones given), so it works on sites that turn away headless browsers. Needs template browser-agent or browser. CAPTCHAs are never solved automatically: ask a person to Take control in the live view',
+          ),
         secrets: z.array(z.string()).optional().describe("Names of stored secrets the sandbox may use without holding them"),
         channels: z
           .array(z.string())
@@ -462,6 +476,7 @@ export function createServer(opts: ServerOptions = {}) {
           region: a.region,
           snapshotId: a.snapshotId,
           ...(a.browserLogin ? { browserLogin: a.browserLogin } : {}),
+          ...(a.browser ? { browser: a.browser } : {}),
           ...(a.ephemeral ? { ephemeral: true } : {}),
           egress: a.egress || a.allow ? { mode: a.egress ?? "allowlist", allow: a.allow } : defaults.egress,
           metadata: startedBy(),
@@ -720,6 +735,28 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "fill_login",
+    {
+      title: "Sign in with a saved login",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      description:
+        "Types a saved login's username, password and current two-step code into the sandbox's Quiet Robot Agent Browser and presses Enter, so you can sign in without ever seeing them. Open the site's sign-in page first: it types only into an https page of the login's own sites (wrong_site otherwise). Sites that ask for the username, the password and the code on separate pages need one call per page. list_browser_logins shows which logins have a password or two-step code saved.",
+      inputSchema: {
+        sandboxId: sid,
+        login: z.string().describe("The saved login's name"),
+        submit: z.boolean().optional().describe("Press Enter after the last field (default true)"),
+      },
+    },
+    async (a) => {
+      try {
+        return json(await (await sandbox(a.sandboxId)).fillLogin(a.login, a.submit === undefined ? {} : { submit: a.submit }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "list_browser_logins",
     {
       title: "List saved logins",
@@ -732,9 +769,28 @@ export function createServer(opts: ServerOptions = {}) {
       try {
         const rows = await qr().browserLogins.list();
         return json({
-          logins: rows.map((l) => ({ name: l.name, sites: l.sites, signedIn: l.signedIn, savedAt: l.savedAt, lastUsedAt: l.lastUsedAt })),
+          logins: rows.map((l) => ({ name: l.name, sites: l.sites, signedIn: l.signedIn, canFill: !!(l.vault?.hasPassword || l.vault?.hasTwoStep), savedAt: l.savedAt, lastUsedAt: l.lastUsedAt })),
           note: rows.some((l) => !l.signedIn) ? "Logins with signedIn false have never been saved: a person needs to sign in on the Saved logins page first" : undefined,
         });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "list_browser_proxies",
+    {
+      title: "List browser proxies",
+      description:
+        "Lists the organization's browser proxies: ways out for the Quiet Robot Agent Browser's traffic, like the team's own proxy or one in another country. Pass a name as create_sandbox's browser.proxy. People add them on the dashboard's Browser proxies page; their addresses and passwords are never shown.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      try {
+        const rows = await qr().browserProxies.list();
+        return json({ proxies: rows.map((p) => ({ name: p.name, country: p.country, lastUsedAt: p.lastUsedAt })) });
       } catch (e) {
         return failure(e);
       }

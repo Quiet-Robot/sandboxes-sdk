@@ -181,8 +181,17 @@ def _create(qr: Sandboxes, a: argparse.Namespace) -> Sandbox:
         ephemeral=a.ephemeral or None,
         auto_pause_sec=a.auto_pause,
         browser_login=a.login,
+        browser=_browser(a),
     )
     return sbx
+
+
+def _browser(a: argparse.Namespace) -> "dict | None":
+    """--chrome and its --timezone/--locale/--screen/--proxy/--residential/--signed, as the create option browser."""
+    b = {k: v for k, v in (("timezone", a.browser_timezone), ("locale", a.browser_locale), ("screen", a.browser_screen), ("proxy", a.browser_proxy), ("signed", a.browser_signed or None), ("residential", a.browser_residential)) if v}
+    if a.chrome or b:
+        return {"mode": "chrome", **b}
+    return None
 
 
 def cmd_ls(qr: Sandboxes, a: argparse.Namespace) -> int:
@@ -654,10 +663,52 @@ def cmd_logins(qr: Sandboxes, a: argparse.Namespace) -> int:
         _print(a, r, f"added {r['name']}: sign in on the dashboard's Saved logins page, then qr create --template browser-agent --login {r['name']}")
     elif a.action == "rm":
         _print(a, qr.delete_browser_login(a.name), f"deleted {a.name}")
+    elif a.action == "vault":
+        if a.clear:
+            _print(a, qr.clear_browser_login_credentials(a.name), f"removed the password and two-step key from {a.name}")
+            return 0
+        import getpass
+
+        # Asked for, never taken as arguments, so they stay out of shell history.
+        pw = getpass.getpass("Password (Enter keeps the saved one): ")
+        key = getpass.getpass("Two-step setup key (Enter keeps the saved one): ")
+        r = qr.set_browser_login_credentials(a.name, username=a.username, password=pw or None, totp_secret=key or None)
+        v = r.get("vault") or {}
+        have = [x for x, on in (("username", v.get("username")), ("password", v.get("hasPassword")), ("two-step key", v.get("hasTwoStep"))) if on]
+        _print(a, r, f"{a.name} vault: {', '.join(have) or 'empty'}. Agents use it with: qr fill SANDBOX {a.name}")
     else:
         rows = qr.browser_logins()
-        text = "\n".join(f"{l['name']:<20} {'signed in' if l.get('signedIn') else 'not signed in yet':<18} {', '.join(l.get('sites') or [])}" for l in rows)
+        def vault(l: dict) -> str:
+            v = l.get("vault") or {}
+            return "password" if v.get("hasPassword") or v.get("hasTwoStep") else ""
+
+        text = "\n".join(f"{l['name']:<20} {'signed in' if l.get('signedIn') else 'not signed in yet':<18} {vault(l):<9} {', '.join(l.get('sites') or [])}" for l in rows)
         _print(a, rows, text or "No saved logins. Add one on the dashboard's Saved logins page, or: qr logins add NAME SITE")
+    return 0
+
+
+def cmd_proxies(qr: Sandboxes, a: argparse.Namespace) -> int:
+    """Browser proxies: ways out for the Quiet Robot Agent Browser's traffic."""
+    if a.action == "add":
+        import getpass
+
+        # Asked for, so the password stays out of shell history.
+        url = a.url or getpass.getpass("Proxy address (http://user:pass@host:port): ")
+        r = qr.put_browser_proxy(a.name, url, a.country)
+        _print(a, r, f"saved {r['name']} ({r['host']}): qr create --template browser-agent --proxy {r['name']}")
+    elif a.action == "rm":
+        _print(a, qr.delete_browser_proxy(a.name), f"deleted {a.name}")
+    else:
+        rows = qr.browser_proxies()
+        text = "\n".join(f"{p['name']:<20} {p['host']:<32} {p.get('country') or ''}" for p in rows)
+        _print(a, rows, text or "No browser proxies. Add one: qr proxies add NAME --country de")
+    return 0
+
+
+def cmd_fill(qr: Sandboxes, a: argparse.Namespace) -> int:
+    """Types a saved login's password and two-step code into a sandbox's browser."""
+    r = qr.get(a.id).fill_login(a.login, submit=not a.no_submit)
+    _print(a, r, f"typed {', '.join(r.get('filled') or []) or 'nothing'} on {r.get('host')}" + (" and pressed Enter" if r.get("submitted") else ""))
     return 0
 
 
@@ -1134,6 +1185,17 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument("--durable", action="store_true", help=argparse.SUPPRESS)
         c.add_argument("--auto-pause", type=int, metavar="SECONDS", help="pause after this many idle seconds")
         c.add_argument(
+            "--chrome",
+            action="store_true",
+            help="run the Quiet Robot Agent Browser as a normal Chrome, with the time zone, language and screen of the region it runs in",
+        )
+        c.add_argument("--timezone", dest="browser_timezone", metavar="TZ", help="with --chrome: a time zone, like Europe/Berlin")
+        c.add_argument("--locale", dest="browser_locale", metavar="LANG", help="with --chrome: a language, like de-DE")
+        c.add_argument("--screen", dest="browser_screen", metavar="WxH", help="with --chrome: a screen size, like 1920x1080")
+        c.add_argument("--proxy", dest="browser_proxy", metavar="NAME", help="send the browser's traffic through one of your browser proxies (see qr proxies)")
+        c.add_argument("--residential", dest="browser_residential", metavar="COUNTRY", help="send the browser's traffic out through a home internet connection in this country, like us or de ($12 per GB, Pay as you go)")
+        c.add_argument("--signed", dest="browser_signed", action="store_true", help="sign the browser's https requests with Quiet Robot's agent identity, so sites that check can tell it's a known agent")
+        c.add_argument(
             "--login",
             metavar="NAME",
             help="a saved login: the Quiet Robot Agent Browser starts signed in (template browser-agent or browser; see qr logins)",
@@ -1271,13 +1333,31 @@ def parser() -> argparse.ArgumentParser:
     m.add_argument("--hours", type=int)
     add("volumes", cmd_volumes, "list volumes")
 
-    lg = add("logins", cmd_logins, "saved logins for the Quiet Robot Agent Browser: list, add, rm")
+    lg = add("logins", cmd_logins, "saved logins for the Quiet Robot Agent Browser: list, add, rm, vault")
     lga = lg.add_subparsers(dest="action")
     lgadd = lga.add_parser("add", help="add an empty saved login, then sign in on the dashboard", parents=[common])
     lgadd.add_argument("name")
     lgadd.add_argument("sites", nargs="+", metavar="SITE", help="websites it is for, like app.acme.com")
     lgrm = lga.add_parser("rm", help="delete a saved login", parents=[common])
     lgrm.add_argument("name")
+    lgv = lga.add_parser("vault", help="set the password and two-step key agents can have typed in (asked for, never shown)", parents=[common])
+    lgv.add_argument("name")
+    lgv.add_argument("--username", help="the username or email to type")
+    lgv.add_argument("--clear", action="store_true", help="remove the password and two-step key")
+
+    px = add("proxies", cmd_proxies, "browser proxies for the Quiet Robot Agent Browser: list, add, rm")
+    pxa = px.add_subparsers(dest="action")
+    pxadd = pxa.add_parser("add", help="add or replace a proxy (asks for its address)", parents=[common])
+    pxadd.add_argument("name")
+    pxadd.add_argument("--url", help="http://user:pass@host:port (left out: asked for, so it stays out of shell history)")
+    pxadd.add_argument("--country", help="where its traffic leaves, like de: sets the browser's time zone and language")
+    pxrm = pxa.add_parser("rm", help="delete a proxy", parents=[common])
+    pxrm.add_argument("name")
+
+    fl = add("fill", cmd_fill, "type a saved login's password and two-step code into a sandbox's browser")
+    fl.add_argument("id", help="the sandbox")
+    fl.add_argument("login", help="the saved login")
+    fl.add_argument("--no-submit", action="store_true", help="don't press Enter after the last field")
 
     chp = sub.add_parser(
         "channels",

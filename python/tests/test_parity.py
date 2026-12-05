@@ -81,6 +81,7 @@ def test_browser_logins() -> None:
     qr.save_browser_login("acme-crm", "sbx_1")
     qr.delete_browser_login("acme-crm")
     qr.create(template="browser-agent", browser_login="acme-crm")
+    qr.create(template="browser-agent", browser={"mode": "chrome", "timezone": "Europe/Berlin"})
     assert calls == [
         ("GET", "/browser-logins", {}),
         ("POST", "/browser-logins", {"name": "acme-crm", "sites": ["app.acme.com"]}),
@@ -89,4 +90,51 @@ def test_browser_logins() -> None:
         ("POST", "/browser-logins/acme-crm/save", {"sandboxId": "sbx_1"}),
         ("DELETE", "/browser-logins/acme-crm", {}),
         ("POST", "/sandboxes", {"template": "browser-agent", "browserLogin": "acme-crm"}),
+        ("POST", "/sandboxes", {"template": "browser-agent", "browser": {"mode": "chrome", "timezone": "Europe/Berlin"}}),
+    ]
+
+
+
+def test_browser_login_vault() -> None:
+    qr, calls = client()
+    qr.request = lambda m, p, b=None, **_: (calls.append((m, p, b)), {"id": "sbx_1", "status": "running"})[1]  # type: ignore[method-assign]
+    qr.set_browser_login_credentials("acme-crm", username="dana@acme.com", password="hunter2", totp_secret="")
+    qr.clear_browser_login_credentials("acme-crm")
+    sbx = qr.get("sbx_1")
+    sbx.fill_login("acme-crm")
+    sbx.fill_login("acme-crm", submit=False)
+    assert calls == [
+        ("PUT", "/browser-logins/acme-crm/credentials", {"username": "dana@acme.com", "password": "hunter2", "totpSecret": None}),
+        ("DELETE", "/browser-logins/acme-crm/credentials", None),
+        ("GET", "/sandboxes/sbx_1", None),
+        ("POST", "/sandboxes/sbx_1/browser-fill", {"login": "acme-crm", "submit": True}),
+        ("POST", "/sandboxes/sbx_1/browser-fill", {"login": "acme-crm", "submit": False}),
+    ]
+
+
+def test_cli_chrome_flags() -> None:
+    from quietrobot_sandboxes.cli import _browser
+    import argparse
+
+    ns = lambda **k: argparse.Namespace(**{"chrome": False, "browser_timezone": None, "browser_locale": None, "browser_screen": None, "browser_proxy": None, "browser_signed": False, "browser_residential": None, **k})
+    assert _browser(ns()) is None
+    assert _browser(ns(chrome=True)) == {"mode": "chrome"}
+    assert _browser(ns(browser_locale="de-DE", browser_screen="1440x900")) == {"mode": "chrome", "locale": "de-DE", "screen": "1440x900"}
+    assert _browser(ns(browser_proxy="office-de")) == {"mode": "chrome", "proxy": "office-de"}
+    assert _browser(ns(browser_signed=True)) == {"mode": "chrome", "signed": True}
+    assert _browser(ns(browser_residential="de")) == {"mode": "chrome", "residential": "de"}
+
+
+def test_browser_proxies() -> None:
+    qr, calls = client()
+    qr.request = lambda m, p, b=None, **_: (calls.append((m, p, b)), {"proxies": []})[1]  # type: ignore[method-assign]
+    qr.browser_proxies()
+    qr.put_browser_proxy("office-de", "http://u:p@proxy.example.com:8080", country="de")
+    qr.get_browser_proxy("office-de")
+    qr.delete_browser_proxy("office-de")
+    assert calls == [
+        ("GET", "/browser-proxies", None),
+        ("POST", "/browser-proxies", {"name": "office-de", "url": "http://u:p@proxy.example.com:8080", "country": "de"}),
+        ("GET", "/browser-proxies/office-de", None),
+        ("DELETE", "/browser-proxies/office-de", None),
     ]

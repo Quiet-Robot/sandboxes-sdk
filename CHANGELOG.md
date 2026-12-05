@@ -21,6 +21,37 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
   save) and the matching Python methods; `qr logins`, `qr logins add`, `qr logins rm`.
 - MCP: `create_sandbox` takes `browserLogin`; new `list_browser_logins`.
 
+### Saved logins for the Quiet Robot Agent Browser
+- `create({ template: "browser-agent", browserLogin: "acme-crm" })` (Python
+  `browser_login=`, CLI `qr create --template browser-agent --login acme-crm`)
+  starts the browser already signed in to a website a person signed in to once.
+  Any number of sandboxes can use one login at once.
+- `qr.browserLogins` (TypeScript: list, create, get, update, delete, startSignIn,
+  save) and the matching Python methods; `qr logins`, `qr logins add`, `qr logins rm`.
+- MCP: `create_sandbox` takes `browserLogin`; new `list_browser_logins`.
+- Vault: `sandbox.fillLogin("acme-crm")` (Python `fill_login`, CLI `qr fill SANDBOX acme-crm`)
+  types a saved login's password and two-step code into the browser on the
+  login's own https sites. Your code and the agent never receive them.
+  `qr.browserLogins.setCredentials/clearCredentials` (Python
+  `set_browser_login_credentials`, CLI `qr logins vault NAME`, which asks for
+  the password instead of taking it as an argument). MCP: `fill_login`.
+- Chrome mode: `create({ template: "browser-agent", browser: { mode: "chrome" } })`
+  (Python `browser=`, CLI `qr create --template browser-agent --chrome`) runs the
+  browser as a normal Chrome, with the time zone, language and screen of the
+  region it runs in, or the `timezone`, `locale` and `screen` you give
+  (`--timezone`, `--locale`, `--screen`). MCP: `create_sandbox` takes `browser`.
+- Browser proxies: `browser: { proxy: "office-de" }` (CLI `--proxy office-de`) sends the
+  browser's traffic out through your own proxy; the rest of the sandbox goes out as
+  usual. `qr.browserProxies` (list, put, get, delete), Python `browser_proxies`,
+  `put_browser_proxy`, `get_browser_proxy`, `delete_browser_proxy`, CLI `qr proxies`
+  (`add` asks for the address so it stays out of shell history). MCP: `list_browser_proxies`.
+- Signed agent identity: `browser: { signed: true }` (CLI `--signed`) signs the browser's
+  https requests with Quiet Robot's agent identity (Web Bot Auth), so sites that check can
+  tell it's a known agent. MCP: `create_sandbox` takes `browser.signed`.
+- Residential traffic: `browser: { residential: "de" }` (CLI `--residential de`) sends the
+  browser's traffic out through a home internet connection in that country, keeping one
+  address for the sandbox's life. $12 per GB, Pay as you go. MCP: `browser.residential`.
+
 ### Code editor
 - `sandbox.openEditor()` (TypeScript), `sandbox.open_editor()` (Python) and
   `qr editor <id>` open a sandbox's code editor and return a private link: files,
