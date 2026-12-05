@@ -48,6 +48,9 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 - Signed agent identity: `browser: { signed: true }` (CLI `--signed`) signs the browser's
   https requests with Quiet Robot's agent identity (Web Bot Auth), so sites that check can
   tell it's a known agent. MCP: `create_sandbox` takes `browser.signed`.
+- Residential traffic: `browser: { residential: "de" }` (CLI `--residential de`) sends the
+  browser's traffic out through a home internet connection in that country, keeping one
+  address for the sandbox's life. $12 per GB, Pay as you go. MCP: `browser.residential`.
 
 ### Code editor
 - `sandbox.openEditor()` (TypeScript), `sandbox.open_editor()` (Python) and
