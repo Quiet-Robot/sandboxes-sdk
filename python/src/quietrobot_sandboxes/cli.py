@@ -525,6 +525,38 @@ def cmd_fork(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0 if ids else 1
 
 
+def cmd_clone(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.get(a.id).clone(a.count, name=a.name, timeout_sec=a.timeout)
+    ids = [s.id for s in r["sandboxes"]]
+    for err in r.get("errors") or []:
+        print(f"qr: a copy failed: {err}", file=sys.stderr)
+    _print(a, {**r, "sandboxes": [s.info for s in r["sandboxes"]]}, "\n".join(ids))
+    return 0 if ids else 1
+
+
+def cmd_policy(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.policy()
+    d = r.get("defaults") or {}
+    lines = ["Defaults for new sandboxes:"]
+    net = d.get("egressMode", "?")
+    if d.get("egressAllow"):
+        net += " (" + ", ".join(d["egressAllow"]) + ")"
+    lines.append(f"  network      {net}{' locked' if d.get('egressLock') else ''}")
+    if d.get("egressDeny"):
+        lines.append(f"  always block {', '.join(d['egressDeny'])}")
+    lines.append(f"  time limit   {d.get('timeoutSec')} s")
+    lines.append(f"  at once      {d.get('maxConcurrent')}")
+    cap = d.get("spendCapUsd")
+    lines.append(f"  spend cap    {'none' if cap is None else f'${cap}'}")
+    rules = [x for x in r.get("approvalRules") or [] if x.get("enabled")]
+    lines.append(f"Approval rules ({len(rules)} on):")
+    for x in rules:
+        lines.append(f"  {x.get('pattern')}  {x.get('description') or ''}".rstrip())
+    lines.append("Change them on the dashboard's Policies page.")
+    _print(a, r, "\n".join(lines))
+    return 0
+
+
 def cmd_resize(qr: Sandboxes, a: argparse.Namespace) -> int:
     if not (a.cpu_class or a.cpus or a.memory_mb):
         print("qr: give --cpus, --memory-mb or --cpu-class", file=sys.stderr)
@@ -1190,6 +1222,11 @@ def parser() -> argparse.ArgumentParser:
     fk.add_argument("--cpu-class", choices=["standard", "performance"], help="a different CPU class for the copies")
     fk.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16], help="a different size for the copies (how a sandbox is resized)")
     fk.add_argument("--memory-mb", type=int)
+    cl = add("clone", cmd_clone, "start running copies of a sandbox: memory, programs and files as they are this instant")
+    cl.add_argument("id")
+    cl.add_argument("--count", type=int, default=1, help="1 to 10")
+    cl.add_argument("--name", help="copies are named NAME-1, NAME-2, ...")
+    cl.add_argument("--timeout", type=int, help="each copy's time limit in seconds from now")
     rz = add("resize", cmd_resize, "change a sandbox's size (copies it at the new size, then destroys the original; prints the new id)")
     rz.add_argument("id")
     rz.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16])
@@ -1279,6 +1316,7 @@ def parser() -> argparse.ArgumentParser:
     au.add_argument("id", nargs="?")
     au.add_argument("--limit", type=int)
     add("usage", cmd_usage, "show this month's usage and limits").add_argument("--days", type=int)
+    add("policy", cmd_policy, "show your organization's rules: defaults for new sandboxes and the approval rules")
     aiu = add("ai-usage", cmd_ai_usage, "show what your own Claude and OpenAI keys were used for, and the estimated cost")
     aiu.add_argument("--days", type=int, help="1 to 400, default 30")
     aiu.add_argument("--key", help="one key, by its secret name")

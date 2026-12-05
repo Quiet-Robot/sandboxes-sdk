@@ -17,17 +17,18 @@ COMMON = {"-h", "--json", "--api-key", "--base-url"}
 # The order of the reference, by subject. A command missing here fails the script.
 GROUPS = [
     ("Sign in", ["login", "logout", "whoami"]),
-    ("Sandboxes", ["create", "ls", "get", "pause", "resume", "timeout", "fork", "resize", "rewind", "rm"]),
+    ("Sandboxes", ["create", "ls", "get", "pause", "resume", "timeout", "fork", "clone", "resize", "rewind", "rm"]),
     ("Commands and code", ["run", "exec", "shell", "logs", "kill", "code", "undo"]),
     ("Files", ["cp", "cat", "put", "files"]),
     ("Ports and links", ["ports", "expose", "link", "unexpose"]),
     ("Snapshots and volumes", ["snapshot", "snapshots", "volumes"]),
     ("Keys (secrets)", ["secrets", "secret-limits"]),
     ("Approvals", ["approvals"]),
+    ("Channels", ["channels"]),
     ("Flows and runs", ["flows", "recipes", "graph"]),
     ("Templates", ["templates", "template-build", "template", "template-rm"]),
     ("Network and spending", ["learn", "spend-cap"]),
-    ("Looking around", ["metrics", "audit", "report", "usage"]),
+    ("Looking around", ["metrics", "audit", "report", "usage", "ai-usage", "policy"]),
 ]
 
 

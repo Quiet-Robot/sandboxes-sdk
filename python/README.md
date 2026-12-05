@@ -96,7 +96,12 @@ fresh = qr.create(snapshot_id=snap["id"])
 Other calls: `qr.get(id)` / `qr.connect(id)`, `qr.list(status)`,
 `sbx.set_timeout(sec)`, `sbx.set_egress(...)`, `sbx.metrics(hours)`,
 `sbx.sync_volumes()`, `sbx.executions()`, `sbx.audit()`, `qr.audit()`,
-`qr.usage(days)`, `qr.ai_key_usage(days, key)` (what your own Claude and OpenAI keys were used for), `qr.snapshots()`, `qr.reservations()`, secrets
+`qr.usage(days)`, `qr.ai_key_usage(days, key)` (what your own Claude and OpenAI keys were used for),
+`qr.storage()`, `qr.policy()` (your organization's rules, read-only), `qr.outbound_check()`,
+`sbx.clone(count)` (running copies with memory and programs as they are this instant),
+flow triggers (`qr.flows.triggers()`, `qr.flows.add_trigger(flow_id, "schedule", schedule={"every": "day", "hour": 9})`,
+`update_trigger()`, `delete_trigger()`), GitHub Actions runner pools (`qr.github_runners.create(token, repository="owner/name")`
+and `list`, `get`, `update`, `delete`, `rotate_secret`), `qr.snapshots()`, `qr.reservations()`, secrets
 (`qr.secrets()`, `qr.set_secret()`, `qr.update_secret()` for a key's call
 rules and budget; `secret_budgets=` on create for tighter per-run limits), volumes (`qr.volumes()`,
 `qr.create_volume()`), webhooks (`qr.webhooks()`, `qr.create_webhook()` and

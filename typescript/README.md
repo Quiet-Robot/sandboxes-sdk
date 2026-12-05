@@ -266,7 +266,19 @@ if (job) {
   files longer.
 - Account: `qr.snapshots()`, `qr.deleteSnapshot(id)`, `qr.reservations()`,
   `qr.usage(days)`, `qr.aiKeyUsage({ days, key })` (what your own Claude and OpenAI
-  keys were used for), `qr.audit()`, `qr.secrets`, `qr.volumes`, `qr.webhooks`.
+  keys were used for), `qr.storage()` (everything stored, with its monthly cost),
+  `qr.policy()` (your organization's rules, read-only), `qr.outboundCheck()`,
+  `qr.audit()`, `qr.secrets`, `qr.volumes`, `qr.webhooks`.
+- Live clones: `await sbx.clone({ count: 3 })` starts running copies with
+  memory and programs as they are this instant; the original keeps running.
+- Flow triggers: `qr.flows.triggers(id)`, `qr.flows.addTrigger(id, { kind:
+  "schedule", schedule: { every: "day", hour: 9 } })` (or `"webhook"`,
+  `"github"`), `updateTrigger`, `deleteTrigger`. Needs Pay as you go with a card.
+- GitHub Actions runners: `qr.githubRunners.create({ repository, token })`,
+  then put `runs-on: quietrobot` in a workflow; also `list`, `get`, `update`,
+  `delete`, `rotateSecret`. See [runners/](../runners/README.md).
+- Recipes carry `links` (`open`, `simulate`, `run`): pages to hand a person
+  that open the recipe in their Playground.
 - Templates: start from one of ours with `template: "code-interpreter"` (or
   `browser`, `desktop`, `coding-agent`, `fullstack-js`, `go`, `rust`,
   `postgres`), or build your own from a Dockerfile:

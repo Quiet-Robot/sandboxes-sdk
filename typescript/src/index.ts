@@ -832,8 +832,129 @@ export interface Recipe {
   /** True when it needs a Claude key saved on the Secrets page. */
   needsKey?: boolean;
   icon?: string;
+  /** Sandboxes it runs at once: the main one and its biggest fork's lanes. */
+  sandboxes?: number;
+  /** True when it runs more sandboxes at once than the Free plan allows. */
+  paidPlan?: boolean;
+  /**
+   * Pages that open the recipe in a person's Playground builder as a flow of
+   * their own, signing in first if needed. Hand one to a person; they are not
+   * API calls.
+   */
+  links?: RecipeLinks;
   graph: Graph;
   guards: Guards;
+  [k: string]: unknown;
+}
+
+export interface RecipeLinks {
+  /** Opens it. */
+  open?: string;
+  /** Opens it and shows the forecast. */
+  simulate?: string;
+  /** Opens it and asks before it runs, with the likely cost and any missing key. */
+  run?: string;
+}
+
+/** A schedule for a flow trigger. Times are UTC; weekday 0 is Sunday. Every 15 minutes at most. */
+export type TriggerSchedule =
+  | { every: "minutes"; minutes: number }
+  | { every: "hour"; minute?: number }
+  | { every: "day"; hour: number; minute?: number }
+  | { every: "week"; weekday: number; hour: number; minute?: number };
+
+/** What starts a flow on its own: a webhook, a schedule or GitHub events. */
+export interface FlowTrigger {
+  id: string;
+  flowId: string;
+  kind: "webhook" | "schedule" | "github";
+  enabled: boolean;
+  /** schedule: the schedule, with description in words ("Daily at 09:00 UTC"). */
+  schedule: (Partial<TriggerSchedule> & { description?: string }) | null;
+  nextFireAt: string | null;
+  /** github: push, pull_request, release. */
+  events?: string[];
+  /** github: owner/name, or null for any repository that sends events. */
+  repo?: string | null;
+  /** webhook and github: where to send. */
+  url: string | null;
+  lastFiredAt: string | null;
+  lastRunId: string | null;
+  /** Why the last fire didn't start a run. */
+  lastError: string | null;
+  createdAt: string;
+}
+
+export interface TriggerOptions {
+  enabled?: boolean;
+  schedule?: TriggerSchedule;
+  events?: ("push" | "pull_request" | "release")[];
+  repo?: string | null;
+}
+
+/** A GitHub Actions runner pool: each queued job whose runs-on asks for quietrobot gets a fresh sandbox. */
+export interface GitHubRunnerPool {
+  id: string;
+  name: string;
+  scope: "repo" | "org";
+  owner: string;
+  repo: string | null;
+  labels: string[];
+  /** Labels a workflow can put in runs-on. */
+  runsOn: string[];
+  template: string;
+  cpuClass: string;
+  cpus: number;
+  region: string | null;
+  egress: { mode: string; allow?: string[] };
+  allowSudo: boolean;
+  maxRunners: number;
+  jobTimeoutSec: number;
+  enabled: boolean;
+  /** Paste into GitHub's webhook settings. */
+  webhookUrl: string;
+  /** Shown when the pool is made and when the secret is rotated. */
+  webhookSecret?: string;
+  /** get(): the latest jobs. */
+  jobs?: Record<string, unknown>[];
+  [k: string]: unknown;
+}
+
+export interface GitHubRunnerOptions {
+  /** owner/name. Give repository or organization. */
+  repository?: string;
+  organization?: string;
+  /** A GitHub token (fine-grained is best) with Administration or Self-hosted runners: Read and write. */
+  token?: string;
+  /** Extra labels a job may ask for besides quietrobot. */
+  labels?: string[];
+  /** github-runner (default) or your own template built FROM quietrobot/github-runner. */
+  template?: string;
+  cpuClass?: "standard" | "performance";
+  cpus?: 1 | 2 | 4 | 8 | 16;
+  region?: string | null;
+  egress?: { mode: "allowlist" | "open"; allow?: string[] };
+  /** Root for job steps. Only a signed-in person can turn it on. */
+  allowSudo?: boolean;
+  maxRunners?: number;
+  jobTimeoutSec?: number;
+  enabled?: boolean;
+  name?: string;
+}
+
+/** The organization's rules, read-only: owners and admins change them on the dashboard's Policies page. */
+export interface OrgPolicy {
+  defaults: {
+    egressMode: string;
+    egressAllow: string[];
+    egressDeny: string[];
+    egressLock: boolean;
+    timeoutSec: number;
+    maxConcurrent: number;
+    spendCapUsd: number | null;
+  };
+  approvalRules: { id: string; pattern: string; description: string; enabled: boolean }[];
+  checkpointRisky?: boolean;
   [k: string]: unknown;
 }
 
@@ -1298,9 +1419,45 @@ export class Sandboxes {
     /** The flow's runs, newest first (limit up to 100). */
     runs: async (id: string, opts: { limit?: number } = {}): Promise<Run[]> =>
       (await this.request<{ runs: Run[] }>("GET", `/flows/${enc(id)}/runs${query({ limit: opts.limit })}`)).runs,
+    /** The flow's triggers: what starts it on its own. */
+    triggers: async (id: string): Promise<FlowTrigger[]> =>
+      (await this.request<{ triggers: FlowTrigger[] }>("GET", `/flows/${enc(id)}/triggers`)).triggers,
+    /**
+     * Adds a trigger, up to 10 a flow: a webhook, a schedule or GitHub events.
+     * secret is in this answer only: the webhook's token (send it in
+     * X-QR-Token), or the secret for GitHub's webhook form. Triggers need Pay
+     * as you go with a card; otherwise 402 card_required.
+     */
+    addTrigger: (id: string, opts: TriggerOptions & { kind: FlowTrigger["kind"] }): Promise<{ trigger: FlowTrigger; secret?: string }> =>
+      this.request("POST", `/flows/${enc(id)}/triggers`, opts),
+    /** Turns a trigger on or off, or changes its schedule, events or repository. */
+    updateTrigger: (id: string, triggerId: string, opts: TriggerOptions): Promise<FlowTrigger> =>
+      this.request<FlowTrigger>("PATCH", `/flows/${enc(id)}/triggers/${enc(triggerId)}`, opts),
+    deleteTrigger: (id: string, triggerId: string): Promise<{ id: string; deleted: boolean }> =>
+      this.request("DELETE", `/flows/${enc(id)}/triggers/${enc(triggerId)}`),
     /** What a run of the flow will do and cost, like graphs.simulate({ flow: id }). */
     simulate: (id: string, opts: { guards?: Guards; size?: RunSize } = {}): Promise<Simulation> =>
       this.request<Simulation>("POST", "/graphs/simulate", { flow: id, ...opts }),
+  };
+
+  /**
+   * GitHub Actions runner pools: each queued job in the repository or
+   * organization whose runs-on asks for quietrobot (or quietrobot-4cpu,
+   * quietrobot-performance-8cpu, ...) gets a fresh sandbox for that one job,
+   * destroyed when the job ends and billed by the second.
+   */
+  readonly githubRunners = {
+    list: async (): Promise<GitHubRunnerPool[]> => (await this.request<{ pools: GitHubRunnerPool[] }>("GET", "/github-runners")).pools,
+    /** The pool and its latest jobs. */
+    get: (id: string, opts: { limit?: number } = {}): Promise<GitHubRunnerPool> =>
+      this.request<GitHubRunnerPool>("GET", `/github-runners/${enc(id)}${query({ limit: opts.limit })}`),
+    /** Adds a pool. Paste webhookUrl and webhookSecret into the GitHub webhook form. */
+    create: (opts: GitHubRunnerOptions & { token: string }): Promise<GitHubRunnerPool> => this.request<GitHubRunnerPool>("POST", "/github-runners", opts),
+    update: (id: string, opts: GitHubRunnerOptions): Promise<GitHubRunnerPool> => this.request<GitHubRunnerPool>("PATCH", `/github-runners/${enc(id)}`, opts),
+    /** Removes the pool; its running runners are stopped. */
+    delete: (id: string): Promise<{ id: string; deleted: boolean }> => this.request("DELETE", `/github-runners/${enc(id)}`),
+    /** A new webhook secret: the old one stops working at once. */
+    rotateSecret: (id: string): Promise<GitHubRunnerPool> => this.request<GitHubRunnerPool>("POST", `/github-runners/${enc(id)}/rotate-secret`),
   };
 
   /**
@@ -1479,6 +1636,21 @@ export class Sandboxes {
   /** Everything the organization stores, item by item, with its monthly cost and this month's storage bill. */
   async storage(): Promise<Record<string, unknown>> {
     return this.request("GET", "/storage");
+  }
+
+  /**
+   * Your organization's rules, read-only: the defaults new sandboxes get, the
+   * approval rules that hold commands, Undo checkpoints and the outbound
+   * check. Owners and admins change them on the dashboard's Policies page, so
+   * an API key can't loosen them.
+   */
+  async policy(): Promise<OrgPolicy> {
+    return this.request<OrgPolicy>("GET", "/policy");
+  }
+
+  /** Your outbound check's address, or null when there is none. Set on the dashboard's Policies page. */
+  async outboundCheck(): Promise<{ url: string | null }> {
+    return this.request("GET", "/outbound-check");
   }
 
   async audit(opts: { before?: number; limit?: number; action?: string } = {}): Promise<AuditEvent[]> {
@@ -1858,6 +2030,18 @@ export class Sandbox {
   ): Promise<{ snapshot: SnapshotInfo; sandboxes: Sandbox[]; errors: unknown[] }> {
     const r = await this.client.request<{ snapshot: SnapshotInfo; sandboxes: SandboxInfo[]; errors: unknown[] }>("POST", this.path("/fork"), opts);
     return { snapshot: r.snapshot, sandboxes: r.sandboxes.map((s) => new Sandbox(this.client, s)), errors: r.errors ?? [] };
+  }
+
+  /**
+   * Starts up to 10 running copies of this sandbox with everything in it at
+   * this instant: memory, running programs, env and files. Each copy has the
+   * source's size, template, network rules and metadata, its own id and no
+   * ports. The source keeps running; it is held paused only while it is
+   * copied (freezeMs). Copies are named <name>-1, <name>-2, ...
+   */
+  async clone(opts: { count?: number; name?: string; timeoutSec?: number } = {}): Promise<{ sandboxes: Sandbox[]; errors: { code: string; message: string }[]; freezeMs?: number; totalMs?: number }> {
+    const r = await this.client.request<{ sandboxes: SandboxInfo[]; errors?: { code: string; message: string }[]; freezeMs?: number; totalMs?: number }>("POST", this.path("/clone"), opts);
+    return { ...r, sandboxes: r.sandboxes.map((s) => new Sandbox(this.client, s)), errors: r.errors ?? [] };
   }
 
   /**

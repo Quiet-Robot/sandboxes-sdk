@@ -323,6 +323,54 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "get_policy",
+    {
+      title: "Read the organization's rules",
+      description:
+        "The organization's rules, read-only: the network, time limit and spend cap new sandboxes get, the approval rules that hold commands for a person, Undo checkpoints, and the outbound check. Owners and admins change them on the dashboard's Policies page; an API key can't.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      try {
+        return json(await qr().policy());
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "clone_sandbox",
+    {
+      title: "Clone a running sandbox",
+      description:
+        "Starts up to 10 running copies of a sandbox with everything in it right now: memory, running programs, env and files. Each copy has the same size, template and network rules, its own id and no open ports. The original keeps running. Use it to try several approaches from the same state at once.",
+      inputSchema: {
+        sandboxId: sid,
+        count: z.number().int().min(1).max(10).optional().describe("How many copies (default 1)"),
+        name: z.string().optional().describe("Copies are named <name>-1, <name>-2, ..."),
+        timeoutSec: z.number().int().min(10).optional().describe("Each copy's time limit from now"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    },
+    async (a) => {
+      try {
+        if (!a.sandboxId && !(await load())) return text("No current sandbox.", true);
+        const s = await sandbox(a.sandboxId);
+        const r = await s.clone({ count: a.count, name: a.name, timeoutSec: a.timeoutSec });
+        for (const c of r.sandboxes) {
+          known.set(c.id, c);
+          if (!c.info.durable) started.set(c.id, c);
+        }
+        return json({ sourceId: s.id, ids: r.sandboxes.map((c) => c.id), errors: r.errors, freezeMs: r.freezeMs });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "sandbox_report",
     {
       title: "Report on a sandbox",
@@ -794,13 +842,13 @@ export function createServer(opts: ServerOptions = {}) {
     "list_recipes",
     {
       title: "List Playground recipes",
-      description: "Ready-made Agent Playground flows to start from, with their level (everyday: office work with no code; advanced: agents, evals and safety), whether they need a Claude key, and their default guards. Save one with save_flow's recipe.",
+      description: "Ready-made Agent Playground flows to start from, with their level (everyday: office work with no code; advanced: agents, evals and safety), whether they need a Claude key, their default guards, and links that open each one in a person's Playground builder (open, simulate, run; give these to the person). Save one with save_flow's recipe.",
       inputSchema: { level: z.enum(["everyday", "advanced"]).optional().describe("Only recipes of this level") },
       annotations: { readOnlyHint: true },
     },
     async ({ level }) => {
       try {
-        return json((await qr().recipes.list({ level })).map((r) => ({ id: r.id, name: r.name, level: r.level, category: r.category, needsKey: r.needsKey, description: r.description, guards: r.guards })));
+        return json((await qr().recipes.list({ level })).map((r) => ({ id: r.id, name: r.name, level: r.level, category: r.category, needsKey: r.needsKey, description: r.description, guards: r.guards, links: r.links })));
       } catch (e) {
         return failure(e);
       }

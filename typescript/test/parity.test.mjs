@@ -1,0 +1,74 @@
+// Flow triggers, GitHub runner pools, the organization's rules, the outbound
+// check and live clones, against an in-memory fetch that records each call.
+// Build first: npm run build -w typescript, then node --test typescript/test
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Sandboxes } from "../dist/index.js";
+
+function fake() {
+  const calls = [];
+  const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  const fetch = async (url, init = {}) => {
+    const u = new URL(url);
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    calls.push({ method: init.method ?? "GET", path: u.pathname.replace(/^\/api\/v1/, "") + u.search, body });
+    const p = u.pathname.replace(/^\/api\/v1/, "");
+    if (p.endsWith("/triggers") && init.method === "POST") return json({ trigger: { id: "trg_1", kind: body.kind }, secret: "s3cret" });
+    if (p.endsWith("/triggers")) return json({ triggers: [{ id: "trg_1", kind: "schedule" }] });
+    if (p === "/github-runners" && (init.method ?? "GET") === "GET") return json({ pools: [{ id: "ghr_1" }] });
+    if (p.startsWith("/github-runners")) return json({ id: "ghr_1", webhookSecret: "w" });
+    if (p === "/policy") return json({ defaults: { egressMode: "open" }, approvalRules: [] });
+    if (p === "/outbound-check") return json({ url: null });
+    if (p.endsWith("/clone")) return json({ sandboxes: [{ id: "sbx_c1", status: "running" }], freezeMs: 40 });
+    if (p.startsWith("/sandboxes/")) return json({ id: "sbx_1", status: "running" });
+    return json({ id: "x", deleted: true });
+  };
+  return { calls, client: new Sandboxes({ apiKey: "qr_test", baseUrl: "http://fake", fetch }) };
+}
+
+test("flow triggers", async () => {
+  const { calls, client } = fake();
+  assert.equal((await client.flows.triggers("flw_1"))[0].id, "trg_1");
+  const r = await client.flows.addTrigger("flw_1", { kind: "schedule", schedule: { every: "day", hour: 9, minute: 0 } });
+  assert.equal(r.secret, "s3cret");
+  await client.flows.updateTrigger("flw_1", "trg_1", { enabled: false });
+  await client.flows.deleteTrigger("flw_1", "trg_1");
+  assert.deepEqual(calls.map((c) => `${c.method} ${c.path}`), [
+    "GET /flows/flw_1/triggers",
+    "POST /flows/flw_1/triggers",
+    "PATCH /flows/flw_1/triggers/trg_1",
+    "DELETE /flows/flw_1/triggers/trg_1",
+  ]);
+  assert.deepEqual(calls[1].body, { kind: "schedule", schedule: { every: "day", hour: 9, minute: 0 } });
+});
+
+test("GitHub runner pools", async () => {
+  const { calls, client } = fake();
+  assert.equal((await client.githubRunners.list())[0].id, "ghr_1");
+  await client.githubRunners.create({ token: "t", repository: "acme/app", cpus: 2 });
+  await client.githubRunners.get("ghr_1", { limit: 5 });
+  await client.githubRunners.update("ghr_1", { enabled: false });
+  await client.githubRunners.rotateSecret("ghr_1");
+  await client.githubRunners.delete("ghr_1");
+  assert.deepEqual(calls.map((c) => `${c.method} ${c.path}`), [
+    "GET /github-runners",
+    "POST /github-runners",
+    "GET /github-runners/ghr_1?limit=5",
+    "PATCH /github-runners/ghr_1",
+    "POST /github-runners/ghr_1/rotate-secret",
+    "DELETE /github-runners/ghr_1",
+  ]);
+});
+
+test("policy, outbound check and clone", async () => {
+  const { calls, client } = fake();
+  assert.equal((await client.policy()).defaults.egressMode, "open");
+  assert.equal((await client.outboundCheck()).url, null);
+  const s = await client.get("sbx_1");
+  const r = await s.clone({ count: 2, name: "try" });
+  assert.equal(r.sandboxes[0].id, "sbx_c1");
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.freezeMs, 40);
+  const clone = calls.find((c) => c.path.endsWith("/clone"));
+  assert.deepEqual(clone.body, { count: 2, name: "try" });
+});

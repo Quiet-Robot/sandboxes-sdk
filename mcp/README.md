@@ -91,21 +91,27 @@ and run the tests".
 | `snapshot_sandbox` / `rewind_sandbox` | Saves the sandbox's files, or puts them back as a snapshot had them |
 | `list_snapshots` / `delete_snapshot` | Lists your saved snapshots (they outlive their sandbox), or deletes one you no longer need |
 | `resize_sandbox` | More or fewer vCPUs or memory, running or paused: a copy at the new size replaces it |
+| `clone_sandbox` | Up to 10 running copies of a sandbox as it is this instant (memory, programs, files), to try several approaches from the same state |
 | `pause_sandbox` / `resume_sandbox` | Freezes it (paused time isn't billed) and picks up again |
 | `sandbox_report` | What happened in a sandbox, from its audit log: approvals, hosts reached and blocked, files, timeline |
+| `storage_report` | What the organization stores, item by item with size and monthly cost, plus this month's storage bill |
+| `get_policy` | The organization's rules, read-only: defaults for new sandboxes, approval rules, Undo checkpoints, the outbound check |
 | `ai_key_usage` | What your own Claude and OpenAI keys were used for (Playground, flow drafting, sandboxes, hosted Kip): calls, tokens and estimated cost by key, use, model and day |
 | `destroy_sandbox` | Deletes it |
 | `list_channels` | Your channels: message queues sandboxes use to pass work and results to each other |
 | `send_message` / `read_messages` | Sends a message (text or JSON, up to 64 KB) to a channel, or reads its messages after a number, waiting up to 25 s for one |
 | `take_message` | Takes the next message nobody has (a work queue), with an optional lease; `ackSeq` acks one |
-| `list_recipes` | Agent Playground recipes: ready-made flows to start from, with their default guards |
+| `list_recipes` | Agent Playground recipes: ready-made flows to start from (everyday or advanced), with their default guards and links that open each in a person's Playground |
 | `list_flows` / `get_flow` | Your saved Playground flows; one as flow JSON (`{name, graph, guards, layout}`), the same document the Playground's JSON editor shows |
 | `draft_flow` | Drafts a flow from plain words with the organization's saved Claude key, checked like any other; returns a sentence per step and, with `save`, the new flow's id |
 | `validate_flow` | Checks flow JSON, a saved flow or a recipe without running it: the same checks as a run, your plan's sandboxes at once, and the steps your Policies will likely hold. Each problem points at its step and field |
 | `save_flow` | Saves flow JSON as a new flow or over one, or a new flow from a recipe |
 | `run_flow` / `get_run` / `cancel_run` | Runs a saved flow on real sandboxes (it stops at its guards: loops, time, spend), follows it step by step, or stops it |
+| `get_run_file` | Reads a file a finished run kept |
+| `run_link` / `open_run_preview` | A shareable result link for a run's files, or starts what a run built and shares its port for an hour |
+| `pin_run` | Keeps a run's step outputs past your plan's run history (or unpins it) |
 
-That's 32 tools. Every result carries `_meta["quietrobot/serverMs"]`, the time
+That's 38 tools. Every result carries `_meta["quietrobot/serverMs"]`, the time
 the server spent on the call, so you can tell it apart from time your client
 spends (approval prompts, the model thinking).
 

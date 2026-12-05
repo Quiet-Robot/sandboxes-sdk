@@ -1,0 +1,71 @@
+"""Flow triggers, GitHub runner pools, the organization's rules, the outbound
+check, the organization audit log and live clones in the Python SDK: each call
+goes to the API route the OpenAPI spec names, with only the fields given.
+
+    pip install -e python pytest && pytest python/tests
+"""
+
+from typing import Any, List, Tuple
+
+from quietrobot_sandboxes import Sandboxes
+from quietrobot_sandboxes.client import Sandbox
+
+
+def client() -> Tuple[Sandboxes, List[Tuple[str, str, Any]]]:
+    calls: List[Tuple[str, str, Any]] = []
+    qr = Sandboxes(api_key="qr_live_x", base_url="https://example.invalid")
+
+    def request(method: str, path: str, body: Any = None, **_: Any) -> Any:
+        calls.append((method, path, {k: v for k, v in (body or {}).items() if v is not None}))
+        return {"triggers": [{"id": "trg_1"}], "pools": [{"id": "ghr_1"}], "events": [], "sandboxes": [{"id": "sbx_c1", "status": "running"}]}
+
+    qr.request = request  # type: ignore[method-assign]
+    return qr, calls
+
+
+def test_flow_triggers() -> None:
+    qr, calls = client()
+    assert qr.flows.triggers("flw_1")[0]["id"] == "trg_1"
+    qr.flows.add_trigger("flw_1", "schedule", schedule={"every": "day", "hour": 9, "minute": 0})
+    qr.flows.update_trigger("flw_1", "trg_1", enabled=False)
+    qr.flows.delete_trigger("flw_1", "trg_1")
+    assert calls == [
+        ("GET", "/flows/flw_1/triggers", {}),
+        ("POST", "/flows/flw_1/triggers", {"kind": "schedule", "schedule": {"every": "day", "hour": 9, "minute": 0}}),
+        ("PATCH", "/flows/flw_1/triggers/trg_1", {"enabled": False}),
+        ("DELETE", "/flows/flw_1/triggers/trg_1", {}),
+    ]
+
+
+def test_github_runners() -> None:
+    qr, calls = client()
+    assert qr.github_runners.list()[0]["id"] == "ghr_1"
+    qr.github_runners.create("tok", repository="acme/app", cpus=2)
+    qr.github_runners.get("ghr_1", limit=5)
+    qr.github_runners.update("ghr_1", enabled=False)
+    qr.github_runners.rotate_secret("ghr_1")
+    qr.github_runners.delete("ghr_1")
+    assert [(m, p) for m, p, _ in calls] == [
+        ("GET", "/github-runners"),
+        ("POST", "/github-runners"),
+        ("GET", "/github-runners/ghr_1?limit=5"),
+        ("PATCH", "/github-runners/ghr_1"),
+        ("POST", "/github-runners/ghr_1/rotate-secret"),
+        ("DELETE", "/github-runners/ghr_1"),
+    ]
+    assert calls[1][2] == {"token": "tok", "repository": "acme/app", "cpus": 2}
+
+
+def test_policy_outbound_audit_clone() -> None:
+    qr, calls = client()
+    qr.policy()
+    qr.outbound_check()
+    assert qr.audit(limit=3) == []
+    r = Sandbox(qr, {"id": "sbx_1", "status": "running"}).clone(2, name="try")
+    assert r["sandboxes"][0].id == "sbx_c1" and r["errors"] == []
+    assert calls == [
+        ("GET", "/policy", {}),
+        ("GET", "/outbound-check", {}),
+        ("GET", "/audit?limit=3", {}),
+        ("POST", "/sandboxes/sbx_1/clone", {"count": 2, "name": "try"}),
+    ]
