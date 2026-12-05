@@ -2,7 +2,7 @@
 
 Every package in this repository ships at one version (see [RELEASING.md](RELEASING.md)).
 
-## Unreleased
+## 0.3.1
 
 ### Code editor
 - `sandbox.openEditor()` (TypeScript), `sandbox.open_editor()` (Python) and
@@ -11,6 +11,11 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
   When commands need approval, call again with the approved `executionId`
   (`qr editor <id> --execution <id>`).
 - MCP: `open_editor`. The `code-editor` template starts with the editor already open.
+
+### Templates
+- New official template names in the TypeScript and Python types, MCP descriptions
+  and READMEs: `reverse-engineering` (REA with Ghidra, closed network by default)
+  and `code-editor`.
 
 ## 0.3.0
 
