@@ -973,7 +973,7 @@ export function createServer(opts: ServerOptions = {}) {
     })
     .passthrough();
   const flowHelp =
-    "Step kinds: run {cmd}, code {code, lang: python|node|bash}, model {prompt, output: text|json|decision, choices?}, agent {goal, done?, maxTurns?, maxUsd?, tools?: Bash|Read|Write|Edit|Grep|Glob (all by default), permissionMode?: auto|acceptEdits|ask}, " +
+    "Step kinds: run {cmd}, code {code, lang: python|node|bash}, model {prompt, output: text|json|decision, choices?}, agent {goal, done?, maxTurns?, maxUsd?, tools?: Bash|Read|Write|Edit|Grep|Glob (all by default), permissionMode?: auto|acceptEdits|ask, apps?: ids from graph.apps (outside apps: remote MCP servers called with a saved key)}, " +
     "branch {question: the condition in plain words, like \"the tests passed\" (add from: <step id> to answer it by that step's result, no AI; otherwise Claude answers Yes or No with key), or cmd: a check whose exit code picks the pass or fail arrow}, " +
     "agent doneIf: a plain-words check instead of done; retries (1-5) and retryDelaySec on run, code, model and agent steps; graph.instructions: a brief for every agent and model step, like a CLAUDE.md; approval {ask}, wait {seconds}, team {members}, fork {lanes}, judge {metric, best: min|max}, end. " +
     "Arrows: {from, to, when: pass (default) | fail | always | choice:<label>}; an arrow back to an earlier step makes a loop. " +
@@ -1091,6 +1091,29 @@ export function createServer(opts: ServerOptions = {}) {
         if (given !== 1) return text("Give one of flow, flowId or recipe.", true);
         const v = a.flow ? await qr().flows.validate(a.flow as unknown as FlowDocument) : a.flowId ? await qr().flows.validate({ flow: a.flowId }) : await qr().flows.validate({ recipe: a.recipe! });
         return json(v);
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "check_app",
+    {
+      title: "Check an app connection",
+      description:
+        "Opens a remote MCP server (an app connection for a Playground agent step, like Zapier, GitHub, Linear or Stripe) the way a run would, with a saved secret from the organization's Secrets as its key, and lists the tools an agent would get as mcp__<app id>__<tool>. Nothing is saved. " +
+        "Then add it to the flow's graph.apps and name its id in an agent step's apps. The secret must list the server's host under its allowed hosts.",
+      inputSchema: {
+        url: z.string().describe("The MCP server's https address"),
+        key: z.string().optional().describe("A saved secret's name (not its value)"),
+        header: z.string().optional().describe("Send the key in this header as it is, like X-API-Key (default Authorization: Bearer)"),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async (a) => {
+      try {
+        return json(await qr().flows.checkApp({ url: a.url, key: a.key, header: a.header }));
       } catch (e) {
         return failure(e);
       }
