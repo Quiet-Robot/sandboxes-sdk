@@ -44,8 +44,8 @@ before tagging.
 
 ## Every release
 
-1. Set the version everywhere with `scripts/set-sdk-version.sh 0.2.0`, open a
-   pull request and merge it.
+1. Set the version everywhere with `scripts/set-sdk-version.sh 0.2.0`, add the
+   release's notes to `CHANGELOG.md`, open a pull request and merge it.
 2. Optional dry run: Actions → "Release" → Run workflow. It builds and tests
    everything and publishes nothing.
 3. Tag `main` and push the tag:
