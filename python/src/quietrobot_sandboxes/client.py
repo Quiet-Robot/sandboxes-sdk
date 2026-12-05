@@ -337,6 +337,12 @@ class Flows:
             body["size"] = size
         return self._c.request("POST", "/flows/validate", body)
 
+    def check_app(self, url: str, *, key: Optional[str] = None, header: Optional[str] = None) -> Json:
+        """Opens an app connection (a remote MCP server) the way a run would, with a
+        saved secret's name as its key, and lists the tools an agent would get.
+        Returns {"ok", "app", "tools", "notes", "problem"}. Nothing is saved."""
+        return self._c.request("POST", "/flows/apps/check", {"app": {"url": url, "key": key, "header": header}})
+
     def draft(self, description: str, *, key: Optional[str] = None, save: bool = False) -> Json:
         """Drafts a flow from plain words, like "Every morning, summarize the news
         about our competitors and ask me before posting it". Claude drafts it

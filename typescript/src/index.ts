@@ -1502,6 +1502,13 @@ export class Sandboxes {
     validate: (opts: FlowDocument | { flow: string; size?: RunSize } | { recipe: string; guards?: Partial<Guards>; size?: RunSize }): Promise<FlowValidation> =>
       this.request<FlowValidation>("POST", "/flows/validate", opts),
     /**
+     * Opens an app connection (a remote MCP server) the way a run would, with
+     * a saved secret's name as its key, and lists the tools an agent would
+     * get. Nothing is saved. ok is false, with problem, when it can't be opened.
+     */
+    checkApp: (app: { url: string; key?: string; header?: string; name?: string }): Promise<{ ok: boolean; app: string; tools: { name: string; tool: string; description: string; readOnly: boolean }[]; notes: string[]; problem: string | null }> =>
+      this.request("POST", "/flows/apps/check", { app }),
+    /**
      * Drafts a flow from plain words, like "Every morning, summarize the news
      * about our competitors and ask me before posting it". Claude drafts it with
      * your own saved Claude key (ANTHROPIC_API_KEY first, or name one in key),

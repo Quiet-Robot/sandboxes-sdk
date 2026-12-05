@@ -1098,6 +1098,29 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "check_app",
+    {
+      title: "Check an app connection",
+      description:
+        "Opens a remote MCP server (an app connection for a Playground agent step, like Zapier, GitHub, Linear or Stripe) the way a run would, with a saved secret from the organization's Secrets as its key, and lists the tools an agent would get as mcp__<app id>__<tool>. Nothing is saved. " +
+        "Then add it to the flow's graph.apps and name its id in an agent step's apps. The secret must list the server's host under its allowed hosts.",
+      inputSchema: {
+        url: z.string().describe("The MCP server's https address"),
+        key: z.string().optional().describe("A saved secret's name (not its value)"),
+        header: z.string().optional().describe("Send the key in this header as it is, like X-API-Key (default Authorization: Bearer)"),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async (a) => {
+      try {
+        return json(await qr().flows.checkApp({ url: a.url, key: a.key, header: a.header }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "save_flow",
     {
       title: "Save a Playground flow",

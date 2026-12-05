@@ -10,6 +10,8 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
   agent's app tools are named `mcp__<app>__<tool>`; Quiet Robot makes every
   call with the saved key, which never enters the sandbox. MCP help for
   `save_flow` / `validate_flow` mentions them.
+- `flows.checkApp({ url, key })` (Python `flows.check_app`) and MCP `check_app`:
+  open an app connection the way a run would and list the tools an agent gets.
 
 ## 0.3.2
 
