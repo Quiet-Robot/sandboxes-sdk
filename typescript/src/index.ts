@@ -1415,7 +1415,9 @@ export class Sandboxes {
 
   /** Builds a template again, with a new Dockerfile or the same one. */
   async rebuildTemplate(idOrName: string, dockerfile?: string): Promise<TemplateBuild> {
-    return this.request<TemplateBuild>("POST", `/templates/${enc(idOrName)}/builds`, dockerfile === undefined ? {} : { dockerfile });
+    // The API answers { build, warnings }.
+    const r = await this.request<{ build?: TemplateBuild } & Partial<TemplateBuild>>("POST", `/templates/${enc(idOrName)}/builds`, dockerfile === undefined ? {} : { dockerfile });
+    return (r.build ?? r) as TemplateBuild;
   }
 
   async updateTemplate(idOrName: string, changes: { description?: string | null; warmPool?: number }): Promise<TemplateInfo> {

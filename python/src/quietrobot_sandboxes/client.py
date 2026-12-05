@@ -917,7 +917,9 @@ class Sandboxes:
 
     def rebuild_template(self, id_or_name: str, dockerfile: Optional[str] = None) -> Json:
         """Builds a template again, with a new Dockerfile or the same one. Returns the build."""
-        return self.request("POST", f"/templates/{_q(id_or_name)}/builds", {"dockerfile": dockerfile})
+        r = self.request("POST", f"/templates/{_q(id_or_name)}/builds", {"dockerfile": dockerfile})
+        # The API answers {"build": ..., "warnings": [...]}.
+        return r.get("build", r) if isinstance(r, dict) else r
 
     def update_template(self, id_or_name: str, **fields: Any) -> Json:
         """Changes description or warmPool."""

@@ -23,6 +23,7 @@ Every other tool is in [plugin/](plugin/README.md).
 | MCP server (Claude Code, Cursor, Claude Desktop, any MCP client) | `https://api.quietrobot.ai/mcp`, or locally `npx -y @quietrobot/sandboxes-mcp` | [mcp/](mcp/README.md) |
 | Agent framework tools (Vercel AI SDK, OpenAI Agents SDK, LangChain, Mastra, ComputeSDK) | `npm install @quietrobot/sandboxes-ai` | [ai/](ai/README.md) |
 | LangGraph: a sandbox per node, approvals as graph interrupts, rewind on retry | `pip install langgraph-quietrobot` | [langgraph/](langgraph/README.md) |
+| Browsers for the e2e testing framework | `npm install @quietrobot/e2e` | [e2e/](e2e/README.md) |
 | GitHub Action | `uses: Quiet-Robot/sandboxes-sdk/action@v0` | [action/](action/README.md) |
 | GitHub Actions runners | `runs-on: quietrobot` | [runners/](runners/README.md) |
 | Starter templates: coding agent, browser agent, data notebook | copy a folder | [templates/](templates/) |
@@ -101,6 +102,7 @@ Set `QR_API_KEY` instead of `E2B_API_KEY`. Covered: `Sandbox.create/connect/list
 | `plugin/` | The plugin for Claude Code, Cursor and Codex: the hosted MCP server and four agent skills |
 | `.claude-plugin/`, `.cursor-plugin/`, `.agents/plugins/`, `gemini-extension.json` | Marketplace and extension files that point at `plugin/`, so the repository installs in one step |
 | `ai/` | The `@quietrobot/sandboxes-ai` framework tools |
+| `e2e/` | The `@quietrobot/e2e` browser provider for e2e, and the `e2e` template it boots |
 | `action/` | The GitHub Action |
 | `runners/` | Run GitHub Actions jobs on Sandboxes: setup guide and an example workflow |
 | `templates/` | Starter projects |

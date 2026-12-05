@@ -1,0 +1,64 @@
+#!/bin/sh
+# e2e template: headless Chromium that a test runner outside the sandbox can
+# drive over the Chrome DevTools Protocol (CDP).
+#
+#   qr-cdp start    start Chromium (DevTools on 127.0.0.1:9222) and the gateway (0.0.0.0:9223)
+#   qr-cdp status   exit 0 and print the browser's /json/version once both answer
+#   qr-cdp stop
+#
+# Reach it from outside: expose port 9223 as a private preview link and
+# connect to wss://9223-<sandbox>.quietrobot.dev/devtools/browser/<id> with
+# the header X-QR-Preview-Token. The gateway is there because Chromium refuses
+# DevTools requests whose Host is a domain name. @quietrobot/e2e does all of
+# this for you.
+#
+# Downloads go to /tmp/e2e-downloads. Settings: QR_CDP_ARGS (more Chromium
+# flags), QR_CDP_WINDOW (default 1280,800).
+set -eu
+state="${QR_CDP_STATE:-/tmp/qr-cdp}"
+mkdir -p "$state" /tmp/e2e-downloads
+running() { [ -f "$state/$1.pid" ] && kill -0 "$(cat "$state/$1.pid")" 2>/dev/null; }
+bg() { name="$1"; shift; running "$name" && return 0; setsid nohup "$@" > "$state/$name.log" 2>&1 < /dev/null & echo $! > "$state/$name.pid"; }
+answers() { node -e '
+  const port = process.argv[1];
+  fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(2000) })
+    .then((r) => r.ok ? r.text().then((t) => { process.stdout.write(t); process.exit(0); }) : process.exit(1), () => process.exit(1));
+' "$1"; }
+wait_for() { i=0; until answers "$1" >/dev/null 2>&1; do i=$((i + 1)); [ "$i" -gt 300 ] && { echo "$2 didn't start. Log:" >&2; tail -20 "$state/$3.log" >&2; exit 1; }; sleep 0.1; done; }
+case "${1:-}" in
+  start)
+    dir="${PLAYWRIGHT_BROWSERS_PATH:-/opt/ms-playwright}"
+    chrome="$(ls -d "$dir"/chromium-*/chrome-linux*/chrome 2>/dev/null | sort -V | tail -1)"
+    [ -x "$chrome" ] || { echo "Chromium isn't installed in $dir" >&2; exit 1; }
+    # Sandboxes send outbound traffic through a proxy in the VM when their
+    # rules need one; Chromium doesn't read the proxy variables by itself.
+    proxy="${HTTPS_PROXY:-${https_proxy:-}}"
+    # The sandbox is its own microVM, so Chromium's inner sandbox is off (it
+    # needs setuid or user namespaces a sandbox doesn't give). A history
+    # restore from the back/forward cache emits no load event over CDP, which
+    # would hang a goBack() that waits for one.
+    # shellcheck disable=SC2086
+    bg chromium "$chrome" --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage \
+      --no-first-run --no-default-browser-check --disable-features=BackForwardCache \
+      --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 --remote-allow-origins='*' \
+      --user-data-dir="$state/profile" --window-size="${QR_CDP_WINDOW:-1280,800}" \
+      ${proxy:+--proxy-server="$proxy" --proxy-bypass-list="localhost;127.0.0.1;<-loopback>"} \
+      ${QR_CDP_ARGS:-} about:blank
+    wait_for 9222 Chromium chromium
+    bg gateway node /usr/local/lib/qr-cdp-gateway.mjs
+    # Wait until both answer: a command's leftover processes are stopped when
+    # it returns, and one that hasn't left the command's session yet goes with them.
+    wait_for 9223 "The gateway" gateway
+    echo "Chromium is ready: DevTools on 127.0.0.1:9222, gateway on port 9223."
+    ;;
+  status)
+    answers 9222 >/dev/null 2>&1 || { echo "Chromium isn't running. Run qr-cdp start." >&2; exit 1; }
+    answers 9223 || { echo "The gateway isn't running. Run qr-cdp start." >&2; exit 1; }
+    echo
+    ;;
+  stop)
+    for n in gateway chromium; do [ -f "$state/$n.pid" ] && kill "$(cat "$state/$n.pid")" 2>/dev/null || true; rm -f "$state/$n.pid"; done
+    echo "Stopped."
+    ;;
+  *) echo "usage: qr-cdp start | status | stop" >&2; exit 2 ;;
+esac

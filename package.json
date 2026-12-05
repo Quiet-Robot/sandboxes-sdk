@@ -2,8 +2,8 @@
   "name": "quietrobot-sandboxes-sdk",
   "private": true,
   "description": "Workspace for the Quiet Robot Sandboxes packages. Each one is published on its own.",
-  "workspaces": ["typescript", "mcp", "ai", "cli-npm"],
+  "workspaces": ["typescript", "mcp", "ai", "cli-npm", "e2e"],
   "scripts": {
-    "build": "npm run build -w typescript -w mcp -w ai"
+    "build": "npm run build -w typescript -w mcp -w ai -w e2e"
   }
 }
