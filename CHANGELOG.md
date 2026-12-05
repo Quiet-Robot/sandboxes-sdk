@@ -12,6 +12,12 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 - `qr.browserLogins` (TypeScript: list, create, get, update, delete, startSignIn,
   save) and the matching Python methods; `qr logins`, `qr logins add`, `qr logins rm`.
 - MCP: `create_sandbox` takes `browserLogin`; new `list_browser_logins`.
+- Vault: `sandbox.fillLogin("acme-crm")` (Python `fill_login`, CLI `qr fill SANDBOX acme-crm`)
+  types a saved login's password and two-step code into the browser on the
+  login's own https sites. Your code and the agent never receive them.
+  `qr.browserLogins.setCredentials/clearCredentials` (Python
+  `set_browser_login_credentials`, CLI `qr logins vault NAME`, which asks for
+  the password instead of taking it as an argument). MCP: `fill_login`.
 
 ### Code editor
 - `sandbox.openEditor()` (TypeScript), `sandbox.open_editor()` (Python) and

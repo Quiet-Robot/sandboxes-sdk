@@ -701,6 +701,28 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "fill_login",
+    {
+      title: "Sign in with a saved login",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      description:
+        "Types a saved login's username, password and current two-step code into the sandbox's Quiet Robot Agent Browser and presses Enter, so you can sign in without ever seeing them. Open the site's sign-in page first: it types only into an https page of the login's own sites (wrong_site otherwise). Sites that ask for the username, the password and the code on separate pages need one call per page. list_browser_logins shows which logins have a password or two-step code saved.",
+      inputSchema: {
+        sandboxId: sid,
+        login: z.string().describe("The saved login's name"),
+        submit: z.boolean().optional().describe("Press Enter after the last field (default true)"),
+      },
+    },
+    async (a) => {
+      try {
+        return json(await (await sandbox(a.sandboxId)).fillLogin(a.login, a.submit === undefined ? {} : { submit: a.submit }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "list_browser_logins",
     {
       title: "List saved logins",
@@ -713,7 +735,7 @@ export function createServer(opts: ServerOptions = {}) {
       try {
         const rows = await qr().browserLogins.list();
         return json({
-          logins: rows.map((l) => ({ name: l.name, sites: l.sites, signedIn: l.signedIn, savedAt: l.savedAt, lastUsedAt: l.lastUsedAt })),
+          logins: rows.map((l) => ({ name: l.name, sites: l.sites, signedIn: l.signedIn, canFill: !!(l.vault?.hasPassword || l.vault?.hasTwoStep), savedAt: l.savedAt, lastUsedAt: l.lastUsedAt })),
           note: rows.some((l) => !l.signedIn) ? "Logins with signedIn false have never been saved: a person needs to sign in on the Saved logins page first" : undefined,
         });
       } catch (e) {

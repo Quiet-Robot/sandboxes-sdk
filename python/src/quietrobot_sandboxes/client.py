@@ -1106,6 +1106,26 @@ class Sandboxes:
         """Saves what a running sandbox's browser is signed in to, replacing the saved copy."""
         return self.request("POST", f"/browser-logins/{_q(login_id)}/save", {"sandboxId": sandbox_id})
 
+    def set_browser_login_credentials(
+        self,
+        login_id: str,
+        username: Optional[str] = None,
+        password: Optional[str] = None,
+        totp_secret: Optional[str] = None,
+    ) -> Json:
+        """Sets the login's vault: what Sandbox.fill_login types into the page. Write-only:
+        no call returns the values. Arguments left as None keep what's stored; pass "" to clear one.
+        totp_secret is the two-step setup key (base32, or an otpauth:// link)."""
+        body: Json = {}
+        for k, v in (("username", username), ("password", password), ("totpSecret", totp_secret)):
+            if v is not None:
+                body[k] = v or None
+        return self.request("PUT", f"/browser-logins/{_q(login_id)}/credentials", body)
+
+    def clear_browser_login_credentials(self, login_id: str) -> Json:
+        """Removes the vault's username, password and two-step key. The saved login is kept."""
+        return self.request("DELETE", f"/browser-logins/{_q(login_id)}/credentials")
+
     # -- webhooks --------------------------------------------------------
 
     def webhooks(self) -> Json:
@@ -1698,6 +1718,13 @@ class Sandbox:
     def set_timeout(self, timeout_sec: int) -> Json:
         """Resets the deadline to now + timeout_sec."""
         return self._set("/timeout", body={"timeoutSec": timeout_sec})
+
+    def fill_login(self, login: str, submit: bool = True) -> Json:
+        """Types a saved login's username, password and current two-step code into this
+        sandbox's Quiet Robot Agent Browser, on an https page of the login's sites only.
+        Your code never receives the values. Returns {"login", "filled", "host", "submitted"};
+        call again on the next page when a site asks for them one at a time."""
+        return self._client.request("POST", f"/sandboxes/{_q(self.id)}/browser-fill", {"login": login, "submit": submit})
 
     def open_editor(self, execution_id: Optional[str] = None) -> Json:
         """Opens the code editor in this sandbox (files, terminals, Run, a preview).

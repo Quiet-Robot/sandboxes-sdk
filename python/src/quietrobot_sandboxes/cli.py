@@ -654,10 +654,34 @@ def cmd_logins(qr: Sandboxes, a: argparse.Namespace) -> int:
         _print(a, r, f"added {r['name']}: sign in on the dashboard's Saved logins page, then qr create --template browser-agent --login {r['name']}")
     elif a.action == "rm":
         _print(a, qr.delete_browser_login(a.name), f"deleted {a.name}")
+    elif a.action == "vault":
+        if a.clear:
+            _print(a, qr.clear_browser_login_credentials(a.name), f"removed the password and two-step key from {a.name}")
+            return 0
+        import getpass
+
+        # Asked for, never taken as arguments, so they stay out of shell history.
+        pw = getpass.getpass("Password (Enter keeps the saved one): ")
+        key = getpass.getpass("Two-step setup key (Enter keeps the saved one): ")
+        r = qr.set_browser_login_credentials(a.name, username=a.username, password=pw or None, totp_secret=key or None)
+        v = r.get("vault") or {}
+        have = [x for x, on in (("username", v.get("username")), ("password", v.get("hasPassword")), ("two-step key", v.get("hasTwoStep"))) if on]
+        _print(a, r, f"{a.name} vault: {', '.join(have) or 'empty'}. Agents use it with: qr fill SANDBOX {a.name}")
     else:
         rows = qr.browser_logins()
-        text = "\n".join(f"{l['name']:<20} {'signed in' if l.get('signedIn') else 'not signed in yet':<18} {', '.join(l.get('sites') or [])}" for l in rows)
+        def vault(l: dict) -> str:
+            v = l.get("vault") or {}
+            return "password" if v.get("hasPassword") or v.get("hasTwoStep") else ""
+
+        text = "\n".join(f"{l['name']:<20} {'signed in' if l.get('signedIn') else 'not signed in yet':<18} {vault(l):<9} {', '.join(l.get('sites') or [])}" for l in rows)
         _print(a, rows, text or "No saved logins. Add one on the dashboard's Saved logins page, or: qr logins add NAME SITE")
+    return 0
+
+
+def cmd_fill(qr: Sandboxes, a: argparse.Namespace) -> int:
+    """Types a saved login's password and two-step code into a sandbox's browser."""
+    r = qr.get(a.id).fill_login(a.login, submit=not a.no_submit)
+    _print(a, r, f"typed {', '.join(r.get('filled') or []) or 'nothing'} on {r.get('host')}" + (" and pressed Enter" if r.get("submitted") else ""))
     return 0
 
 
@@ -1271,13 +1295,22 @@ def parser() -> argparse.ArgumentParser:
     m.add_argument("--hours", type=int)
     add("volumes", cmd_volumes, "list volumes")
 
-    lg = add("logins", cmd_logins, "saved logins for the Quiet Robot Agent Browser: list, add, rm")
+    lg = add("logins", cmd_logins, "saved logins for the Quiet Robot Agent Browser: list, add, rm, vault")
     lga = lg.add_subparsers(dest="action")
     lgadd = lga.add_parser("add", help="add an empty saved login, then sign in on the dashboard", parents=[common])
     lgadd.add_argument("name")
     lgadd.add_argument("sites", nargs="+", metavar="SITE", help="websites it is for, like app.acme.com")
     lgrm = lga.add_parser("rm", help="delete a saved login", parents=[common])
     lgrm.add_argument("name")
+    lgv = lga.add_parser("vault", help="set the password and two-step key agents can have typed in (asked for, never shown)", parents=[common])
+    lgv.add_argument("name")
+    lgv.add_argument("--username", help="the username or email to type")
+    lgv.add_argument("--clear", action="store_true", help="remove the password and two-step key")
+
+    fl = add("fill", cmd_fill, "type a saved login's password and two-step code into a sandbox's browser")
+    fl.add_argument("id", help="the sandbox")
+    fl.add_argument("login", help="the saved login")
+    fl.add_argument("--no-submit", action="store_true", help="don't press Enter after the last field")
 
     chp = sub.add_parser(
         "channels",
