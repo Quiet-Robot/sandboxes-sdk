@@ -80,7 +80,7 @@ and run the tests".
 
 | Tool | What it does |
 | --- | --- |
-| `create_sandbox` | Starts a sandbox (template, including your own, region, size, CPU class, network rules, secrets, or from a snapshot). Answers with what it got: template, CPU class, size, image, whether it came from the warm pool, and its deadline |
+| `create_sandbox` | Starts a sandbox (template, including your own, region, size, CPU class, network rules, secrets, channels, or from a snapshot). Answers with what it got: template, CPU class, size, image, whether it came from the warm pool, and its deadline |
 | `list_sandboxes` | Lists your running and paused sandboxes, newest first (`status: "all"` or `"stopped"` for the rest), as `{ sandboxes, shown, total }` |
 | `list_templates` | Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner, base, minimal) and your own |
 | `run_command` | Runs a shell command and returns exit code and output; `background: true` starts a server or long job |
@@ -94,6 +94,9 @@ and run the tests".
 | `pause_sandbox` / `resume_sandbox` | Freezes it (paused time isn't billed) and picks up again |
 | `sandbox_report` | What happened in a sandbox, from its audit log: approvals, hosts reached and blocked, files, timeline |
 | `destroy_sandbox` | Deletes it |
+| `list_channels` | Your channels: message queues sandboxes use to pass work and results to each other |
+| `send_message` / `read_messages` | Sends a message (text or JSON, up to 64 KB) to a channel, or reads its messages after a number, waiting up to 25 s for one |
+| `take_message` | Takes the next message nobody has (a work queue), with an optional lease; `ackSeq` acks one |
 | `list_recipes` | Agent Playground recipes: ready-made flows to start from, with their default guards |
 | `list_flows` / `get_flow` | Your saved Playground flows; one as flow JSON (`{name, graph, guards, layout}`), the same document the Playground's JSON editor shows |
 | `draft_flow` | Drafts a flow from plain words with the organization's saved Claude key, checked like any other; returns a sentence per step and, with `save`, the new flow's id |
@@ -101,7 +104,7 @@ and run the tests".
 | `save_flow` | Saves flow JSON as a new flow or over one, or a new flow from a recipe |
 | `run_flow` / `get_run` / `cancel_run` | Runs a saved flow on real sandboxes (it stops at its guards: loops, time, spend), follows it step by step, or stops it |
 
-That's 28 tools. Every result carries `_meta["quietrobot/serverMs"]`, the time
+That's 32 tools. Every result carries `_meta["quietrobot/serverMs"]`, the time
 the server spent on the call, so you can tell it apart from time your client
 spends (approval prompts, the model thinking).
 

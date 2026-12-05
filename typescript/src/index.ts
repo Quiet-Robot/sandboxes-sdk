@@ -103,6 +103,8 @@ export interface SandboxInfo {
   /** Per-run limits this sandbox adds to its secrets' own budgets, if any. */
   secretBudgets?: Record<string, KeyLimit> | null;
   identity: { hosts: string[] };
+  /** Channels it may use from inside, or ["*"] for all. */
+  channels?: string[];
   autoPauseSec: number | null;
   lastActiveAt: string | null;
   /**
@@ -188,6 +190,119 @@ export interface SnapshotInfo {
   sizeBytes: number;
   sourceSandboxId: string | null;
   createdAt: string;
+}
+
+/** A message in a channel. */
+export interface ChannelMessage {
+  channel: string;
+  /** Its number in the channel, from 1, in the order messages were sent. */
+  seq: number;
+  /** Any JSON value, as sent. */
+  body: unknown;
+  from: { kind: "sandbox" | "api_key" | "user" | "system"; id: string | null; label: string | null };
+  createdAt: string;
+  /** Set once it was taken (take()): who took it, and when a lease runs out. */
+  takenBy?: string;
+  takenAt?: string;
+  leaseUntil?: string | null;
+  doneAt?: string | null;
+}
+
+export interface ChannelInfo {
+  name: string;
+  /** The last message number handed out. */
+  lastSeq: number;
+  /** Messages kept (7 days, at most 10,000). */
+  messages: number;
+  /** Messages nobody has taken yet. */
+  waiting: number;
+  createdAt: string;
+  lastMessageAt: string | null;
+}
+
+type ChannelRequest = <T>(method: string, path: string, body?: unknown) => Promise<T>;
+
+/**
+ * Channels: messages between your sandboxes, and between them and your own
+ * code. Sending to a new name makes a channel. Every reader sees every
+ * message (read); take() hands each message to one caller only, for work
+ * queues. Outside a sandbox use `new Sandboxes().channels`; inside a sandbox
+ * started with { channels: [...] } use `Channels.inSandbox()`, which needs no
+ * key.
+ */
+export class Channels {
+  /** @internal */
+  constructor(private req: ChannelRequest) {}
+
+  /**
+   * Channels from inside a sandbox started with `channels`, through
+   * $QR_CHANNELS_URL: no API key, and only this sandbox can use it.
+   */
+  static inSandbox(opts: { url?: string; fetch?: typeof fetch } = {}): Channels {
+    const env = typeof process !== "undefined" && process ? process.env : ({} as Record<string, string | undefined>);
+    const base = (opts.url ?? env.QR_CHANNELS_URL ?? "").replace(/\/$/, "");
+    if (!base) throw new Error("No QR_CHANNELS_URL: start this sandbox with { channels: [\"<name>\"] } to use channels from inside it");
+    const f = opts.fetch ?? fetch;
+    return new Channels(async <T,>(method: string, path: string, body?: unknown) => {
+      const res = await f(base + path, {
+        method,
+        headers: body === undefined ? {} : { "Content-Type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => null)) as { error?: { code: string; message: string } } | null;
+        throw new SandboxesError(res.status, j?.error?.code ?? "http_error", j?.error?.message ?? `HTTP ${res.status}`);
+      }
+      return (await res.json()) as T;
+    });
+  }
+
+  /** The channels you can use (inside a sandbox: the ones it was started with). */
+  async list(): Promise<ChannelInfo[]> {
+    return (await this.req<{ channels: ChannelInfo[] }>("GET", "/")).channels;
+  }
+
+  get(name: string): Promise<ChannelInfo> {
+    return this.req("GET", `/${enc(name)}`);
+  }
+
+  /** Sends any JSON value (64 KB at most). Readers waiting on the channel get it at once. */
+  send(name: string, body: unknown): Promise<ChannelMessage> {
+    return this.req("POST", `/${enc(name)}/messages`, { body });
+  }
+
+  /**
+   * Messages after `after` (0 = the oldest kept, "latest" = only new ones),
+   * oldest first. `wait` (seconds, up to 25) waits for one when there are none
+   * yet. Pass `next` back as `after` to carry on.
+   */
+  read(name: string, opts: { after?: number | "latest"; limit?: number; wait?: number } = {}): Promise<{ channel: string; messages: ChannelMessage[]; next: number }> {
+    return this.req("GET", `/${enc(name)}/messages${query(opts)}`);
+  }
+
+  /** Waits for and yields every new message, in order, until `signal` aborts. */
+  async *listen(name: string, opts: { after?: number | "latest"; signal?: AbortSignal } = {}): AsyncGenerator<ChannelMessage> {
+    let after: number | "latest" = opts.after ?? "latest";
+    while (!opts.signal?.aborted) {
+      const r = await this.read(name, { after, wait: 25 });
+      for (const m of r.messages) yield m;
+      after = r.next;
+    }
+  }
+
+  /**
+   * Takes the oldest message nobody has (a work queue: one taker per
+   * message), or null when none came within `wait` seconds. With leaseSec it
+   * is offered again unless you ack() it in time.
+   */
+  async take(name: string, opts: { leaseSec?: number; wait?: number } = {}): Promise<ChannelMessage | null> {
+    return (await this.req<{ message: ChannelMessage | null }>("POST", `/${enc(name)}/take`, opts)).message;
+  }
+
+  /** Marks a message you took with a lease as done. */
+  ack(name: string, seq: number): Promise<ChannelMessage> {
+    return this.req("POST", `/${enc(name)}/messages/${seq}/ack`);
+  }
 }
 
 export interface VolumeInfo {
@@ -356,6 +471,8 @@ export interface CreateOptions {
   secretBudgets?: Record<string, KeyLimit>;
   /** Hosts this sandbox may prove itself to with QR_IDENTITY_TOKEN (checked against /api/v1/identity/jwks.json). */
   identity?: { hosts: string[] };
+  /** Channels this sandbox may send to and read from with Channels.inSandbox() (or $QR_CHANNELS_URL), or ["*"] for all. */
+  channels?: string[];
   /** Pause after this many seconds (60 to 86400) with no calls. Any command or file call wakes it again. */
   autoPauseSec?: number;
   metadata?: Record<string, string>;
@@ -1037,6 +1154,12 @@ export class Sandboxes {
   readonly approvals = {
     list: async (): Promise<Execution[]> => (await this.request<{ approvals: Execution[] }>("GET", "/approvals")).approvals,
   };
+
+  /** Messages between your sandboxes and your code. Inside a sandbox, use Channels.inSandbox() instead. */
+  readonly channels: Channels & { delete(name: string): Promise<{ deleted: boolean }> } = Object.assign(
+    new Channels(<T,>(method: string, path: string, body?: unknown) => this.request<T>(method, `/channels${path === "/" ? "" : path}`, body)),
+    { delete: (name: string) => this.request<{ deleted: boolean }>("DELETE", `/channels/${enc(name)}`) },
+  );
 
   /** Folders kept between sandboxes. Attach one with create({ volumes: [{ name, path }] }). */
   readonly volumes = {

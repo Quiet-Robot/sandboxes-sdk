@@ -37,7 +37,7 @@ from typing import Any, List, Optional
 
 from . import __version__
 from . import _cli_account
-from .client import CommandDeniedError, Sandbox, Sandboxes, SandboxesError
+from .client import Channels, CommandDeniedError, Sandbox, Sandboxes, SandboxesError
 
 
 def _print(args: argparse.Namespace, data: Any, text: Optional[str] = None) -> None:
@@ -171,6 +171,7 @@ def _create(qr: Sandboxes, a: argparse.Namespace) -> Sandbox:
         metadata=_kv(a.meta, "--meta"),
         secrets=a.secret,
         secret_budgets=_secret_budgets(a.secret_budget),
+        channels=a.channel,
         ephemeral=a.ephemeral or None,
         auto_pause_sec=a.auto_pause,
     )
@@ -520,6 +521,58 @@ def cmd_rewind(qr: Sandboxes, a: argparse.Namespace) -> int:
 
 def cmd_metrics(qr: Sandboxes, a: argparse.Namespace) -> int:
     _print(a, qr.get(a.id).metrics(a.hours))
+    return 0
+
+
+def _msg_line(m: dict) -> str:
+    body = m.get("body")
+    text = body if isinstance(body, str) else json.dumps(body)
+    who = (m.get("from") or {}).get("label") or ""
+    return f"{m['seq']:>6}  {who:<28} {text}"
+
+
+def cmd_channels(qr: Optional[Sandboxes], a: argparse.Namespace) -> int:
+    """Channels: from your machine with an API key, or inside a sandbox started
+    with --channel (through $QR_CHANNELS_URL, no key)."""
+    ch = qr.channels if qr is not None else Channels.in_sandbox()
+    if a.action in ("list", "ls"):
+        rows = ch.list()
+        text = "\n".join(f"{c['name']:<32} last {c['lastSeq']:<7} kept {c['messages']:<7} waiting {c['waiting']}" for c in rows)
+        _print(a, rows, text or "No channels yet. qr channels send <name> <message> makes one.")
+    elif a.action == "send":
+        raw = sys.stdin.read() if a.body == "-" else a.body
+        try:
+            body = json.loads(raw) if a.as_json else raw
+        except ValueError:
+            print("qr channels send: --json-body was given but the message isn't JSON", file=sys.stderr)
+            return 2
+        m = ch.send(a.name, body)
+        _print(a, m, f"sent #{m['seq']} to {a.name}")
+    elif a.action == "read":
+        after: Any = a.after
+        while True:
+            r = ch.read(a.name, after=after, limit=a.limit, wait=25 if a.follow else a.wait)
+            if a.json:
+                for m in r["messages"]:
+                    print(json.dumps(m), flush=True)
+            else:
+                for m in r["messages"]:
+                    print(_msg_line(m), flush=True)
+                if not r["messages"] and not a.follow:
+                    print("No messages." if after in (0, "0") else f"No messages after #{after}.")
+            after = r["next"]
+            if not a.follow:
+                break
+    elif a.action == "take":
+        m = ch.take(a.name, lease_sec=a.lease, wait=a.wait)
+        if m is None:
+            _print(a, None, "Nothing to take.")
+            return 3
+        _print(a, m, _msg_line(m) + (f"\n(ack it within {a.lease} s: qr channels ack {a.name} {m['seq']})" if a.lease else ""))
+    elif a.action == "ack":
+        _print(a, ch.ack(a.name, a.seq), f"acked #{a.seq}")
+    elif a.action == "delete":
+        _print(a, ch.delete(a.name), f"deleted {a.name} and its messages")
     return 0
 
 
@@ -981,6 +1034,12 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument("--meta", action="append", metavar="KEY=VALUE")
         c.add_argument("--secret", action="append", metavar="NAME", help="a stored secret the sandbox may use (repeatable)")
         c.add_argument(
+            "--channel",
+            action="append",
+            metavar="NAME",
+            help='a channel programs in the sandbox may use at $QR_CHANNELS_URL with no key, or "*" for all (repeatable)',
+        )
+        c.add_argument(
             "--secret-budget",
             action="append",
             metavar="NAME:requests=N,usd=X",
@@ -1121,6 +1180,33 @@ def parser() -> argparse.ArgumentParser:
     m.add_argument("--hours", type=int)
     add("volumes", cmd_volumes, "list volumes")
 
+    chp = sub.add_parser(
+        "channels",
+        aliases=["channel"],
+        help="messages between sandboxes: list, send, read (-f follows), take, ack, delete. Works inside a sandbox started with --channel, with no key",
+    )
+    chp.set_defaults(fn=cmd_channels)
+    cha = chp.add_subparsers(dest="action", required=True)
+    cha.add_parser("list", aliases=["ls"], parents=[common], help="channels you can use, with counts")
+    cs = cha.add_parser("send", parents=[common], help="send a message (text, or JSON with --json-body; - reads stdin)")
+    cs.add_argument("name")
+    cs.add_argument("body")
+    cs.add_argument("--json-body", dest="as_json", action="store_true", help="the message is JSON (an object, list or number), not text")
+    cr = cha.add_parser("read", parents=[common], help="messages after a number, oldest first")
+    cr.add_argument("name")
+    cr.add_argument("--after", default=0, help='a message number, or "latest" for only new ones (default 0: the oldest kept)')
+    cr.add_argument("--limit", type=int)
+    cr.add_argument("--wait", type=int, help="seconds to wait for a message (up to 25)")
+    cr.add_argument("-f", "--follow", action="store_true", help="keep printing new messages")
+    ct = cha.add_parser("take", parents=[common], help="take the next message nobody has (exit 3 when none)")
+    ct.add_argument("name")
+    ct.add_argument("--lease", type=int, metavar="SECONDS", help="give it back unless acked in time")
+    ct.add_argument("--wait", type=int, help="seconds to wait for one (up to 25)")
+    ck = cha.add_parser("ack", parents=[common], help="mark a message you took with a lease as done")
+    ck.add_argument("name")
+    ck.add_argument("seq", type=int)
+    cha.add_parser("delete", parents=[common], help="delete a channel and its messages").add_argument("name")
+
     def limits_args(sl: argparse.ArgumentParser) -> None:
         sl.add_argument("name")
         sl.add_argument(
@@ -1210,6 +1296,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         if getattr(a, "account", None):
             return a.account(a)
+        # Inside a sandbox started with channels: no key, the sandbox's own address.
+        if getattr(a, "fn", None) is cmd_channels and os.environ.get("QR_CHANNELS_URL") and not (a.api_key or os.environ.get("QR_API_KEY")):
+            return a.fn(None, a)
         qr = Sandboxes(api_key=a.api_key, base_url=a.base_url)
         return a.fn(qr, a)
     except ValueError as err:

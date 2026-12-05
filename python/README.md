@@ -103,6 +103,28 @@ rules and budget; `secret_budgets=` on create for tighter per-run limits), volum
 the rest), and `verify_webhook(secret, headers, body)` to check a webhook's
 signature.
 
+### Messages between sandboxes (channels)
+
+```python
+from quietrobot_sandboxes import Channels, Sandboxes
+
+qr = Sandboxes()
+worker = qr.create(channels=["jobs", "results"])
+qr.channels.send("jobs", {"file": "report.py"})          # from your code
+for m in qr.channels.listen("results"):                   # waits for each one
+    print(m["body"])
+
+# Inside the sandbox: no key, QR_CHANNELS_URL is set for you
+ch = Channels.in_sandbox()
+job = ch.take("jobs", wait=25, lease_sec=300)            # one worker per job
+if job:
+    ch.send("results", {"done": job["body"]})
+    ch.ack("jobs", job["seq"])
+```
+
+`read(name, after=..., wait=...)` gives every reader every message; `take`
+hands each one to one caller. Messages are any JSON up to 64 KB, kept 7 days.
+
 Templates: `qr.create(template="code-interpreter")` (or `browser`, `desktop`,
 `coding-agent`, `fullstack-js`, `go`, `rust`, `postgres`) starts from one of
 ours. `qr.create_template("my-agent", dockerfile)` builds your own and waits
@@ -328,6 +350,10 @@ qr learn sbx_123 start                        # then: show, apply or stop
 qr report sbx_123 --pdf report.pdf            # what the agent did
 qr undo exe_456                               # files back to before that command
 qr spend-cap sbx_123 5
+qr create --channel jobs --channel results     # programs inside use $QR_CHANNELS_URL, no key
+qr channels send jobs '{"file": "a.py"}' --json-body
+qr channels read results -f                    # print messages as they arrive
+qr channels take jobs --lease 300 --wait 25    # inside a sandbox: no key needed
 qr secrets                                    # stored keys: allowed hosts, rules, budgets, when rolled
 qr secret-limits OPENAI_KEY --rule 'POST /v1/chat/completions' --per-run requests=200,usd=2 --per-month usd=50
 qr create --secret OPENAI_KEY --secret-budget OPENAI_KEY:usd=1

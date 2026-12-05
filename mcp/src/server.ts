@@ -91,6 +91,7 @@ function sandboxView(i: Sandbox["info"]) {
     cpus: i.cpus,
     memoryMb: i.memoryMb,
     egress: i.egress,
+    ...(i.channels?.length ? { channels: i.channels } : {}),
     deadlineAt: i.deadlineAt,
     // Saved (kept, deleted 72 hours after its last use) or ephemeral (deleted when it stops).
     keep: i.durable ? "saved" : "ephemeral",
@@ -202,6 +203,87 @@ export function createServer(opts: ServerOptions = {}) {
     },
   );
 
+  // Channels: messages between sandboxes, and between them and the agent.
+  const channel = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,62}$/).describe("Channel name: lowercase letters, digits, dots, dashes or underscores, like jobs or results");
+  server.registerTool(
+    "list_channels",
+    {
+      title: "List channels",
+      description: "The organization's channels: message queues sandboxes started with `channels` use from inside (at $QR_CHANNELS_URL, no key) to pass work and results to each other. Shows each one's last message number and how many wait to be taken.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      try {
+        return json(await qr().channels.list());
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "send_message",
+    {
+      title: "Send a message to a channel",
+      description: "Sends a message (text or any JSON, up to 64 KB) to a channel; sending to a new name makes it. Sandboxes reading or taking from the channel get it at once.",
+      inputSchema: { channel, body: z.unknown().describe("The message: a string, number, list or object") },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    async (a) => {
+      try {
+        return json(await qr().channels.send(a.channel, a.body ?? null));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "read_messages",
+    {
+      title: "Read a channel's messages",
+      description: "Messages in a channel after a message number, oldest first. Every reader sees every message. Pass the answer's next as after to carry on; wait (seconds, up to 25) waits for one when there are none yet.",
+      inputSchema: {
+        channel,
+        after: z.number().int().min(0).optional().describe("Return messages after this number (default 0: the oldest kept)"),
+        limit: z.number().int().min(1).max(100).optional(),
+        wait: z.number().int().min(0).max(25).optional(),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        return json(await qr().channels.read(a.channel, { after: a.after, limit: a.limit, wait: a.wait }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "take_message",
+    {
+      title: "Take the next message from a channel",
+      description: "Takes the oldest message nobody has taken, so only you get it (a work queue). With leaseSec it goes back to the queue unless acked in time: call again with ackSeq set to its number. Returns null when none came within wait seconds.",
+      inputSchema: {
+        channel,
+        leaseSec: z.number().int().min(5).max(3600).optional(),
+        wait: z.number().int().min(0).max(25).optional(),
+        ackSeq: z.number().int().min(1).optional().describe("Instead of taking: ack this message number, one you took with a lease"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    async (a) => {
+      try {
+        if (a.ackSeq !== undefined) return json(await qr().channels.ack(a.channel, a.ackSeq));
+        return json(await qr().channels.take(a.channel, { leaseSec: a.leaseSec, wait: a.wait }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
   server.registerTool(
     "sandbox_report",
     {
@@ -238,6 +320,11 @@ export function createServer(opts: ServerOptions = {}) {
         allow: z.array(z.string()).optional().describe("Domains, IPs or CIDR ranges to allow (allowlist mode)"),
         snapshotId: z.string().optional().describe("Start with this snapshot's files"),
         secrets: z.array(z.string()).optional().describe("Names of stored secrets the sandbox may use without holding them"),
+        channels: z
+          .array(z.string())
+          .max(20)
+          .optional()
+          .describe("Channels programs in the sandbox may send to and read from at $QR_CHANNELS_URL with no key, or [\"*\"] for all. Use it to let sandboxes pass work and results to each other"),
         secretBudgets: z
           .record(z.string(), z.object({ requests: z.number().int().min(1).optional(), usd: z.number().min(0.01).optional() }))
           .optional()
@@ -261,6 +348,7 @@ export function createServer(opts: ServerOptions = {}) {
           cpuClass: a.cpuClass,
           secrets: a.secrets,
           secretBudgets: a.secretBudgets,
+          channels: a.channels,
           timeoutSec: a.timeoutSec ?? defaults.timeoutSec,
           region: a.region,
           snapshotId: a.snapshotId,
