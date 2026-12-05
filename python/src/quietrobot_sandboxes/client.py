@@ -842,6 +842,8 @@ class Sandboxes:
         browser sets how that browser presents itself: {"mode": "chrome"} runs it as a
         person's Chrome, with the time zone, languages and screen of the region its
         traffic leaves from, or the "timezone", "locale" and "screen" you give.
+        {"signed": True} signs its https requests with Quiet Robot's agent identity
+        (Web Bot Auth), so sites that check can tell it's a known agent.
         """
         body = {
             "name": name,

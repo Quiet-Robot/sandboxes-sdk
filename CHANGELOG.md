@@ -28,6 +28,9 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
   usual. `qr.browserProxies` (list, put, get, delete), Python `browser_proxies`,
   `put_browser_proxy`, `get_browser_proxy`, `delete_browser_proxy`, CLI `qr proxies`
   (`add` asks for the address so it stays out of shell history). MCP: `list_browser_proxies`.
+- Signed agent identity: `browser: { signed: true }` (CLI `--signed`) signs the browser's
+  https requests with Quiet Robot's agent identity (Web Bot Auth), so sites that check can
+  tell it's a known agent. MCP: `create_sandbox` takes `browser.signed`.
 
 ### Code editor
 - `sandbox.openEditor()` (TypeScript), `sandbox.open_editor()` (Python) and
