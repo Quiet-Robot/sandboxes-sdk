@@ -415,6 +415,7 @@ export function createServer(opts: ServerOptions = {}) {
             timezone: z.string().optional(),
             locale: z.string().optional(),
             screen: z.string().optional(),
+            proxy: z.string().optional().describe("A browser proxy's name (see list_browser_proxies): the browser's traffic leaves through it"),
           })
           .optional()
           .describe(
@@ -750,6 +751,25 @@ export function createServer(opts: ServerOptions = {}) {
           logins: rows.map((l) => ({ name: l.name, sites: l.sites, signedIn: l.signedIn, canFill: !!(l.vault?.hasPassword || l.vault?.hasTwoStep), savedAt: l.savedAt, lastUsedAt: l.lastUsedAt })),
           note: rows.some((l) => !l.signedIn) ? "Logins with signedIn false have never been saved: a person needs to sign in on the Saved logins page first" : undefined,
         });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "list_browser_proxies",
+    {
+      title: "List browser proxies",
+      description:
+        "Lists the organization's browser proxies: ways out for the Quiet Robot Agent Browser's traffic, like the team's own proxy or one in another country. Pass a name as create_sandbox's browser.proxy. People add them on the dashboard's Browser proxies page; their addresses and passwords are never shown.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      try {
+        const rows = await qr().browserProxies.list();
+        return json({ proxies: rows.map((p) => ({ name: p.name, country: p.country, lastUsedAt: p.lastUsedAt })) });
       } catch (e) {
         return failure(e);
       }

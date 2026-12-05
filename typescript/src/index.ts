@@ -80,6 +80,17 @@ export interface EgressSuggestions {
   [k: string]: unknown;
 }
 
+export interface BrowserProxyInfo {
+  id: string;
+  name: string;
+  /** host:port, never the username or password. */
+  host: string;
+  country: string | null;
+  uses: number;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
+
 export interface SandboxInfo {
   id: string;
   name: string | null;
@@ -523,7 +534,7 @@ export interface CreateOptions {
    * it as a person's Chrome, with the time zone, languages and screen of the
    * region its traffic leaves from unless given. Needs template "browser-agent" or "browser".
    */
-  browser?: { mode?: "chrome" | "light"; timezone?: string; locale?: string; screen?: string };
+  browser?: { mode?: "chrome" | "light"; timezone?: string; locale?: string; screen?: string; proxy?: string };
   /** A first command to run as soon as the sandbox is up, in the same request. Its result is in sandbox.info.run. */
   run?: { cmd: string; cwd?: string; env?: Record<string, string>; timeoutMs?: number; background?: boolean };
 }
@@ -1370,6 +1381,19 @@ export class Sandboxes {
    * (startSignIn, then save), and sandboxes created with { browserLogin } start
    * signed in. The cookies and site storage are never returned.
    */
+  /**
+   * Browser proxies: ways out for the Quiet Robot Agent Browser's traffic
+   * (create with browser: { proxy: name }). Addresses are never returned.
+   */
+  readonly browserProxies = {
+    list: async (): Promise<BrowserProxyInfo[]> => (await this.request<{ proxies: BrowserProxyInfo[] }>("GET", "/browser-proxies")).proxies,
+    /** Adds one, or replaces the one with that name. url: http://user:pass@host:port. country: like "de". */
+    put: (name: string, url: string, opts: { country?: string | null } = {}): Promise<BrowserProxyInfo> =>
+      this.request<BrowserProxyInfo>("POST", "/browser-proxies", { name, url, ...opts }),
+    get: (id: string): Promise<BrowserProxyInfo> => this.request<BrowserProxyInfo>("GET", `/browser-proxies/${enc(id)}`),
+    delete: (id: string): Promise<BrowserProxyInfo> => this.request<BrowserProxyInfo>("DELETE", `/browser-proxies/${enc(id)}`),
+  };
+
   readonly browserLogins = {
     list: async (): Promise<BrowserLoginInfo[]> => (await this.request<{ logins: BrowserLoginInfo[] }>("GET", "/browser-logins")).logins,
     create: (name: string, sites: string[]): Promise<BrowserLoginInfo> => this.request<BrowserLoginInfo>("POST", "/browser-logins", { name, sites }),
