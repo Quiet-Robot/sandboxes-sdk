@@ -726,6 +726,11 @@ export interface GraphNode {
    * "acceptEdits": only Bash commands. "auto" (the default): nothing beyond your Policies and the flow's.
    */
   permissionMode?: "ask" | "acceptEdits" | "auto";
+  /**
+   * agent: ids from the flow's `apps` it may use. Their tools join its own as mcp__<app>__<tool>.
+   * Each call is made by Quiet Robot with the app's saved key, which never enters the sandbox.
+   */
+  apps?: string[];
   /** agent: the most model calls (12 by default, at most 40) and the most model spend in dollars (0.50 by default) before it fails. */
   maxTurns?: number;
   maxUsd?: number;
@@ -795,7 +800,27 @@ export interface Graph {
   projectInstructions?: boolean;
   /** The flow's input files, path (relative to the home folder) to text: written into the run's sandbox before the first step. At most 20 files and 256 KB in all. */
   files?: Record<string, string>;
+  /** Outside apps the flow's agents may use (up to 10): remote MCP servers called with a saved key. Each key must be in `secrets`. */
+  apps?: FlowApp[];
   [k: string]: unknown;
+}
+
+/** An outside app a flow's agents may use: a remote MCP server (https), reached by Quiet Robot with a saved key. */
+export interface FlowApp {
+  /** Short id agent steps name, like "zapier" or "github": lowercase letters, digits and _. */
+  id: string;
+  /** What people see, like "Zapier". */
+  name?: string;
+  /** The app's MCP server address, like "https://mcp.zapier.com/api/v1/connect". */
+  url: string;
+  /** The saved secret sent as Authorization: Bearer <value>. Its allowed hosts must include the app's host. */
+  key?: string;
+  /** Send the key as it is in this header (like "X-Api-Key") instead of Authorization: Bearer. */
+  header?: string;
+  /** Only these of the app's tools (default all, up to 40). */
+  tools?: string[];
+  /** "reads" (default): read-only tools go ahead, changes follow the agent's permissionMode. "always": every call waits for a person. "never": nothing waits beyond your Policies. */
+  approve?: "reads" | "always" | "never";
 }
 
 /**
@@ -1511,6 +1536,13 @@ export class Sandboxes {
      */
     validate: (opts: FlowDocument | { flow: string; size?: RunSize } | { recipe: string; guards?: Partial<Guards>; size?: RunSize }): Promise<FlowValidation> =>
       this.request<FlowValidation>("POST", "/flows/validate", opts),
+    /**
+     * Opens an app connection (a remote MCP server) the way a run would, with
+     * a saved secret's name as its key, and lists the tools an agent would
+     * get. Nothing is saved. ok is false, with problem, when it can't be opened.
+     */
+    checkApp: (app: { url: string; key?: string; header?: string; name?: string }): Promise<{ ok: boolean; app: string; tools: { name: string; tool: string; description: string; readOnly: boolean }[]; notes: string[]; problem: string | null }> =>
+      this.request("POST", "/flows/apps/check", { app }),
     /**
      * Drafts a flow from plain words, like "Every morning, summarize the news
      * about our competitors and ask me before posting it". Claude drafts it with

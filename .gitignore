@@ -13,3 +13,4 @@ dist-lg/
 langgraph/build/
 .pytest_cache/
 e2e/dist/
+!n8n/package-lock.json
