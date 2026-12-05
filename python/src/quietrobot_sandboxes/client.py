@@ -1672,6 +1672,17 @@ class Sandbox:
         """Resets the deadline to now + timeout_sec."""
         return self._set("/timeout", body={"timeoutSec": timeout_sec})
 
+    def open_editor(self, execution_id: Optional[str] = None) -> Json:
+        """Opens the code editor in this sandbox (files, terminals, Run, a preview).
+
+        Returns {"status": "ready", "url": ...}: a private link that signs a browser in,
+        so give it only to people who may use the sandbox. When the organization holds
+        commands for approval, an API key gets {"status": "pending_approval", "executionId": ...}
+        first; once a person approves it, call again with that execution_id.
+        """
+        body: Json = {"executionId": execution_id} if execution_id else {}
+        return self._client.request("POST", f"/sandboxes/{_q(self.id)}/editor", body)
+
     def snapshot(self, name: Optional[str] = None) -> Json:
         """Saves a copy of the sandbox's home folder. Start new sandboxes from it with create(snapshot_id=...)."""
         return self._client.request("POST", f"/sandboxes/{_q(self.id)}/snapshots", {"name": name})

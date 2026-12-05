@@ -14,7 +14,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CommandDeniedError, type Execution, type FlowDocument, type Run, Sandbox, Sandboxes, SandboxesError } from "@quietrobot/sandboxes";
 import { z } from "zod";
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.3.1";
 const MAX = 30_000;
 
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -186,7 +186,7 @@ export function createServer(opts: ServerOptions = {}) {
     "list_templates",
     {
       title: "List templates",
-      description: "Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner, base, minimal) and the organization's own. Pass a name as create_sandbox's template.",
+      description: "Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner, agent-frameworks, documents, browser-agent, mcp-toolbox, reverse-engineering, base, minimal) and the organization's own. Pass a name as create_sandbox's template.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
@@ -415,7 +415,7 @@ export function createServer(opts: ServerOptions = {}) {
       description: "Starts a new sandbox and makes it the current one. Returns its id and settings.",
       inputSchema: {
         name: z.string().optional(),
-        template: z.string().optional().describe("base (default), or one of ours: minimal, code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner. Or one of your own by name or id (see list_templates)"),
+        template: z.string().optional().describe("base (default), or one of ours: minimal, code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner, agent-frameworks, documents, browser-agent, mcp-toolbox, reverse-engineering. Or one of your own by name or id (see list_templates). reverse-engineering (REA and Ghidra, to take apart a program safely) starts with only the AI providers' APIs allowed unless you pass egress"),
         cpus: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8), z.literal(16)]).optional().describe("vCPUs; the plan sets the maximum"),
         memoryMb: z.number().int().optional().describe("Memory in MB, a multiple of 256 (default 2048)"),
         cpuClass: z.enum(["standard", "performance"]).optional().describe("standard (default) or performance; the plan decides which you can use"),
@@ -647,6 +647,24 @@ export function createServer(opts: ServerOptions = {}) {
       try {
         const r = await (await sandbox(a.sandboxId)).files.list(a.path);
         return text(r.entries.map((e) => `${e.type}\t${e.size}\t${e.path}`).join("\n") || "(empty)");
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "open_editor",
+    {
+      title: "Open the code editor",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      description:
+        "Opens a code editor for the sandbox in the browser: its files, an editor, terminals, a Run button and a preview of the app. Give the url to the person you work for so they can watch the files change as you work and step in. The link signs a browser in and includes a terminal, so give it only to that person. If the answer is pending_approval, a person must approve it first; then call again with executionId.",
+      inputSchema: { sandboxId: sid, executionId: z.string().optional().describe("The approved start's execution id, from an earlier pending_approval answer") },
+    },
+    async (a) => {
+      try {
+        return json(await (await sandbox(a.sandboxId)).openEditor(a.executionId ? { executionId: a.executionId } : {}));
       } catch (e) {
         return failure(e);
       }
