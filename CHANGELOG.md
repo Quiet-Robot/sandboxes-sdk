@@ -2,7 +2,7 @@
 
 Every package in this repository ships at one version (see [RELEASING.md](RELEASING.md)).
 
-## Unreleased
+## 0.3.2
 
 ### Health check
 - `sandbox.check()` (TypeScript and Python) and MCP `check_sandbox`: a running
