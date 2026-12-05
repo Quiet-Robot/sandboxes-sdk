@@ -29,11 +29,13 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm run build
-          for d in typescript mcp ai cli-npm; do (cd $d && npm pack --dry-run); done
+          for d in typescript mcp ai cli-npm e2e; do (cd $d && npm pack --dry-run); done
       - name: TypeScript SDK tests
         run: npm test -w typescript
       - name: MCP server tests
         run: npm test -w mcp
+      - name: e2e browser provider tests
+        run: npm test -w e2e
       - name: npm launcher for qr tests
         run: npm test -w cli-npm
       - name: The install scripts parse
