@@ -2,6 +2,14 @@
 
 Every package in this repository ships at one version (see [RELEASING.md](RELEASING.md)).
 
+## Unreleased
+
+### Health check
+- `sandbox.check()` (TypeScript and Python) and MCP `check_sandbox`: a running
+  sandbox's health check now (clock, writable workdir, disk and memory left).
+  Forks and resumes run the same check before handing a sandbox over; a fork
+  copy that fails twice comes back in `errors` as `check_failed`.
+
 ## 0.3.0
 
 ### Agent Playground: flows and runs

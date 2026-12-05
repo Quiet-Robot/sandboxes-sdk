@@ -2146,6 +2146,16 @@ export class Sandbox {
     return this.info;
   }
 
+  /**
+   * The health check, run now on a running sandbox: its clock is right, its
+   * workdir can be written, and how much disk and memory is left. `ok` is
+   * false only when a hard check failed. Forks and resumes already run it
+   * before handing a sandbox over.
+   */
+  async check(): Promise<SandboxCheck> {
+    return this.client.request("GET", this.path("/check"));
+  }
+
   /** CPU, memory, disk, runtime, storage and egress, with readings over the last `hours` (default 24, up to 168). */
   async metrics(hours?: number): Promise<Record<string, unknown>> {
     return this.client.request("GET", this.path(`/metrics${query({ hours })}`));
@@ -2169,3 +2179,15 @@ export class Sandbox {
     return this.info;
   }
 }
+
+/** A sandbox's health check (Sandbox.check). */
+export type SandboxCheck = {
+  ok: boolean;
+  checks: { name: string; ok: boolean; hard: boolean; detail: string }[];
+  /** How long the check took inside the sandbox, in ms. */
+  ms?: number;
+  /** When it ran (ISO time). */
+  at: string;
+  /** The sandbox's image is too old for the check: nothing was checked. */
+  skipped?: boolean;
+};
