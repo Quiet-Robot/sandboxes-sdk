@@ -800,6 +800,7 @@ class Sandboxes:
         if_exists: Optional[str] = None,
         volumes: Optional[List[Json]] = None,
         browser_login: Optional[str] = None,
+        browser: Optional[Json] = None,
     ) -> "Sandbox":
         """Starts a sandbox. egress is {"mode": "deny"|"allowlist"|"open", "allow": [...], "deny": [...],
         "lock": bool, "maxMode": ...}. Rules are domains, IP addresses or CIDR ranges with an optional
@@ -837,6 +838,10 @@ class Sandboxes:
         browser_login names a saved login (see browser_logins): the Quiet Robot
         Agent Browser starts already signed in to its sites. Needs template
         "browser-agent" or "browser"; any number of sandboxes can use one login at once.
+
+        browser sets how that browser presents itself: {"mode": "chrome"} runs it as a
+        person's Chrome, with the time zone, languages and screen of the region its
+        traffic leaves from, or the "timezone", "locale" and "screen" you give.
         """
         body = {
             "name": name,
@@ -863,6 +868,7 @@ class Sandboxes:
             "ifExists": if_exists,
             "volumes": volumes,
             "browserLogin": browser_login,
+            "browser": browser,
         }
         return Sandbox(self, self.request("POST", "/sandboxes", body))
 

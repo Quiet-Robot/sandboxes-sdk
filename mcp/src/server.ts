@@ -428,6 +428,17 @@ export function createServer(opts: ServerOptions = {}) {
           .string()
           .optional()
           .describe("A saved login's name (see list_browser_logins): the Quiet Robot Agent Browser starts already signed in to its sites. Needs template browser-agent or browser. Each sandbox gets its own copy, so many can use one login at once"),
+        browser: z
+          .object({
+            mode: z.enum(["chrome", "light"]).optional(),
+            timezone: z.string().optional(),
+            locale: z.string().optional(),
+            screen: z.string().optional(),
+          })
+          .optional()
+          .describe(
+            'How the Quiet Robot Agent Browser presents itself. {"mode": "chrome"} runs it as a normal Chrome with the time zone, language and screen of the region its traffic leaves from (or the ones given), so it works on sites that turn away headless browsers. Needs template browser-agent or browser. CAPTCHAs are never solved automatically: ask a person to Take control in the live view',
+          ),
         secrets: z.array(z.string()).optional().describe("Names of stored secrets the sandbox may use without holding them"),
         channels: z
           .array(z.string())
@@ -462,6 +473,7 @@ export function createServer(opts: ServerOptions = {}) {
           region: a.region,
           snapshotId: a.snapshotId,
           ...(a.browserLogin ? { browserLogin: a.browserLogin } : {}),
+          ...(a.browser ? { browser: a.browser } : {}),
           ...(a.ephemeral ? { ephemeral: true } : {}),
           egress: a.egress || a.allow ? { mode: a.egress ?? "allowlist", allow: a.allow } : defaults.egress,
           metadata: startedBy(),

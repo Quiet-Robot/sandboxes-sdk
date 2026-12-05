@@ -181,8 +181,17 @@ def _create(qr: Sandboxes, a: argparse.Namespace) -> Sandbox:
         ephemeral=a.ephemeral or None,
         auto_pause_sec=a.auto_pause,
         browser_login=a.login,
+        browser=_browser(a),
     )
     return sbx
+
+
+def _browser(a: argparse.Namespace) -> "dict | None":
+    """--chrome and its --timezone/--locale/--screen, as the create option browser."""
+    b = {k: v for k, v in (("timezone", a.browser_timezone), ("locale", a.browser_locale), ("screen", a.browser_screen)) if v}
+    if a.chrome or b:
+        return {"mode": "chrome", **b}
+    return None
 
 
 def cmd_ls(qr: Sandboxes, a: argparse.Namespace) -> int:
@@ -1157,6 +1166,14 @@ def parser() -> argparse.ArgumentParser:
         # Saved is the default now; the old flag still works and changes nothing.
         c.add_argument("--durable", action="store_true", help=argparse.SUPPRESS)
         c.add_argument("--auto-pause", type=int, metavar="SECONDS", help="pause after this many idle seconds")
+        c.add_argument(
+            "--chrome",
+            action="store_true",
+            help="run the Quiet Robot Agent Browser as a normal Chrome, with the time zone, language and screen of the region it runs in",
+        )
+        c.add_argument("--timezone", dest="browser_timezone", metavar="TZ", help="with --chrome: a time zone, like Europe/Berlin")
+        c.add_argument("--locale", dest="browser_locale", metavar="LANG", help="with --chrome: a language, like de-DE")
+        c.add_argument("--screen", dest="browser_screen", metavar="WxH", help="with --chrome: a screen size, like 1920x1080")
         c.add_argument(
             "--login",
             metavar="NAME",
