@@ -793,6 +793,12 @@ export interface Graph {
   instructions?: string;
   /** false: agents don't read CLAUDE.md, .claude/CLAUDE.md and AGENTS.md from the sandbox (they do by default). */
   projectInstructions?: boolean;
+  /**
+   * Another saved flow's id (flw_...): it starts when a run of this one fails
+   * or a limit stops it, with {failedRun: {id, name, status, error, step,
+   * url, ...}} as {{trigger}}. A run an error flow started never starts another.
+   */
+  errorFlow?: string;
   /** The flow's input files, path (relative to the home folder) to text: written into the run's sandbox before the first step. At most 20 files and 256 KB in all. */
   files?: Record<string, string>;
   [k: string]: unknown;

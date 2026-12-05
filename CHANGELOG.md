@@ -2,6 +2,12 @@
 
 Every package in this repository ships at one version (see [RELEASING.md](RELEASING.md)).
 
+## Unreleased
+
+### Error flows
+- `Graph.errorFlow`: another saved flow that starts when a run fails or a
+  limit stops it, with the failed run, its step and why as `{{trigger}}`.
+
 ## 0.3.2
 
 ### Health check
