@@ -2,7 +2,24 @@
 
 Every package in this repository ships at one version (see [RELEASING.md](RELEASING.md)).
 
-## Unreleased
+## 0.3.2
+
+### Health check
+- `sandbox.check()` (TypeScript and Python) and MCP `check_sandbox`: a running
+  sandbox's health check now (clock, writable workdir, disk and memory left).
+  Forks and resumes run the same check before handing a sandbox over; a fork
+  copy that fails twice comes back in `errors` as `check_failed`.
+
+## 0.3.1
+
+### Saved logins for the Quiet Robot Agent Browser
+- `create({ template: "browser-agent", browserLogin: "acme-crm" })` (Python
+  `browser_login=`, CLI `qr create --template browser-agent --login acme-crm`)
+  starts the browser already signed in to a website a person signed in to once.
+  Any number of sandboxes can use one login at once.
+- `qr.browserLogins` (TypeScript: list, create, get, update, delete, startSignIn,
+  save) and the matching Python methods; `qr logins`, `qr logins add`, `qr logins rm`.
+- MCP: `create_sandbox` takes `browserLogin`; new `list_browser_logins`.
 
 ### Saved logins for the Quiet Robot Agent Browser
 - `create({ template: "browser-agent", browserLogin: "acme-crm" })` (Python
@@ -39,6 +56,11 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
   When commands need approval, call again with the approved `executionId`
   (`qr editor <id> --execution <id>`).
 - MCP: `open_editor`. The `code-editor` template starts with the editor already open.
+
+### Templates
+- New official template names in the TypeScript and Python types, MCP descriptions
+  and READMEs: `reverse-engineering` (REA with Ghidra, closed network by default)
+  and `code-editor`.
 
 ## 0.3.0
 
