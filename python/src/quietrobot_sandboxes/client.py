@@ -441,6 +441,14 @@ class Runs:
         """Stops a run; its sandboxes are deleted as usual."""
         return self._c.request("POST", f"/runs/{_q(run_id)}/cancel")
 
+    def pin(self, run_id: str) -> Json:
+        """Keeps a finished run's step outputs past your plan's run history."""
+        return self._c.request("POST", f"/runs/{_q(run_id)}/pin")
+
+    def unpin(self, run_id: str) -> Json:
+        """Lets a pinned run's outputs be removed with your other old runs."""
+        return self._c.request("DELETE", f"/runs/{_q(run_id)}/pin")
+
     def wait(
         self,
         run_id: str,
@@ -856,6 +864,10 @@ class Sandboxes:
         too) and the cost estimated at list price. `days`: 1 to 400 (default 30); `key`: one key."""
         q = urllib.parse.urlencode({k: v for k, v in {"days": days, "key": key}.items() if v is not None})
         return self.request("GET", "/usage/ai-keys" + (f"?{q}" if q else ""))
+
+    def storage(self) -> Json:
+        """Everything the organization stores, item by item, with its monthly cost and this month's storage bill."""
+        return self.request("GET", "/storage")
 
     # -- templates -------------------------------------------------------
 

@@ -306,6 +306,23 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "storage_report",
+    {
+      title: "Report on stored data",
+      description: "What the organization stores (saved sandboxes, snapshots, volumes, templates, Playground runs), item by item with size and monthly cost, plus this month's storage bill and the free allowance.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      try {
+        return json(await qr().storage());
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "sandbox_report",
     {
       title: "Report on a sandbox",
@@ -999,6 +1016,25 @@ export function createServer(opts: ServerOptions = {}) {
     async (a) => {
       try {
         return json(runView(await qr().runs.cancel(a.runId)));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "pin_run",
+    {
+      title: "Pin or unpin a Playground run",
+      description:
+        "A finished run keeps its step outputs and agent conversations for your plan's run history (7 days on Free, 30 on Pay as you go), then only its status, cost and timing. A flow's newest 10 runs are always kept. Pin a run to keep it in full; pinned: false unpins.",
+      inputSchema: { runId: z.string(), pinned: z.boolean().optional().describe("false unpins. Default true.") },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    async (a) => {
+      try {
+        const r = a.pinned === false ? await qr().runs.unpin(a.runId) : await qr().runs.pin(a.runId);
+        return json({ ...runView(r), pinned: r.pinned ?? a.pinned !== false, trimmedAt: r.trimmedAt ?? null });
       } catch (e) {
         return failure(e);
       }
