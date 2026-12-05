@@ -186,7 +186,7 @@ export function createServer(opts: ServerOptions = {}) {
     "list_templates",
     {
       title: "List templates",
-      description: "Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner, base, minimal) and the organization's own. Pass a name as create_sandbox's template.",
+      description: "Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner, agent-frameworks, documents, browser-agent, mcp-toolbox, reverse-engineering, base, minimal) and the organization's own. Pass a name as create_sandbox's template.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
@@ -396,7 +396,7 @@ export function createServer(opts: ServerOptions = {}) {
       description: "Starts a new sandbox and makes it the current one. Returns its id and settings.",
       inputSchema: {
         name: z.string().optional(),
-        template: z.string().optional().describe("base (default), or one of ours: minimal, code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner. Or one of your own by name or id (see list_templates)"),
+        template: z.string().optional().describe("base (default), or one of ours: minimal, code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner, agent-frameworks, documents, browser-agent, mcp-toolbox, reverse-engineering. Or one of your own by name or id (see list_templates). reverse-engineering (REA and Ghidra, to take apart a program safely) starts with only the AI providers' APIs allowed unless you pass egress"),
         cpus: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8), z.literal(16)]).optional().describe("vCPUs; the plan sets the maximum"),
         memoryMb: z.number().int().optional().describe("Memory in MB, a multiple of 256 (default 2048)"),
         cpuClass: z.enum(["standard", "performance"]).optional().describe("standard (default) or performance; the plan decides which you can use"),
