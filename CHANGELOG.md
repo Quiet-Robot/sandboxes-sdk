@@ -4,6 +4,10 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Error flows
+- `Graph.errorFlow`: another saved flow that starts when a run fails or a
+  limit stops it, with the failed run, its step and why as `{{trigger}}`.
+
 ### Form, email and Slack triggers
 - Flow triggers take `kind` `"form"`, `"email"` and `"slack"` (TypeScript
   `FlowForm`, `FlowEmailTrigger`, `FlowSlackTrigger`; Python `add_trigger(...,
