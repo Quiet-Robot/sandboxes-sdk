@@ -1803,6 +1803,11 @@ export class Terminal extends Process {
 const KERNEL = "~/.qr/kernel2.py";
 const NO_KERNEL = "QR_NO_KERNEL";
 
+/** The code editor's link (Sandbox.openEditor). */
+export type EditorLink =
+  | { status: "ready"; url: string; port: number }
+  | { status: "pending_approval"; executionId: string; reason: string | null };
+
 export class Sandbox {
 
   constructor(private client: Sandboxes, public info: SandboxInfo) {}
@@ -1998,6 +2003,18 @@ export class Sandbox {
   async resume() {
     this.info = await this.client.request<SandboxInfo>("POST", this.path("/resume"));
     return this.info;
+  }
+
+  /**
+   * Opens the code editor in this sandbox: files, an editor, terminals, Run and
+   * a preview of the app, in a browser tab. Answers { status: "ready", url }:
+   * a private link that signs a browser in (it opens a terminal, so give it only
+   * to people who may use the sandbox). When the organization holds commands for
+   * approval, an API key gets { status: "pending_approval", executionId } first;
+   * once a person approves it, call again with that executionId.
+   */
+  async openEditor(opts: { executionId?: string } = {}): Promise<EditorLink> {
+    return this.client.request<EditorLink>("POST", this.path("/editor"), opts);
   }
 
   /**

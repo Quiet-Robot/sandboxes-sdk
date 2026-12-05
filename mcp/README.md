@@ -87,6 +87,7 @@ and run the tests".
 | `get_command` / `stop_command` | Reads a background command's new output, or stops it and everything it started; `stop_command` waits up to 10 s and returns the final exit code, or `stopping` if it hasn't ended yet |
 | `run_code` | Runs Python in a notebook-style kernel (variables persist; charts come back as images). Each cell is one command in the audit log, and a cell that raises counts as failed |
 | `read_file` / `write_file` / `list_files` | Files in the sandbox |
+| `open_editor` | Opens the sandbox's code editor (files, terminals, Run, a live preview) and returns a private link, so the person you work for can watch and step in. Answers `pending_approval` first when commands need approval; call again with `executionId` once approved |
 | `expose_port` | Returns a preview URL for a web server in the sandbox, optionally one that stops working after `expiresIn` ("1h", "24h", "7d") or at `expiresAt` |
 | `snapshot_sandbox` / `rewind_sandbox` | Saves the sandbox's files, or puts them back as a snapshot had them |
 | `list_snapshots` / `delete_snapshot` | Lists your saved snapshots (they outlive their sandbox), or deletes one you no longer need |

@@ -2,6 +2,16 @@
 
 Every package in this repository ships at one version (see [RELEASING.md](RELEASING.md)).
 
+## Unreleased
+
+### Code editor
+- `sandbox.openEditor()` (TypeScript), `sandbox.open_editor()` (Python) and
+  `qr editor <id>` open a sandbox's code editor and return a private link: files,
+  terminals, Run and a live preview, for watching an agent work and stepping in.
+  When commands need approval, call again with the approved `executionId`
+  (`qr editor <id> --execution <id>`).
+- MCP: `open_editor`. The `code-editor` template starts with the editor already open.
+
 ## 0.3.0
 
 ### Agent Playground: flows and runs

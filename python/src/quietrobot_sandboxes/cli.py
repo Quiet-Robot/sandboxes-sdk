@@ -280,6 +280,15 @@ def cmd_snapshot(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_editor(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.get(a.id).open_editor(a.execution)
+    if r.get("status") == "ready":
+        _print(a, r, r["url"])
+        return 0
+    _print(a, r, f"Waiting for approval. Once someone approves it, run: qr editor {a.id} --execution {r.get('executionId')}")
+    return 3
+
+
 def cmd_snapshots(qr: Sandboxes, a: argparse.Namespace) -> int:
     rows = qr.snapshots()
     text = "\n".join(f"{s['id']:<28} {s['status']:<9} {s['sizeBytes'] / 1e6:.1f} MB  {s.get('name') or ''}" for s in rows)
@@ -1300,6 +1309,10 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("id")
     s.add_argument("--name")
     add("snapshots", cmd_snapshots, "list snapshots")
+
+    ed = add("editor", cmd_editor, "open a sandbox's code editor and print its private link")
+    ed.add_argument("id")
+    ed.add_argument("--execution", help="the executionId from an approval, to get the link once it's approved")
 
     cat = add("cat", cmd_cat, "print a file from a sandbox")
     cat.add_argument("id")

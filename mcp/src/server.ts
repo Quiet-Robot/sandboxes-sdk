@@ -635,6 +635,24 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "open_editor",
+    {
+      title: "Open the code editor",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      description:
+        "Opens a code editor for the sandbox in the browser: its files, an editor, terminals, a Run button and a preview of the app. Give the url to the person you work for so they can watch the files change as you work and step in. The link signs a browser in and includes a terminal, so give it only to that person. If the answer is pending_approval, a person must approve it first; then call again with executionId.",
+      inputSchema: { sandboxId: sid, executionId: z.string().optional().describe("The approved start's execution id, from an earlier pending_approval answer") },
+    },
+    async (a) => {
+      try {
+        return json(await (await sandbox(a.sandboxId)).openEditor(a.executionId ? { executionId: a.executionId } : {}));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "expose_port",
     {
       title: "Share a web server",
