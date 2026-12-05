@@ -187,8 +187,11 @@ def _create(qr: Sandboxes, a: argparse.Namespace) -> Sandbox:
 
 
 def _browser(a: argparse.Namespace) -> "dict | None":
-    """--chrome and its --timezone/--locale/--screen/--proxy/--residential/--signed, as the create option browser."""
+    """--chrome or --light and --timezone/--locale/--screen/--proxy/--residential/--signed, as the create option browser.
+    Left out, browser-agent starts as Chrome and browser light (the server decides)."""
     b = {k: v for k, v in (("timezone", a.browser_timezone), ("locale", a.browser_locale), ("screen", a.browser_screen), ("proxy", a.browser_proxy), ("signed", a.browser_signed or None), ("residential", a.browser_residential)) if v}
+    if getattr(a, "light", False):
+        return {"mode": "light", **b}
     if a.chrome or b:
         return {"mode": "chrome", **b}
     return None
@@ -1199,8 +1202,9 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument(
             "--chrome",
             action="store_true",
-            help="run the Quiet Robot Agent Browser as a normal Chrome, with the time zone, language and screen of the region it runs in",
+            help="run the Quiet Robot Agent Browser as a normal Chrome, with the time zone, language and screen of the region it runs in (the default for browser-agent)",
         )
+        c.add_argument("--light", action="store_true", help="run the Quiet Robot Agent Browser as the small headless build: fastest to start (the default for browser)")
         c.add_argument("--timezone", dest="browser_timezone", metavar="TZ", help="with --chrome: a time zone, like Europe/Berlin")
         c.add_argument("--locale", dest="browser_locale", metavar="LANG", help="with --chrome: a language, like de-DE")
         c.add_argument("--screen", dest="browser_screen", metavar="WxH", help="with --chrome: a screen size, like 1920x1080")

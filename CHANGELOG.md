@@ -2,6 +2,14 @@
 
 Every package in this repository ships at one version (see [RELEASING.md](RELEASING.md)).
 
+## Unreleased
+
+### Browser agent starts as Chrome
+- A `browser-agent` sandbox now starts in Chrome mode when `browser` is left
+  out; `browser` (Bare Browser) stays on the light build. Ask for the fastest
+  start with `browser: { mode: "light" }` (Python `browser={"mode": "light"}`,
+  CLI `qr create --template browser-agent --light`).
+
 ## 0.3.2
 
 ### Health check

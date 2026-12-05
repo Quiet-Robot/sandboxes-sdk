@@ -440,7 +440,7 @@ export function createServer(opts: ServerOptions = {}) {
           })
           .optional()
           .describe(
-            'How the Quiet Robot Agent Browser presents itself. {"mode": "chrome"} runs it as a normal Chrome with the time zone, language and screen of the region its traffic leaves from (or the ones given), so it works on sites that turn away headless browsers. Needs template browser-agent or browser. CAPTCHAs are never solved automatically: ask a person to Take control in the live view',
+            'How the Quiet Robot Agent Browser presents itself. {"mode": "chrome"} runs it as a normal Chrome with the time zone, language and screen of the region its traffic leaves from (or the ones given), so it works on sites that turn away headless browsers. Needs template browser-agent or browser. browser-agent is chrome when this is left out; browser is light (fastest start) unless chrome is asked. CAPTCHAs are never solved automatically: ask a person to Take control in the live view',
           ),
         secrets: z.array(z.string()).optional().describe("Names of stored secrets the sandbox may use without holding them"),
         channels: z

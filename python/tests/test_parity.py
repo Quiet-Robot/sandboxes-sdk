@@ -122,6 +122,8 @@ def test_cli_chrome_flags() -> None:
     assert _browser(ns(browser_proxy="office-de")) == {"mode": "chrome", "proxy": "office-de"}
     assert _browser(ns(browser_signed=True)) == {"mode": "chrome", "signed": True}
     assert _browser(ns(browser_residential="de")) == {"mode": "chrome", "residential": "de"}
+    assert _browser(ns(light=True)) == {"mode": "light"}
+    assert _browser(ns(light=True, browser_proxy="office-de")) == {"mode": "light", "proxy": "office-de"}
 
 
 def test_browser_proxies() -> None:
@@ -168,6 +170,8 @@ def test_cli_chrome_flags() -> None:
     assert _browser(ns(browser_proxy="office-de")) == {"mode": "chrome", "proxy": "office-de"}
     assert _browser(ns(browser_signed=True)) == {"mode": "chrome", "signed": True}
     assert _browser(ns(browser_residential="de")) == {"mode": "chrome", "residential": "de"}
+    assert _browser(ns(light=True)) == {"mode": "light"}
+    assert _browser(ns(light=True, browser_proxy="office-de")) == {"mode": "light", "proxy": "office-de"}
 
 
 def test_browser_proxies() -> None:
