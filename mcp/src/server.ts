@@ -961,7 +961,7 @@ export function createServer(opts: ServerOptions = {}) {
     "get_run",
     {
       title: "Get a Playground run",
-      description: "A run's status, loops, cost and each step (a step waiting for a person shows status waiting). Give waitSec to wait up to that long (at most 300) for it to finish.",
+      description: "A run's status, loops, cost and each step (a step waiting for a person shows status waiting). Once it ends, results has its output, the files it wrote and its lasting result link (results.link.url): give that link to the person, never a localhost address. Give waitSec to wait up to that long (at most 300) for it to finish.",
       inputSchema: { runId: z.string(), waitSec: z.number().int().min(0).max(300).optional() },
       annotations: { readOnlyHint: true },
     },
@@ -999,6 +999,44 @@ export function createServer(opts: ServerOptions = {}) {
         if (!f) return text(`No file ${a.path} in this run's results. It wrote: ${r.results.files.map((x) => x.path).join(", ") || "nothing"}.`, true);
         if (f.text === null) return text(`${f.path} (${f.bytes} bytes) has no text kept: it is binary, or past the first 8 files.`, true);
         return text(f.cut ? `${f.text}\n\n[the first ${f.text.length} characters of ${f.bytes} bytes]` : f.text);
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "run_link",
+    {
+      title: "Turn a run's result link on or off",
+      description:
+        "A finished run keeps the files it wrote and serves them at a lasting result link (get_run: results.link.url, opening at results.link.entry, an HTML page, when there is one; all files as a zip at results.link.zipUrl). Anyone with the link can open it. " +
+        "on: false turns the link off at once; on: true makes a new address. The link lasts as long as the run keeps its outputs: pin_run keeps it for good.",
+      inputSchema: { runId: z.string(), on: z.boolean().describe("true: a new link. false: turn it off.") },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    },
+    async (a) => {
+      try {
+        return json(a.on ? await qr().runs.link(a.runId) : await qr().runs.unlink(a.runId));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "open_run_preview",
+    {
+      title: "Open a live preview of what a run built",
+      description:
+        "For a web app that has to run (a server, not a page): starts a new sandbox from the run's last checkpoint, runs command in the background and shares port with a private link that expires in an hour (url). " +
+        "Left out: the flow's graph.serve, else a guess from the files it wrote. A page that needs no server is already on the run's result link (get_run: results.link). The sandbox is billed while it runs.",
+      inputSchema: { runId: z.string(), command: z.string().max(500).optional().describe("Starts the app, e.g. python3 app/server.py"), port: z.number().int().min(1024).max(65535).optional() },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    async (a) => {
+      try {
+        return json(await qr().runs.preview(a.runId, { ...(a.command ? { command: a.command } : {}), ...(a.port ? { port: a.port } : {}) }));
       } catch (e) {
         return failure(e);
       }
