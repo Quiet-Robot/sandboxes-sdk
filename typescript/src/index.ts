@@ -1892,6 +1892,23 @@ export type EditorLink =
   | { status: "ready"; url: string; port: number }
   | { status: "pending_approval"; executionId: string; reason: string | null };
 
+/** A browser agent's request for a person (sandbox.askForHelp). */
+export type BrowserHelp = {
+  id: string;
+  sandboxId: string;
+  reason: "captcha" | "sign_in" | "other";
+  message: string | null;
+  url: string | null;
+  status: "open" | "done" | "cancelled" | "expired";
+  requestedBy: string;
+  finishedBy: string | null;
+  note: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+  expiresAt: string | null;
+  created?: boolean;
+};
+
 export class Sandbox {
 
   constructor(private client: Sandboxes, public info: SandboxInfo) {}
@@ -2105,6 +2122,35 @@ export class Sandbox {
    */
   async fillLogin(login: string, opts: { submit?: boolean } = {}): Promise<{ login: string; filled: string[]; host: string | null; submitted: boolean }> {
     return this.client.request("POST", this.path("/browser-fill"), { login, ...opts });
+  }
+
+  /**
+   * Asks a person for help with this sandbox's browser: a CAPTCHA, a sign-in
+   * step or anything only a person should do. The people who get approval
+   * emails are told; one takes control in the live view, hands back and
+   * presses Done. Waits for that (up to waitMs, default 30 minutes) and
+   * returns the request: status "done" means carry on; "cancelled" or
+   * "expired" means nobody helped. waitMs: 0 returns at once.
+   */
+  async askForHelp(opts: { reason?: "captcha" | "sign_in" | "other"; message?: string; url?: string; waitMs?: number } = {}): Promise<BrowserHelp> {
+    const { waitMs = 30 * 60_000, ...body } = opts;
+    let h = await this.client.request<BrowserHelp>("POST", this.path("/browser-help"), body);
+    const until = Date.now() + waitMs;
+    while (h.status === "open" && Date.now() < until) {
+      const wait = Math.max(1, Math.min(55, Math.ceil((until - Date.now()) / 1000)));
+      h = await this.client.request<BrowserHelp>("GET", this.path(`/browser-help/${enc(h.id)}${query({ wait })}`));
+    }
+    return h;
+  }
+
+  /** A help request by id; waitS (up to 55) holds while it's open. */
+  async help(id: string, waitS = 0): Promise<BrowserHelp> {
+    return this.client.request<BrowserHelp>("GET", this.path(`/browser-help/${enc(id)}${query({ wait: waitS || undefined })}`));
+  }
+
+  /** Finishes a help request: the agent got past the page itself (cancel: true), or a person did it. */
+  async finishHelp(id: string, opts: { cancel?: boolean; note?: string } = {}): Promise<BrowserHelp> {
+    return this.client.request<BrowserHelp>("POST", this.path(`/browser-help/${enc(id)}/done`), opts);
   }
 
   async openEditor(opts: { executionId?: string } = {}): Promise<EditorLink> {

@@ -712,6 +712,18 @@ def cmd_fill(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ask_help(qr: Sandboxes, a: argparse.Namespace) -> int:
+    """Asks a person to solve a CAPTCHA or sign-in step in a sandbox's browser, and waits."""
+    r = qr.get(a.id).ask_for_help(a.reason, message=a.message, url=a.url, wait_sec=0 if a.no_wait else a.wait)
+    st = r.get("status")
+    text = {
+        "open": f"asked ({r['id']}): waiting for a person. Check with: qr ask-help {a.id} --no-wait",
+        "done": f"done by {r.get('finishedBy')}" + (f": {r['note']}" if r.get("note") else ""),
+    }.get(st, f"{st}: nobody helped")
+    _print(a, r, text)
+    return 0 if st in ("open", "done") else 1
+
+
 def cmd_templates(qr: Sandboxes, a: argparse.Namespace) -> int:
     r = qr.templates()
     lines = ["Ours:"] + [f"  {t['name']:<18} {t.get('title') or ''}" for t in r.get("official", [])]
@@ -1358,6 +1370,14 @@ def parser() -> argparse.ArgumentParser:
     fl.add_argument("id", help="the sandbox")
     fl.add_argument("login", help="the saved login")
     fl.add_argument("--no-submit", action="store_true", help="don't press Enter after the last field")
+
+    ah = add("ask-help", cmd_ask_help, "ask a person to solve a CAPTCHA or sign-in step in a sandbox's browser, and wait")
+    ah.add_argument("id", help="the sandbox")
+    ah.add_argument("--reason", choices=["captcha", "sign_in", "other"], default="captcha")
+    ah.add_argument("--message", help="a short note for the person")
+    ah.add_argument("--url", help="the page it's stuck on")
+    ah.add_argument("--wait", type=float, default=1800, help="seconds to wait for the person (default 1800)")
+    ah.add_argument("--no-wait", action="store_true", help="ask and return at once")
 
     chp = sub.add_parser(
         "channels",

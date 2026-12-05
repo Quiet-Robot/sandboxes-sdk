@@ -51,6 +51,11 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 - Residential traffic: `browser: { residential: "de" }` (CLI `--residential de`) sends the
   browser's traffic out through a home internet connection in that country, keeping one
   address for the sandbox's life. $12 per GB, Pay as you go. MCP: `browser.residential`.
+- A person solves CAPTCHAs: `sandbox.askForHelp({ reason: "captcha" })` (Python
+  `ask_for_help`, CLI `qr ask-help SANDBOX`) tells the people who get approval emails,
+  waits while one takes control in the live view and presses Done, and returns
+  `status: "done"` (or `cancelled`/`expired` when nobody helps). Also `help(id)` and
+  `finishHelp(id)`. MCP: `ask_for_help`, `check_help`. The agent never solves them itself.
 
 ### Code editor
 - `sandbox.openEditor()` (TypeScript), `sandbox.open_editor()` (Python) and
