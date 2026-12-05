@@ -116,7 +116,23 @@ def test_cli_chrome_flags() -> None:
     from quietrobot_sandboxes.cli import _browser
     import argparse
 
-    ns = lambda **k: argparse.Namespace(**{"chrome": False, "browser_timezone": None, "browser_locale": None, "browser_screen": None, **k})
+    ns = lambda **k: argparse.Namespace(**{"chrome": False, "browser_timezone": None, "browser_locale": None, "browser_screen": None, "browser_proxy": None, **k})
     assert _browser(ns()) is None
     assert _browser(ns(chrome=True)) == {"mode": "chrome"}
     assert _browser(ns(browser_locale="de-DE", browser_screen="1440x900")) == {"mode": "chrome", "locale": "de-DE", "screen": "1440x900"}
+    assert _browser(ns(browser_proxy="office-de")) == {"mode": "chrome", "proxy": "office-de"}
+
+
+def test_browser_proxies() -> None:
+    qr, calls = client()
+    qr.request = lambda m, p, b=None, **_: (calls.append((m, p, b)), {"proxies": []})[1]  # type: ignore[method-assign]
+    qr.browser_proxies()
+    qr.put_browser_proxy("office-de", "http://u:p@proxy.example.com:8080", country="de")
+    qr.get_browser_proxy("office-de")
+    qr.delete_browser_proxy("office-de")
+    assert calls == [
+        ("GET", "/browser-proxies", None),
+        ("POST", "/browser-proxies", {"name": "office-de", "url": "http://u:p@proxy.example.com:8080", "country": "de"}),
+        ("GET", "/browser-proxies/office-de", None),
+        ("DELETE", "/browser-proxies/office-de", None),
+    ]

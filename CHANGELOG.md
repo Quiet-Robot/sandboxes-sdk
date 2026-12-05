@@ -40,6 +40,11 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
   browser as a normal Chrome, with the time zone, language and screen of the
   region it runs in, or the `timezone`, `locale` and `screen` you give
   (`--timezone`, `--locale`, `--screen`). MCP: `create_sandbox` takes `browser`.
+- Browser proxies: `browser: { proxy: "office-de" }` (CLI `--proxy office-de`) sends the
+  browser's traffic out through your own proxy; the rest of the sandbox goes out as
+  usual. `qr.browserProxies` (list, put, get, delete), Python `browser_proxies`,
+  `put_browser_proxy`, `get_browser_proxy`, `delete_browser_proxy`, CLI `qr proxies`
+  (`add` asks for the address so it stays out of shell history). MCP: `list_browser_proxies`.
 
 ### Code editor
 - `sandbox.openEditor()` (TypeScript), `sandbox.open_editor()` (Python) and

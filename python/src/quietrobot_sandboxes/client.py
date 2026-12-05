@@ -1132,6 +1132,24 @@ class Sandboxes:
         """Removes the vault's username, password and two-step key. The saved login is kept."""
         return self.request("DELETE", f"/browser-logins/{_q(login_id)}/credentials")
 
+    # -- browser proxies -------------------------------------------------
+
+    def browser_proxies(self) -> List[Json]:
+        """Ways out for the Quiet Robot Agent Browser's traffic: create(browser={"proxy": name}).
+        Addresses and passwords are never returned."""
+        return self.request("GET", "/browser-proxies")["proxies"]
+
+    def put_browser_proxy(self, name: str, url: str, country: Optional[str] = None) -> Json:
+        """Adds a proxy, or replaces the one with that name. url: http://user:pass@host:port.
+        country (like "de") sets the browser's time zone and language."""
+        return self.request("POST", "/browser-proxies", {"name": name, "url": url, "country": country})
+
+    def get_browser_proxy(self, proxy_id: str) -> Json:
+        return self.request("GET", f"/browser-proxies/{_q(proxy_id)}")
+
+    def delete_browser_proxy(self, proxy_id: str) -> Json:
+        return self.request("DELETE", f"/browser-proxies/{_q(proxy_id)}")
+
     # -- webhooks --------------------------------------------------------
 
     def webhooks(self) -> Json:

@@ -187,8 +187,8 @@ def _create(qr: Sandboxes, a: argparse.Namespace) -> Sandbox:
 
 
 def _browser(a: argparse.Namespace) -> "dict | None":
-    """--chrome and its --timezone/--locale/--screen, as the create option browser."""
-    b = {k: v for k, v in (("timezone", a.browser_timezone), ("locale", a.browser_locale), ("screen", a.browser_screen)) if v}
+    """--chrome and its --timezone/--locale/--screen/--proxy, as the create option browser."""
+    b = {k: v for k, v in (("timezone", a.browser_timezone), ("locale", a.browser_locale), ("screen", a.browser_screen), ("proxy", a.browser_proxy)) if v}
     if a.chrome or b:
         return {"mode": "chrome", **b}
     return None
@@ -687,6 +687,24 @@ def cmd_logins(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_proxies(qr: Sandboxes, a: argparse.Namespace) -> int:
+    """Browser proxies: ways out for the Quiet Robot Agent Browser's traffic."""
+    if a.action == "add":
+        import getpass
+
+        # Asked for, so the password stays out of shell history.
+        url = a.url or getpass.getpass("Proxy address (http://user:pass@host:port): ")
+        r = qr.put_browser_proxy(a.name, url, a.country)
+        _print(a, r, f"saved {r['name']} ({r['host']}): qr create --template browser-agent --proxy {r['name']}")
+    elif a.action == "rm":
+        _print(a, qr.delete_browser_proxy(a.name), f"deleted {a.name}")
+    else:
+        rows = qr.browser_proxies()
+        text = "\n".join(f"{p['name']:<20} {p['host']:<32} {p.get('country') or ''}" for p in rows)
+        _print(a, rows, text or "No browser proxies. Add one: qr proxies add NAME --country de")
+    return 0
+
+
 def cmd_fill(qr: Sandboxes, a: argparse.Namespace) -> int:
     """Types a saved login's password and two-step code into a sandbox's browser."""
     r = qr.get(a.id).fill_login(a.login, submit=not a.no_submit)
@@ -1174,6 +1192,7 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument("--timezone", dest="browser_timezone", metavar="TZ", help="with --chrome: a time zone, like Europe/Berlin")
         c.add_argument("--locale", dest="browser_locale", metavar="LANG", help="with --chrome: a language, like de-DE")
         c.add_argument("--screen", dest="browser_screen", metavar="WxH", help="with --chrome: a screen size, like 1920x1080")
+        c.add_argument("--proxy", dest="browser_proxy", metavar="NAME", help="send the browser's traffic through one of your browser proxies (see qr proxies)")
         c.add_argument(
             "--login",
             metavar="NAME",
@@ -1323,6 +1342,15 @@ def parser() -> argparse.ArgumentParser:
     lgv.add_argument("name")
     lgv.add_argument("--username", help="the username or email to type")
     lgv.add_argument("--clear", action="store_true", help="remove the password and two-step key")
+
+    px = add("proxies", cmd_proxies, "browser proxies for the Quiet Robot Agent Browser: list, add, rm")
+    pxa = px.add_subparsers(dest="action")
+    pxadd = pxa.add_parser("add", help="add or replace a proxy (asks for its address)", parents=[common])
+    pxadd.add_argument("name")
+    pxadd.add_argument("--url", help="http://user:pass@host:port (left out: asked for, so it stays out of shell history)")
+    pxadd.add_argument("--country", help="where its traffic leaves, like de: sets the browser's time zone and language")
+    pxrm = pxa.add_parser("rm", help="delete a proxy", parents=[common])
+    pxrm.add_argument("name")
 
     fl = add("fill", cmd_fill, "type a saved login's password and two-step code into a sandbox's browser")
     fl.add_argument("id", help="the sandbox")
