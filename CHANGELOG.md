@@ -8,6 +8,22 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 - `Graph.errorFlow`: another saved flow that starts when a run fails or a
   limit stops it, with the failed run, its step and why as `{{trigger}}`.
 
+### Form, email and Slack triggers
+- Flow triggers take `kind` `"form"`, `"email"` and `"slack"` (TypeScript
+  `FlowForm`, `FlowEmailTrigger`, `FlowSlackTrigger`; Python `add_trigger(...,
+  form=, email=, slack=, signing_secret=)`). A form gets a page to share, an
+  email trigger its own address, a Slack trigger a Request URL for your Slack
+  app. Each starts at most `perHour` runs an hour.
+
+### App connections for Playground agents
+- Flow types: `Graph.apps` (`FlowApp`: an outside app's MCP server address,
+  its saved key, `tools`, `approve`) and `GraphNode.apps` on agent steps. An
+  agent's app tools are named `mcp__<app>__<tool>`; Quiet Robot makes every
+  call with the saved key, which never enters the sandbox. MCP help for
+  `save_flow` / `validate_flow` mentions them.
+- `flows.checkApp({ url, key })` (Python `flows.check_app`) and MCP `check_app`:
+  open an app connection the way a run would and list the tools an agent gets.
+
 ## 0.3.2
 
 ### Health check

@@ -112,3 +112,32 @@ Once, before its first release:
 Each release: set `__version__` in `langgraph/src/langgraph_quietrobot/__init__.py`,
 merge, push the tag `langgraph-v<version>` on `main`, then approve the `pypi`
 deployment. The workflow refuses a tag that doesn't match the version.
+
+## The n8n nodes
+
+`n8n-nodes-quietrobot` (`n8n/`) has its own version and its own workflow,
+`.github/workflows/release-n8n.yml`, started by a tag `n8n-v<version>`. n8n
+only verifies community nodes published from GitHub Actions with a provenance
+statement, so never publish it from a computer.
+
+Once, before its first release:
+
+1. **npm**: the first publish needs `NPM_TOKEN` (an automation token that can
+   publish new packages), as for the other npm packages. After it, on the
+   package's settings page add a trusted publisher (owner `Quiet-Robot`,
+   repository `sandboxes-sdk`, workflow `release-n8n.yml`, environment `npm`)
+   and the token is no longer used by this workflow.
+2. **Environment**: if Settings → Environments → `npm` limits which tags may
+   deploy, allow `n8n-v*` as well as `v*`.
+
+Each release: set `version` in `n8n/package.json` and add it to
+`n8n/CHANGELOG.md`, merge, push the tag `n8n-v<version>` on `main`, then
+approve the `npm` deployment. The workflow refuses a tag that doesn't match
+the version.
+
+After the first release, submit it for n8n verification in the
+[n8n Creator Portal](https://creators.n8n.io). Check first:
+
+```bash
+npx @n8n/scan-community-package n8n-nodes-quietrobot
+```

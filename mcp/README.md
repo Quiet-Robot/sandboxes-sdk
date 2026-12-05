@@ -106,6 +106,7 @@ and run the tests".
 | `list_flows` / `get_flow` | Your saved Playground flows; one as flow JSON (`{name, graph, guards, layout}`), the same document the Playground's JSON editor shows |
 | `draft_flow` | Drafts a flow from plain words with the organization's saved Claude key, checked like any other; returns a sentence per step and, with `save`, the new flow's id |
 | `validate_flow` | Checks flow JSON, a saved flow or a recipe without running it: the same checks as a run, your plan's sandboxes at once, and the steps your Policies will likely hold. Each problem points at its step and field |
+| `check_app` | Opens an app connection (a remote MCP server for an agent step) with a saved key, the way a run would, and lists the tools an agent gets |
 | `save_flow` | Saves flow JSON as a new flow or over one, or a new flow from a recipe |
 | `run_flow` / `get_run` / `cancel_run` | Runs a saved flow on real sandboxes (it stops at its guards: loops, time, spend), follows it step by step, or stops it |
 | `get_run_file` | Reads a file a finished run kept |

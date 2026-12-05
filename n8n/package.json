@@ -1,0 +1,61 @@
+{
+  "name": "n8n-nodes-quietrobot",
+  "version": "0.1.0",
+  "description": "n8n nodes for Quiet Robot Sandboxes: run code, commands and browser tasks in secure cloud sandboxes, run Agent Playground flows, and start workflows from Quiet Robot events",
+  "license": "MIT",
+  "homepage": "https://quietrobot.ai/docs/sandboxes/n8n",
+  "keywords": [
+    "n8n-community-node-package",
+    "n8n",
+    "quietrobot",
+    "sandbox",
+    "code-execution",
+    "browser-automation",
+    "ai-agents"
+  ],
+  "author": {
+    "name": "Quiet Robot",
+    "email": "hello@quietrobot.ai"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Quiet-Robot/sandboxes-sdk.git",
+    "directory": "n8n"
+  },
+  "scripts": {
+    "build": "n8n-node build",
+    "build:watch": "tsc --watch",
+    "dev": "n8n-node dev",
+    "lint": "n8n-node lint",
+    "lint:fix": "n8n-node lint --fix",
+    "test": "node --test test/*.test.mjs",
+    "release": "n8n-node release",
+    "prepublishOnly": "n8n-node prerelease"
+  },
+  "files": [
+    "dist",
+    "!dist/tsconfig.tsbuildinfo",
+    "!dist/**/*.map"
+  ],
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "strict": true,
+    "credentials": [
+      "dist/credentials/QuietRobotApi.credentials.js"
+    ],
+    "nodes": [
+      "dist/nodes/QuietRobot/QuietRobot.node.js",
+      "dist/nodes/QuietRobotTrigger/QuietRobotTrigger.node.js"
+    ]
+  },
+  "devDependencies": {
+    "@n8n/node-cli": "^1.4.3",
+    "eslint": "9.39.4",
+    "prettier": "3.8.3",
+    "release-it": "20.2.0",
+    "typescript": "5.9.3"
+  },
+  "peerDependencies": {
+    "n8n-workflow": "*"
+  }
+}

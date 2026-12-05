@@ -726,6 +726,11 @@ export interface GraphNode {
    * "acceptEdits": only Bash commands. "auto" (the default): nothing beyond your Policies and the flow's.
    */
   permissionMode?: "ask" | "acceptEdits" | "auto";
+  /**
+   * agent: ids from the flow's `apps` it may use. Their tools join its own as mcp__<app>__<tool>.
+   * Each call is made by Quiet Robot with the app's saved key, which never enters the sandbox.
+   */
+  apps?: string[];
   /** agent: the most model calls (12 by default, at most 40) and the most model spend in dollars (0.50 by default) before it fails. */
   maxTurns?: number;
   maxUsd?: number;
@@ -801,7 +806,27 @@ export interface Graph {
   errorFlow?: string;
   /** The flow's input files, path (relative to the home folder) to text: written into the run's sandbox before the first step. At most 20 files and 256 KB in all. */
   files?: Record<string, string>;
+  /** Outside apps the flow's agents may use (up to 10): remote MCP servers called with a saved key. Each key must be in `secrets`. */
+  apps?: FlowApp[];
   [k: string]: unknown;
+}
+
+/** An outside app a flow's agents may use: a remote MCP server (https), reached by Quiet Robot with a saved key. */
+export interface FlowApp {
+  /** Short id agent steps name, like "zapier" or "github": lowercase letters, digits and _. */
+  id: string;
+  /** What people see, like "Zapier". */
+  name?: string;
+  /** The app's MCP server address, like "https://mcp.zapier.com/api/v1/connect". */
+  url: string;
+  /** The saved secret sent as Authorization: Bearer <value>. Its allowed hosts must include the app's host. */
+  key?: string;
+  /** Send the key as it is in this header (like "X-Api-Key") instead of Authorization: Bearer. */
+  header?: string;
+  /** Only these of the app's tools (default all, up to 40). */
+  tools?: string[];
+  /** "reads" (default): read-only tools go ahead, changes follow the agent's permissionMode. "always": every call waits for a person. "never": nothing waits beyond your Policies. */
+  approve?: "reads" | "always" | "never";
 }
 
 /**
@@ -916,11 +941,36 @@ export type TriggerSchedule =
   | { every: "day"; hour: number; minute?: number }
   | { every: "week"; weekday: number; hour: number; minute?: number };
 
-/** What starts a flow on its own: a webhook, a schedule or GitHub events. */
+/** A form trigger's page: 1 to 20 questions. Answers reach the run as {"form", "fields"}. */
+export interface FlowForm {
+  title: string;
+  description?: string;
+  fields: { name: string; label?: string; type?: "text" | "textarea" | "email" | "number" | "select"; required?: boolean; options?: string[] }[];
+  /** Shown after a good send. */
+  thanks?: string;
+  /** Runs it may start an hour, 1 to 60 (default 20). */
+  perHour?: number;
+}
+
+/** An email trigger: only these senders (addresses or @domains), only subjects holding this text. */
+export interface FlowEmailTrigger {
+  from?: string[];
+  subject?: string;
+  perHour?: number;
+}
+
+/** A Slack trigger: only this channel id (like C0123ABCD), only messages holding this text. */
+export interface FlowSlackTrigger {
+  channel?: string;
+  keyword?: string;
+  perHour?: number;
+}
+
+/** What starts a flow on its own: a webhook, a schedule, GitHub events, a form, an email or a Slack message. */
 export interface FlowTrigger {
   id: string;
   flowId: string;
-  kind: "webhook" | "schedule" | "github";
+  kind: "webhook" | "schedule" | "github" | "form" | "email" | "slack";
   enabled: boolean;
   /** schedule: the schedule, with description in words ("Daily at 09:00 UTC"). */
   schedule: (Partial<TriggerSchedule> & { description?: string }) | null;
@@ -929,8 +979,13 @@ export interface FlowTrigger {
   events?: string[];
   /** github: owner/name, or null for any repository that sends events. */
   repo?: string | null;
-  /** webhook and github: where to send. */
+  /** webhook, github and slack: where to send; form: the page to share. */
   url: string | null;
+  form?: FlowForm;
+  email?: FlowEmailTrigger;
+  /** email: the address that starts the flow. */
+  address?: string | null;
+  slack?: FlowSlackTrigger;
   lastFiredAt: string | null;
   lastRunId: string | null;
   /** Why the last fire didn't start a run. */
@@ -943,6 +998,11 @@ export interface TriggerOptions {
   schedule?: TriggerSchedule;
   events?: ("push" | "pull_request" | "release")[];
   repo?: string | null;
+  form?: FlowForm;
+  email?: FlowEmailTrigger;
+  slack?: FlowSlackTrigger;
+  /** slack: your Slack app's signing secret (Basic Information). Kept encrypted, never shown again. */
+  signingSecret?: string;
 }
 
 /** A GitHub Actions runner pool: each queued job whose runs-on asks for quietrobot gets a fresh sandbox. */
@@ -1483,6 +1543,13 @@ export class Sandboxes {
     validate: (opts: FlowDocument | { flow: string; size?: RunSize } | { recipe: string; guards?: Partial<Guards>; size?: RunSize }): Promise<FlowValidation> =>
       this.request<FlowValidation>("POST", "/flows/validate", opts),
     /**
+     * Opens an app connection (a remote MCP server) the way a run would, with
+     * a saved secret's name as its key, and lists the tools an agent would
+     * get. Nothing is saved. ok is false, with problem, when it can't be opened.
+     */
+    checkApp: (app: { url: string; key?: string; header?: string; name?: string }): Promise<{ ok: boolean; app: string; tools: { name: string; tool: string; description: string; readOnly: boolean }[]; notes: string[]; problem: string | null }> =>
+      this.request("POST", "/flows/apps/check", { app }),
+    /**
      * Drafts a flow from plain words, like "Every morning, summarize the news
      * about our competitors and ask me before posting it". Claude drafts it with
      * your own saved Claude key (ANTHROPIC_API_KEY first, or name one in key),
@@ -1513,7 +1580,8 @@ export class Sandboxes {
     triggers: async (id: string): Promise<FlowTrigger[]> =>
       (await this.request<{ triggers: FlowTrigger[] }>("GET", `/flows/${enc(id)}/triggers`)).triggers,
     /**
-     * Adds a trigger, up to 10 a flow: a webhook, a schedule or GitHub events.
+     * Adds a trigger, up to 10 a flow: a webhook, a schedule, GitHub events,
+     * a form, an email address or a Slack message.
      * secret is in this answer only: the webhook's token (send it in
      * X-QR-Token), or the secret for GitHub's webhook form. Triggers need Pay
      * as you go with a card; otherwise 402 card_required.
