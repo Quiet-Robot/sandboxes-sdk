@@ -312,6 +312,22 @@ def cmd_usage(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ai_usage(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.ai_key_usage(days=a.days, key=a.key)
+    money = lambda n: "$0" if not n else (f"${n:.4f}" if n < 0.01 else f"${n:.3f}" if n < 1 else f"${n:.2f}")
+    lines = [f"Your AI keys, {r['from']} to {r['to']}: {money(r['total']['usd'])} estimated, {r['total']['requests']} calls"]
+    for k in r["keys"]:
+        lines.append(f"  {k['key']}  {money(k['total']['usd'])}")
+        for s in k["bySource"]:
+            tokens = s["tokensIn"] + s["tokensOut"] + s["cacheRead"] + s["cacheWrite"]
+            lines.append(f"    {s['label']:<18} {s['requests']:>6} calls  {tokens:>10} tokens  {money(s['usd'])}")
+    if not r["keys"]:
+        lines.append("  No calls with your AI keys in this window.")
+    lines.append("Estimated at list price; your provider's bill is the record.")
+    _print(a, r, "\n".join(lines))
+    return 0
+
+
 def cmd_logs(qr: Sandboxes, a: argparse.Namespace) -> int:
     e = qr.execution(a.execution)
     if e["status"] != "running" or not a.follow:
@@ -1254,6 +1270,9 @@ def parser() -> argparse.ArgumentParser:
     au.add_argument("id", nargs="?")
     au.add_argument("--limit", type=int)
     add("usage", cmd_usage, "show this month's usage and limits").add_argument("--days", type=int)
+    aiu = add("ai-usage", cmd_ai_usage, "show what your own Claude and OpenAI keys were used for, and the estimated cost")
+    aiu.add_argument("--days", type=int, help="1 to 400, default 30")
+    aiu.add_argument("--key", help="one key, by its secret name")
     add("templates", cmd_templates, "list our templates and yours")
     tb = add("template-build", cmd_template_build, "build (or rebuild) your own template from a Dockerfile", ["build"])
     tb.add_argument("name")

@@ -265,7 +265,8 @@ if (job) {
   for a throwaway one that is deleted when it stops. Take a snapshot to keep
   files longer.
 - Account: `qr.snapshots()`, `qr.deleteSnapshot(id)`, `qr.reservations()`,
-  `qr.usage(days)`, `qr.audit()`, `qr.secrets`, `qr.volumes`, `qr.webhooks`.
+  `qr.usage(days)`, `qr.aiKeyUsage({ days, key })` (what your own Claude and OpenAI
+  keys were used for), `qr.audit()`, `qr.secrets`, `qr.volumes`, `qr.webhooks`.
 - Templates: start from one of ours with `template: "code-interpreter"` (or
   `browser`, `desktop`, `coding-agent`, `fullstack-js`, `go`, `rust`,
   `postgres`), or build your own from a Dockerfile:

@@ -93,6 +93,7 @@ and run the tests".
 | `resize_sandbox` | More or fewer vCPUs or memory, running or paused: a copy at the new size replaces it |
 | `pause_sandbox` / `resume_sandbox` | Freezes it (paused time isn't billed) and picks up again |
 | `sandbox_report` | What happened in a sandbox, from its audit log: approvals, hosts reached and blocked, files, timeline |
+| `ai_key_usage` | What your own Claude and OpenAI keys were used for (Playground, flow drafting, sandboxes, hosted Kip): calls, tokens and estimated cost by key, use, model and day |
 | `destroy_sandbox` | Deletes it |
 | `list_channels` | Your channels: message queues sandboxes use to pass work and results to each other |
 | `send_message` / `read_messages` | Sends a message (text or JSON, up to 64 KB) to a channel, or reads its messages after a number, waiting up to 25 s for one |

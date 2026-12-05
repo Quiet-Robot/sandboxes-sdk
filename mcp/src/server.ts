@@ -285,6 +285,27 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "ai_key_usage",
+    {
+      title: "Report on your own AI keys",
+      description:
+        "What the organization's own Claude and OpenAI keys were used for: every call made or passed on with one (Agent Playground steps, flow drafting, sandboxes, hosted Kip), by key, where it was used, model and day, with tokens (cache reads and writes too) and the cost estimated at list price. The provider bills the key, not Quiet Robot.",
+      inputSchema: {
+        days: z.number().int().min(1).max(400).optional().describe("How many days back, today included (default 30)"),
+        key: z.string().optional().describe("One key, by its secret name"),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        return json(await qr().aiKeyUsage({ days: a.days, key: a.key }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "sandbox_report",
     {
       title: "Report on a sandbox",
