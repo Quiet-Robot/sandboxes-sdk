@@ -813,6 +813,9 @@ export interface RunSize {
   memoryMb?: number;
 }
 
+/** A recipe's level. */
+export type RecipeLevel = "everyday" | "advanced";
+
 /** A recipe: a ready-made flow to start from. */
 export interface Recipe {
   id: string;
@@ -820,7 +823,11 @@ export interface Recipe {
   /** Its shape in a few words, like "a loop". */
   shape?: string;
   description?: string;
-  category?: "Coding" | "Data" | "Evals" | "Safety" | (string & {});
+  category?: "Coding" | "Data" | "Evals" | "Safety" | "Research" | "Customers" | "Office" | (string & {});
+  /** "everyday" for office work that needs no code, "advanced" for engineers. */
+  level?: RecipeLevel;
+  /** True when it needs a Claude key saved on the Secrets page. */
+  needsKey?: boolean;
   icon?: string;
   graph: Graph;
   guards: Guards;
@@ -1210,7 +1217,9 @@ export class Sandboxes {
 
   /** Recipes: ready-made flows to start from, by category, each with its default guards. */
   readonly recipes = {
-    list: async (): Promise<Recipe[]> => (await this.request<{ recipes: Recipe[] }>("GET", "/recipes")).recipes,
+    /** Every recipe, or one level: list({ level: "everyday" }). */
+    list: async (opts: { level?: RecipeLevel } = {}): Promise<Recipe[]> =>
+      (await this.request<{ recipes: Recipe[] }>("GET", opts.level ? `/recipes?level=${enc(opts.level)}` : "/recipes")).recipes,
     get: (id: string): Promise<Recipe> => this.request<Recipe>("GET", `/recipes/${enc(id)}`),
   };
 

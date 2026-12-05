@@ -128,6 +128,9 @@ test("recipes.list and recipes.get", async () => {
   assert.equal(r.category, "Coding");
   assert.equal(r.guards.maxLoops, 5);
   assert.deepEqual(calls.at(-1), { method: "GET", path: "/recipes", query: "", body: undefined, auth: "Bearer qr_test" });
+  await client.recipes.list({ level: "everyday" });
+  assert.equal(calls.at(-1).path, "/recipes");
+  assert.equal(calls.at(-1).query, "?level=everyday");
   assert.equal((await client.recipes.get("fix-until-pass")).name, "Fix until tests pass");
   assert.equal(calls.at(-1).path, "/recipes/fix-until-pass");
   await assert.rejects(client.recipes.get("nope"), (e) => e instanceof SandboxesError && e.status === 404 && e.code === "not_found");

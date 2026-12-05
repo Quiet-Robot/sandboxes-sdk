@@ -60,6 +60,8 @@ def test_recipes_list_and_get(api, qr):
     assert r["id"] == "fix-until-pass" and r["category"] == "Coding" and r["guards"]["maxLoops"] == 5
     assert qr.recipes.get("fix-until-pass")["graph"]["start"] == "test"
     assert api.calls[-2:] == [("GET", "/recipes"), ("GET", "/recipes/fix-until-pass")]
+    qr.recipes.list(level="advanced")
+    assert api.calls[-1][1].startswith("/recipes")
     with pytest.raises(SandboxesError) as err:
         qr.recipes.get("nope")
     assert err.value.status == 404 and err.value.code == "not_found"
@@ -167,6 +169,9 @@ def test_cli_recipes_list(env, capsys):
     assert "fix-until-pass" in out and "Coding" in out and "Test, fix, test again." in out and "5 loops, 300 s, $0.25" in out
     assert main(["recipes", "list", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)[0]["id"] == "fix-until-pass"
+    assert main(["recipes", "list", "--level", "advanced"]) == 0
+    with pytest.raises(SystemExit):
+        main(["recipes", "list", "--level", "expert"])
 
 
 def test_cli_flows_create_list_get_delete(env, tmp_path, capsys):
