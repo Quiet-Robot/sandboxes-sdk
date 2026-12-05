@@ -281,7 +281,11 @@ if (job) {
   that open the recipe in their Playground.
 - Templates: start from one of ours with `template: "code-interpreter"` (or
   `browser`, `desktop`, `coding-agent`, `fullstack-js`, `go`, `rust`,
-  `postgres`), or build your own from a Dockerfile:
+  `postgres`, `github-runner`, `agent-frameworks`, `documents`,
+  `browser-agent`, `mcp-toolbox`, `reverse-engineering`), or build your own
+  from a Dockerfile. `reverse-engineering` has REA and Ghidra for taking apart
+  a program you don't trust, and starts with only the AI providers' APIs
+  allowed unless you pass `egress`. Build your own:
   `await qr.createTemplate({ name: "my-agent", dockerfile })` waits for the
   build; also `qr.templates()`, `qr.template(name)`, `qr.rebuildTemplate()`,
   `qr.updateTemplate()`, `qr.deleteTemplate()`, `qr.templateBuild(id)`.

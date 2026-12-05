@@ -48,7 +48,10 @@ The home folder is `/home/sandbox`; relative paths are inside it.
 Call `list_templates` (or `qr templates`) when unsure. Ours: `base` (default),
 `minimal`, `code-interpreter` (Python data stack), `browser` (Chromium and
 Playwright), `desktop` (a graphical desktop), `coding-agent`, `fullstack-js`,
-`go`, `rust`, `postgres`. The organization may have its own templates too.
+`go`, `rust`, `postgres`, `github-runner`, `agent-frameworks`, `documents`,
+`browser-agent`, `mcp-toolbox`, and `reverse-engineering` (REA and Ghidra, to
+take apart an untrusted program; starts with only the AI providers' APIs
+allowed). The organization may have its own templates too.
 Starting from the right template beats installing everything yourself.
 
 ## Network
