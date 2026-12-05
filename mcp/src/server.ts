@@ -757,6 +757,47 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "ask_for_help",
+    {
+      title: "Ask a person for help with the browser",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      description:
+        "When the sandbox's Quiet Robot Agent Browser meets a CAPTCHA, a sign-in step or anything else only a person should do, ask for help instead of trying to get around it. The people who get approval emails are told; one opens the live view, takes control, does it, hands back and presses Done. Returns the request at once (status open); then call check_help with its id to wait. Asking again while one is open returns the open one. A request nobody answers expires after 30 minutes.",
+      inputSchema: {
+        sandboxId: sid,
+        reason: z.enum(["captcha", "sign_in", "other"]).optional().describe("What it's stuck on (default captcha)"),
+        message: z.string().max(500).optional().describe("A short note for the person"),
+        url: z.string().optional().describe("The page it's stuck on (the email shows only its host)"),
+      },
+    },
+    async (a) => {
+      try {
+        return json(await (await sandbox(a.sandboxId)).askForHelp({ reason: a.reason, message: a.message, url: a.url, waitMs: 0 }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "check_help",
+    {
+      title: "Wait for a person's help",
+      annotations: { readOnlyHint: true },
+      description:
+        "Waits up to 55 seconds for a person to finish a help request from ask_for_help, and returns it. status done: carry on (the page is past the check; read their note). open: call again. cancelled or expired: nobody helped, so stop or try another way.",
+      inputSchema: { sandboxId: sid, helpId: z.string().describe("The id ask_for_help returned"), waitSeconds: z.number().int().min(0).max(55).optional().describe("Default 55") },
+    },
+    async (a) => {
+      try {
+        return json(await (await sandbox(a.sandboxId)).help(a.helpId, a.waitSeconds ?? 55));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "list_browser_logins",
     {
       title: "List saved logins",
