@@ -180,6 +180,7 @@ def _create(qr: Sandboxes, a: argparse.Namespace) -> Sandbox:
         channels=a.channel,
         ephemeral=a.ephemeral or None,
         auto_pause_sec=a.auto_pause,
+        browser_login=a.login,
     )
     return sbx
 
@@ -643,6 +644,20 @@ def cmd_volumes(qr: Sandboxes, a: argparse.Namespace) -> int:
     rows = qr.volumes()
     text = "\n".join(f"{v['id']:<24} {v['name']:<20} {(v.get('sizeBytes') or 0) / 1e6:.1f} MB" for v in rows)
     _print(a, rows, text or "No volumes.")
+    return 0
+
+
+def cmd_logins(qr: Sandboxes, a: argparse.Namespace) -> int:
+    """Saved logins for the Quiet Robot Agent Browser. People sign in on the dashboard's Saved logins page."""
+    if a.action == "add":
+        r = qr.create_browser_login(a.name, a.sites)
+        _print(a, r, f"added {r['name']}: sign in on the dashboard's Saved logins page, then qr create --template browser-agent --login {r['name']}")
+    elif a.action == "rm":
+        _print(a, qr.delete_browser_login(a.name), f"deleted {a.name}")
+    else:
+        rows = qr.browser_logins()
+        text = "\n".join(f"{l['name']:<20} {'signed in' if l.get('signedIn') else 'not signed in yet':<18} {', '.join(l.get('sites') or [])}" for l in rows)
+        _print(a, rows, text or "No saved logins. Add one on the dashboard's Saved logins page, or: qr logins add NAME SITE")
     return 0
 
 
@@ -1118,6 +1133,11 @@ def parser() -> argparse.ArgumentParser:
         # Saved is the default now; the old flag still works and changes nothing.
         c.add_argument("--durable", action="store_true", help=argparse.SUPPRESS)
         c.add_argument("--auto-pause", type=int, metavar="SECONDS", help="pause after this many idle seconds")
+        c.add_argument(
+            "--login",
+            metavar="NAME",
+            help="a saved login: the Quiet Robot Agent Browser starts signed in (template browser-agent or browser; see qr logins)",
+        )
 
     create_args(add("create", cmd_create, "start a sandbox"))
 
@@ -1250,6 +1270,14 @@ def parser() -> argparse.ArgumentParser:
     m.add_argument("id")
     m.add_argument("--hours", type=int)
     add("volumes", cmd_volumes, "list volumes")
+
+    lg = add("logins", cmd_logins, "saved logins for the Quiet Robot Agent Browser: list, add, rm")
+    lga = lg.add_subparsers(dest="action")
+    lgadd = lga.add_parser("add", help="add an empty saved login, then sign in on the dashboard", parents=[common])
+    lgadd.add_argument("name")
+    lgadd.add_argument("sites", nargs="+", metavar="SITE", help="websites it is for, like app.acme.com")
+    lgrm = lga.add_parser("rm", help="delete a saved login", parents=[common])
+    lgrm.add_argument("name")
 
     chp = sub.add_parser(
         "channels",

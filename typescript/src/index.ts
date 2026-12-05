@@ -317,6 +317,23 @@ export class Channels {
   }
 }
 
+/** A saved login for the Quiet Robot Agent Browser. */
+export interface BrowserLoginInfo {
+  id: string;
+  name: string;
+  /** The websites it is for. */
+  sites: string[];
+  /** Someone has signed in and saved it. */
+  signedIn: boolean;
+  sizeBytes: number;
+  savedAt: string | null;
+  savedBy: string | null;
+  lastUsedAt: string | null;
+  /** Sandboxes started with it. */
+  uses: number;
+  createdAt: string;
+}
+
 export interface VolumeInfo {
   id: string;
   name: string;
@@ -493,6 +510,12 @@ export interface CreateOptions {
   metadata?: Record<string, string>;
   /** Folders kept between sandboxes: a volume id or name, and a folder in /home/sandbox. */
   volumes?: { id?: string; name?: string; path: string }[];
+  /**
+   * A saved login, by name or id: the Quiet Robot Agent Browser starts already
+   * signed in to its sites. Needs template "browser-agent" or "browser". Any
+   * number of sandboxes can use one login at once; each gets its own copy.
+   */
+  browserLogin?: string;
   /** A first command to run as soon as the sandbox is up, in the same request. Its result is in sandbox.info.run. */
   run?: { cmd: string; cwd?: string; env?: Record<string, string>; timeoutMs?: number; background?: boolean };
 }
@@ -1332,6 +1355,23 @@ export class Sandboxes {
     create: (name: string): Promise<VolumeInfo> => this.request<VolumeInfo>("POST", "/volumes", { name }),
     get: (id: string): Promise<VolumeInfo> => this.request<VolumeInfo>("GET", `/volumes/${enc(id)}`),
     delete: (id: string): Promise<VolumeInfo> => this.request<VolumeInfo>("DELETE", `/volumes/${enc(id)}`),
+  };
+
+  /**
+   * Saved logins for the Quiet Robot Agent Browser. A person signs in once
+   * (startSignIn, then save), and sandboxes created with { browserLogin } start
+   * signed in. The cookies and site storage are never returned.
+   */
+  readonly browserLogins = {
+    list: async (): Promise<BrowserLoginInfo[]> => (await this.request<{ logins: BrowserLoginInfo[] }>("GET", "/browser-logins")).logins,
+    create: (name: string, sites: string[]): Promise<BrowserLoginInfo> => this.request<BrowserLoginInfo>("POST", "/browser-logins", { name, sites }),
+    get: (id: string): Promise<BrowserLoginInfo> => this.request<BrowserLoginInfo>("GET", `/browser-logins/${enc(id)}`),
+    update: (id: string, opts: { sites: string[] }): Promise<BrowserLoginInfo> => this.request<BrowserLoginInfo>("PATCH", `/browser-logins/${enc(id)}`, opts),
+    delete: (id: string): Promise<BrowserLoginInfo> => this.request<BrowserLoginInfo>("DELETE", `/browser-logins/${enc(id)}`),
+    /** Starts a 30-minute browser sandbox open at the site (or url). Sign in from its live view, then call save with its id. */
+    startSignIn: (id: string, opts: { url?: string } = {}): Promise<SandboxInfo> => this.request<SandboxInfo>("POST", `/browser-logins/${enc(id)}/sign-in`, opts),
+    /** Saves what a running sandbox's browser is signed in to, replacing the saved copy. */
+    save: (id: string, sandboxId: string): Promise<BrowserLoginInfo> => this.request<BrowserLoginInfo>("POST", `/browser-logins/${enc(id)}/save`, { sandboxId }),
   };
 
   /** Lifecycle events sent to your own URLs, signed the Standard Webhooks way. Check them with verifyWebhook(). */

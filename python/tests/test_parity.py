@@ -69,3 +69,24 @@ def test_policy_outbound_audit_clone() -> None:
         ("GET", "/audit?limit=3", {}),
         ("POST", "/sandboxes/sbx_1/clone", {"count": 2, "name": "try"}),
     ]
+
+
+def test_browser_logins() -> None:
+    qr, calls = client()
+    qr.request = lambda m, p, b=None, **_: (calls.append((m, p, {k: v for k, v in (b or {}).items() if v is not None})), {"logins": [], "id": "sbx_1", "status": "running"})[1]  # type: ignore[method-assign]
+    qr.browser_logins()
+    qr.create_browser_login("acme-crm", ["app.acme.com"])
+    qr.update_browser_login("acme-crm", ["app.acme.com", "login.acme.com"])
+    qr.start_browser_login_sign_in("acme-crm", url="https://app.acme.com/login")
+    qr.save_browser_login("acme-crm", "sbx_1")
+    qr.delete_browser_login("acme-crm")
+    qr.create(template="browser-agent", browser_login="acme-crm")
+    assert calls == [
+        ("GET", "/browser-logins", {}),
+        ("POST", "/browser-logins", {"name": "acme-crm", "sites": ["app.acme.com"]}),
+        ("PATCH", "/browser-logins/acme-crm", {"sites": ["app.acme.com", "login.acme.com"]}),
+        ("POST", "/browser-logins/acme-crm/sign-in", {"url": "https://app.acme.com/login"}),
+        ("POST", "/browser-logins/acme-crm/save", {"sandboxId": "sbx_1"}),
+        ("DELETE", "/browser-logins/acme-crm", {}),
+        ("POST", "/sandboxes", {"template": "browser-agent", "browserLogin": "acme-crm"}),
+    ]

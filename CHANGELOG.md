@@ -12,6 +12,15 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## 0.3.1
 
+### Saved logins for the Quiet Robot Agent Browser
+- `create({ template: "browser-agent", browserLogin: "acme-crm" })` (Python
+  `browser_login=`, CLI `qr create --template browser-agent --login acme-crm`)
+  starts the browser already signed in to a website a person signed in to once.
+  Any number of sandboxes can use one login at once.
+- `qr.browserLogins` (TypeScript: list, create, get, update, delete, startSignIn,
+  save) and the matching Python methods; `qr logins`, `qr logins add`, `qr logins rm`.
+- MCP: `create_sandbox` takes `browserLogin`; new `list_browser_logins`.
+
 ### Code editor
 - `sandbox.openEditor()` (TypeScript), `sandbox.open_editor()` (Python) and
   `qr editor <id>` open a sandbox's code editor and return a private link: files,
