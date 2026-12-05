@@ -371,6 +371,25 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "check_sandbox",
+    {
+      title: "Check a sandbox's health",
+      description:
+        "Runs a running sandbox's health check now: its clock is right, its workdir can be written, and how much disk and memory is left. ok is false only when a hard check failed. Forks and resumes already run it before handing a sandbox over.",
+      inputSchema: { sandboxId: z.string().optional().describe("Defaults to the current sandbox") },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        if (!a.sandboxId && !(await load())) return text("No current sandbox.", true);
+        return json(await (await sandbox(a.sandboxId)).check());
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "sandbox_report",
     {
       title: "Report on a sandbox",
