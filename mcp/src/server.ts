@@ -14,7 +14,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CommandDeniedError, type Execution, type FlowDocument, type Run, Sandbox, Sandboxes, SandboxesError } from "@quietrobot/sandboxes";
 import { z } from "zod";
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.3.2";
 const MAX = 30_000;
 
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -364,6 +364,25 @@ export function createServer(opts: ServerOptions = {}) {
           if (!c.info.durable) started.set(c.id, c);
         }
         return json({ sourceId: s.id, ids: r.sandboxes.map((c) => c.id), errors: r.errors, freezeMs: r.freezeMs });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "check_sandbox",
+    {
+      title: "Check a sandbox's health",
+      description:
+        "Runs a running sandbox's health check now: its clock is right, its workdir can be written, and how much disk and memory is left. ok is false only when a hard check failed. Forks and resumes already run it before handing a sandbox over.",
+      inputSchema: { sandboxId: z.string().optional().describe("Defaults to the current sandbox") },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        if (!a.sandboxId && !(await load())) return text("No current sandbox.", true);
+        return json(await (await sandbox(a.sandboxId)).check());
       } catch (e) {
         return failure(e);
       }

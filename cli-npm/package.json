@@ -1,6 +1,6 @@
 {
   "name": "@quietrobot/cli",
-  "version": "0.3.0",
+  "version": "0.3.2",
   "description": "qr, the Quiet Robot command line: sandboxes, flows, secrets and approvals from your terminal",
   "keywords": ["sandbox", "ai-agents", "cli", "quietrobot", "qr"],
   "homepage": "https://quietrobot.ai/docs/sandboxes/cli",
