@@ -155,6 +155,17 @@ export interface OutputChunk {
   timedOut: boolean;
 }
 
+/** Calls made with your own AI key and their likely cost. usd is estimated at list price; your provider's bill is the record. */
+export type AiUse = { requests: number; failed: number; tokensIn: number; tokensOut: number; cacheRead: number; cacheWrite: number; usd: number };
+/** GET /usage/ai-keys. source: playground, flow_draft, sandbox or kip. */
+export type AiKeyUsage = {
+  from: string;
+  to: string;
+  total: AiUse;
+  keys: { key: string; keyRef: string; provider: string; total: AiUse; bySource: (AiUse & { source: string; label: string })[]; byModel: (AiUse & { model: string })[] }[];
+  days: (AiUse & { day: string })[];
+};
+
 export interface AuditEvent {
   seq: number;
   sandboxId: string | null;
@@ -1283,6 +1294,17 @@ export class Sandboxes {
   /** This month's usage and limits, or the last `days` days. */
   async usage(days?: number): Promise<Record<string, unknown>> {
     return this.request("GET", `/usage${query({ days })}`);
+  }
+
+  /**
+   * What your own AI keys (Claude, OpenAI) were used for: every call Quiet Robot
+   * made or passed on with one (Playground steps, flow drafting, sandboxes,
+   * hosted Kip), by key, where it was used, model and day, with tokens (cache
+   * reads and writes too) and the cost estimated at list price. `days`: 1 to
+   * 400 (default 30); `key`: one key by its secret name.
+   */
+  async aiKeyUsage(opts: { days?: number; key?: string } = {}): Promise<AiKeyUsage> {
+    return this.request("GET", `/usage/ai-keys${query({ days: opts.days, key: opts.key })}`);
   }
 
   async audit(opts: { before?: number; limit?: number; action?: string } = {}): Promise<AuditEvent[]> {

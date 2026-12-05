@@ -93,6 +93,7 @@ and run the tests".
 | `resize_sandbox` | More or fewer vCPUs or memory, running or paused: a copy at the new size replaces it |
 | `pause_sandbox` / `resume_sandbox` | Freezes it (paused time isn't billed) and picks up again |
 | `sandbox_report` | What happened in a sandbox, from its audit log: approvals, hosts reached and blocked, files, timeline |
+| `ai_key_usage` | What your own Claude and OpenAI keys were used for (Playground, flow drafting, sandboxes, hosted Kip): calls, tokens and estimated cost by key, use, model and day |
 | `destroy_sandbox` | Deletes it |
 | `list_recipes` | Agent Playground recipes: ready-made flows to start from, with their default guards |
 | `list_flows` / `get_flow` | Your saved Playground flows; one as flow JSON (`{name, graph, guards, layout}`), the same document the Playground's JSON editor shows |

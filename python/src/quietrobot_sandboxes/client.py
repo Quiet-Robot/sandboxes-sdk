@@ -755,6 +755,13 @@ class Sandboxes:
         """This month's usage and limits, or the last `days` days."""
         return self.request("GET", "/usage" + (f"?days={int(days)}" if days else ""))
 
+    def ai_key_usage(self, days: Optional[int] = None, key: Optional[str] = None) -> Json:
+        """What your own AI keys (Claude, OpenAI) were used for: every call made or passed on
+        with one, by key, where it was used, model and day, with tokens (cache reads and writes
+        too) and the cost estimated at list price. `days`: 1 to 400 (default 30); `key`: one key."""
+        q = urllib.parse.urlencode({k: v for k, v in {"days": days, "key": key}.items() if v is not None})
+        return self.request("GET", "/usage/ai-keys" + (f"?{q}" if q else ""))
+
     # -- templates -------------------------------------------------------
 
     def templates(self) -> Json:
