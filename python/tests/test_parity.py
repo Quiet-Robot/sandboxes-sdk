@@ -81,6 +81,7 @@ def test_browser_logins() -> None:
     qr.save_browser_login("acme-crm", "sbx_1")
     qr.delete_browser_login("acme-crm")
     qr.create(template="browser-agent", browser_login="acme-crm")
+    qr.create(template="browser-agent", browser={"mode": "chrome", "timezone": "Europe/Berlin"})
     assert calls == [
         ("GET", "/browser-logins", {}),
         ("POST", "/browser-logins", {"name": "acme-crm", "sites": ["app.acme.com"]}),
@@ -89,6 +90,7 @@ def test_browser_logins() -> None:
         ("POST", "/browser-logins/acme-crm/save", {"sandboxId": "sbx_1"}),
         ("DELETE", "/browser-logins/acme-crm", {}),
         ("POST", "/sandboxes", {"template": "browser-agent", "browserLogin": "acme-crm"}),
+        ("POST", "/sandboxes", {"template": "browser-agent", "browser": {"mode": "chrome", "timezone": "Europe/Berlin"}}),
     ]
 
 
@@ -108,3 +110,13 @@ def test_browser_login_vault() -> None:
         ("POST", "/sandboxes/sbx_1/browser-fill", {"login": "acme-crm", "submit": True}),
         ("POST", "/sandboxes/sbx_1/browser-fill", {"login": "acme-crm", "submit": False}),
     ]
+
+
+def test_cli_chrome_flags() -> None:
+    from quietrobot_sandboxes.cli import _browser
+    import argparse
+
+    ns = lambda **k: argparse.Namespace(**{"chrome": False, "browser_timezone": None, "browser_locale": None, "browser_screen": None, **k})
+    assert _browser(ns()) is None
+    assert _browser(ns(chrome=True)) == {"mode": "chrome"}
+    assert _browser(ns(browser_locale="de-DE", browser_screen="1440x900")) == {"mode": "chrome", "locale": "de-DE", "screen": "1440x900"}

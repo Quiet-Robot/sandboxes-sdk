@@ -18,6 +18,11 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
   `qr.browserLogins.setCredentials/clearCredentials` (Python
   `set_browser_login_credentials`, CLI `qr logins vault NAME`, which asks for
   the password instead of taking it as an argument). MCP: `fill_login`.
+- Chrome mode: `create({ template: "browser-agent", browser: { mode: "chrome" } })`
+  (Python `browser=`, CLI `qr create --template browser-agent --chrome`) runs the
+  browser as a normal Chrome, with the time zone, language and screen of the
+  region it runs in, or the `timezone`, `locale` and `screen` you give
+  (`--timezone`, `--locale`, `--screen`). MCP: `create_sandbox` takes `browser`.
 
 ### Code editor
 - `sandbox.openEditor()` (TypeScript), `sandbox.open_editor()` (Python) and
