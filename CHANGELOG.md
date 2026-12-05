@@ -1,0 +1,54 @@
+# Changelog
+
+Every package in this repository ships at one version (see [RELEASING.md](RELEASING.md)).
+
+## 0.3.0
+
+### Agent Playground: flows and runs
+- Graphs and runs in both SDKs and the `qr` CLI: run a graph on real sandboxes
+  that stops itself at its guards (loops, time, spend), follow it step by step,
+  cancel it. LangGraph executions report as runs with the same server-side guards.
+- Saved flows: create, update, delete, versions, restore, export, the flow JSON
+  schema and `validate` (the same checks as a run). `qr flows validate|export|update`.
+- `flows.draft`: describe a flow in plain words and get it drafted with your own
+  saved Claude key. `qr flows draft`, MCP `draft_flow`. Plain-words conditions in flow types.
+- Flow input files (`graph.files`), run results, `get_run_file`.
+- Agent tools by their Claude Code names, permission modes, retries, flow
+  instructions and run webhook events.
+- Flow triggers: a webhook, a schedule or GitHub events start a flow on its own
+  (`flows.triggers/addTrigger/updateTrigger/deleteTrigger`).
+- Recipes: `everyday` and `advanced` levels (`recipes.list({ level })`,
+  `qr recipes list --level`), and `links` that open a recipe in a person's
+  Playground (`open`, `simulate`, `run`).
+- Runs: pin and unpin (`runs.pin/unpin`, MCP `pin_run`), result links and live
+  previews (`runs.link/unlink/preview`, MCP `run_link`, `open_run_preview`).
+
+### Sandboxes
+- Channels: messages between sandboxes and your code (`qr.channels`,
+  `qr channels`, MCP `list_channels`, `send_message`, `read_messages`, `take_message`).
+- Live clone: `sbx.clone()` starts running copies with memory and programs as
+  they are this instant (`qr clone`, MCP `clone_sandbox`).
+- GitHub Actions runner pools: `githubRunners` / `github_runners`, and a guide
+  in [runners/](runners/README.md).
+- `policy()` reads your organization's rules (`qr policy`, MCP `get_policy`);
+  `outboundCheck()` reads your outbound check.
+- Default size is 1 vCPU and 2 GB; anything `qr create` leaves out of the
+  network comes from your organization's default on the Policies page.
+
+### Keys, usage and storage
+- Call rules and budgets for stored keys; `secrets roll` and `secrets test`.
+- AI key usage: `aiKeyUsage` / `ai_key_usage`, `qr ai-usage`, MCP `ai_key_usage`.
+- `storage()`: everything you store with its monthly cost (MCP `storage_report`).
+
+### qr CLI
+- `qr login`, approvals, and one-command installs (`install.sh`, `install.ps1`).
+- New npm package `@quietrobot/cli`: `npx @quietrobot/cli` downloads the matching `qr` binary.
+- The command reference is generated from the CLI's own parser.
+
+### Templates and samples
+- Prompt caching in the sample agent templates.
+
+### Fixes
+- Python: `qr.audit()` works again (it sat on the wrong class), so `qr audit`
+  without a sandbox id lists the organization's log.
+- MCP: `createServer` returns `{ server, cleanup }` (README corrected).
