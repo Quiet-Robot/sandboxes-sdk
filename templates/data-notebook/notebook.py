@@ -76,6 +76,8 @@ try:
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",
         max_iterations=30,
+        # Cache the conversation so far: each turn pays full price only for what is new.
+        cache_control={"type": "ephemeral"},
         system=(
             "You are a data analyst working in a Python notebook. "
             f"The file is /home/sandbox/data/{name}. Load it, check its shape and types, then answer the question. "
