@@ -24,6 +24,7 @@ Every other tool is in [plugin/](plugin/README.md).
 | Agent framework tools (Vercel AI SDK, OpenAI Agents SDK, LangChain, Mastra, ComputeSDK) | `npm install @quietrobot/sandboxes-ai` | [ai/](ai/README.md) |
 | LangGraph: a sandbox per node, approvals as graph interrupts, rewind on retry | `pip install langgraph-quietrobot` | [langgraph/](langgraph/README.md) |
 | GitHub Action | `uses: Quiet-Robot/sandboxes-sdk/action@v0` | [action/](action/README.md) |
+| GitHub Actions runners | `runs-on: quietrobot` | [runners/](runners/README.md) |
 | Starter templates: coding agent, browser agent, data notebook | copy a folder | [templates/](templates/) |
 
 You need an API key: sign in at [quietrobot.ai/app](https://quietrobot.ai/app),
@@ -101,6 +102,7 @@ Set `QR_API_KEY` instead of `E2B_API_KEY`. Covered: `Sandbox.create/connect/list
 | `.claude-plugin/`, `.cursor-plugin/`, `.agents/plugins/`, `gemini-extension.json` | Marketplace and extension files that point at `plugin/`, so the repository installs in one step |
 | `ai/` | The `@quietrobot/sandboxes-ai` framework tools |
 | `action/` | The GitHub Action |
+| `runners/` | Run GitHub Actions jobs on Sandboxes: setup guide and an example workflow |
 | `templates/` | Starter projects |
 | `tests/` | Live tests against the real service (they need a key and create sandboxes) |
 | `scripts/` | Version, default address, kernel and release checks |
