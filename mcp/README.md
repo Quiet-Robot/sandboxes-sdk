@@ -165,8 +165,12 @@ name in `mcpClient`, in their metadata.
 
 ```ts
 import { createServer } from "@quietrobot/sandboxes-mcp";
-const server = createServer({ defaults: { region: "eu-frankfurt" } });
-// connect it to any transport from @modelcontextprotocol/sdk
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+
+const { server, cleanup } = createServer({ defaults: { region: "eu-frankfurt" } });
+await server.connect(new StdioServerTransport()); // or any other transport
+// cleanup() destroys the ephemeral sandboxes this server started
+process.on("SIGINT", async () => { await cleanup(); process.exit(0); });
 ```
 
 Licensed under Apache 2.0.
