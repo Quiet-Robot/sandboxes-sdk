@@ -337,9 +337,11 @@ class Flows:
             body["size"] = size
         return self._c.request("POST", "/flows/validate", body)
 
-    def check_app(self, url: str, *, key: Optional[str] = None, header: Optional[str] = None) -> Json:
+    def check_app(self, url: Optional[str] = None, *, key: Optional[str] = None, header: Optional[str] = None, kind: Optional[str] = None, account: Optional[str] = None) -> Json:
         """Opens an app connection (a remote MCP server) the way a run would, with a
         saved secret's name as its key, and lists the tools an agent would get.
+        For Quiet Robot's own Gmail app pass kind="gmail", account (the Gmail address)
+        and key (the saved app password's name); it signs in for real.
         Returns {"ok", "app", "tools", "notes", "problem"}. Nothing is saved."""
         return self._c.request("POST", "/flows/apps/check", {"app": {"url": url, "key": key, "header": header}})
 

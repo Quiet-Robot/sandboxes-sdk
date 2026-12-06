@@ -818,8 +818,12 @@ export interface FlowApp {
   id: string;
   /** What people see, like "Zapier". */
   name?: string;
-  /** The app's MCP server address, like "https://mcp.zapier.com/api/v1/connect". */
-  url: string;
+  /** The app's MCP server address, like "https://mcp.zapier.com/api/v1/connect". Not used for kind "gmail". */
+  url?: string;
+  /** "gmail": Quiet Robot's own Gmail app (tools gmail_find_emails, gmail_read_email, gmail_create_draft, gmail_send_email). `key` is then the saved app password and `account` the Gmail address; its allowed hosts must include imap.gmail.com and smtp.gmail.com. */
+  kind?: "gmail";
+  /** The Gmail address, for kind "gmail". */
+  account?: string;
   /** The saved secret sent as Authorization: Bearer <value>. Its allowed hosts must include the app's host. */
   key?: string;
   /** Send the key as it is in this header (like "X-Api-Key") instead of Authorization: Bearer. */
@@ -1548,7 +1552,7 @@ export class Sandboxes {
      * a saved secret's name as its key, and lists the tools an agent would
      * get. Nothing is saved. ok is false, with problem, when it can't be opened.
      */
-    checkApp: (app: { url: string; key?: string; header?: string; name?: string }): Promise<{ ok: boolean; app: string; tools: { name: string; tool: string; description: string; readOnly: boolean }[]; notes: string[]; problem: string | null }> =>
+    checkApp: (app: { url?: string; key?: string; header?: string; name?: string; kind?: "gmail"; account?: string }): Promise<{ ok: boolean; app: string; tools: { name: string; tool: string; description: string; readOnly: boolean }[]; notes: string[]; problem: string | null }> =>
       this.request("POST", "/flows/apps/check", { app }),
     /**
      * Drafts a flow from plain words, like "Every morning, summarize the news
