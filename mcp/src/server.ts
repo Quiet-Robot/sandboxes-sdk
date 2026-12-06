@@ -1103,9 +1103,12 @@ export function createServer(opts: ServerOptions = {}) {
       title: "Check an app connection",
       description:
         "Opens a remote MCP server (an app connection for a Playground agent step, like Zapier, GitHub, Linear or Stripe) the way a run would, with a saved secret from the organization's Secrets as its key, and lists the tools an agent would get as mcp__<app id>__<tool>. Nothing is saved. " +
-        "Then add it to the flow's graph.apps and name its id in an agent step's apps. The secret must list the server's host under its allowed hosts.",
+        "For Gmail send kind gmail, the Gmail address as account and the saved app password's name as key: it signs in for real and lists gmail_find_emails, gmail_read_email, gmail_create_draft and gmail_send_email. " +
+        "Then add it to the flow's graph.apps and name its id in an agent step's apps. The secret must list the server's host under its allowed hosts (Gmail: imap.gmail.com and smtp.gmail.com).",
       inputSchema: {
-        url: z.string().describe("The MCP server's https address"),
+        url: z.string().optional().describe("The MCP server's https address (not used for kind gmail)"),
+        kind: z.enum(["gmail"]).optional().describe("gmail: Quiet Robot's own Gmail app, signed in with an app password"),
+        account: z.string().optional().describe("kind gmail: the Gmail address"),
         key: z.string().optional().describe("A saved secret's name (not its value)"),
         header: z.string().optional().describe("Send the key in this header as it is, like X-API-Key (default Authorization: Bearer)"),
       },
@@ -1113,7 +1116,7 @@ export function createServer(opts: ServerOptions = {}) {
     },
     async (a) => {
       try {
-        return json(await qr().flows.checkApp({ url: a.url, key: a.key, header: a.header }));
+        return json(await qr().flows.checkApp({ url: a.url, key: a.key, header: a.header, kind: a.kind, account: a.account }));
       } catch (e) {
         return failure(e);
       }
