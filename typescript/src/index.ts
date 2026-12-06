@@ -533,6 +533,7 @@ export interface CreateOptions {
    * How the Quiet Robot Agent Browser presents itself. { mode: "chrome" } runs
    * it as a person's Chrome, with the time zone, languages and screen of the
    * region its traffic leaves from unless given. Needs template "browser-agent" or "browser".
+   * Left out, "browser-agent" starts as Chrome and "browser" light; { mode: "light" } starts fastest.
    * residential: "de" sends its traffic out through a home internet connection
    * in that country ($12 per GB, Pay as you go).
    * signed: true signs its https requests with Quiet Robot's agent identity

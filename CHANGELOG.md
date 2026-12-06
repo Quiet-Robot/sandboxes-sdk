@@ -4,6 +4,12 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Browser agent starts as Chrome
+- A `browser-agent` sandbox now starts in Chrome mode when `browser` is left
+  out; `browser` (Bare Browser) stays on the light build. Ask for the fastest
+  start with `browser: { mode: "light" }` (Python `browser={"mode": "light"}`,
+  CLI `qr create --template browser-agent --light`).
+
 ### Error flows
 - `Graph.errorFlow`: another saved flow that starts when a run fails or a
   limit stops it, with the failed run, its step and why as `{{trigger}}`.
