@@ -62,3 +62,11 @@ jobs:
           python -m twine check --strict dist-lg/*
           /tmp/qr-venv/bin/pip install --quiet dist-lg/*.whl pytest
           /tmp/qr-venv/bin/python -m pytest -q python/tests langgraph/tests
+      - name: n8n nodes lint, build and pass their tests
+        working-directory: n8n
+        run: |
+          npm ci --no-audit --no-fund
+          npm run lint
+          npm run build
+          npm test
+          npm pack --dry-run
