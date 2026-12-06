@@ -4,6 +4,15 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Ultra CPU class
+- `cpuClass: "ultra"` (Python `cpu_class="ultra"`, CLI `--cpu-class ultra`,
+  MCP `create_sandbox` / `resize_sandbox`): dedicated vCPUs in `ca-quebec`,
+  1, 2, 4 or 8 vCPUs with 2 to 4 GB each, on plans that include Performance.
+  When no Ultra CPUs are free, the sandbox starts as Performance in
+  `us-virginia` and is billed as Performance; the returned `cpuClass` says
+  which it got. Refused until Ultra is offered. Sandboxes, forks and
+  resizes only: graph runs and GitHub runners stay Standard or Performance.
+
 ### Browser agent starts as Chrome
 - A `browser-agent` sandbox now starts in Chrome mode when `browser` is left
   out; `browser` (Bare Browser) stays on the light build. Ask for the fastest
