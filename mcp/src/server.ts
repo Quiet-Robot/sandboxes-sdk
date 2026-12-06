@@ -434,8 +434,8 @@ export function createServer(opts: ServerOptions = {}) {
             timezone: z.string().optional(),
             locale: z.string().optional(),
             screen: z.string().optional(),
-            proxy: z.string().optional().describe("A browser proxy's name (see list_browser_proxies): the browser's traffic leaves through it"),
-            residential: z.string().optional().describe("A country code like us or de: the browser's traffic leaves from a home internet connection there. $12 per GB, needs Pay as you go"),
+            proxy: z.string().optional().describe("A browser proxy's name (see list_browser_proxies): the browser's traffic leaves through it. Free to use"),
+            residential: z.string().optional().describe("A country code like us or de: the browser's traffic leaves from a home internet connection there. $12 per GB (about $0.012 per MB) used, needs Pay as you go"),
             signed: z.boolean().optional().describe("Sign the browser's https requests with Quiet Robot's agent identity, so sites that check can tell it's a known agent"),
           })
           .optional()
