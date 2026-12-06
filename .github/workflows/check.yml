@@ -56,6 +56,8 @@ jobs:
           /tmp/qr-venv/bin/pip install --quiet dist-py/*.whl
           /tmp/qr-venv/bin/qr --version
           /tmp/qr-venv/bin/python -c "import quietrobot_sandboxes as q; print(q.__version__)"
+      - name: The qr command reference still generates (every command has a group)
+        run: python scripts/cli-reference.py > /dev/null
       - name: LangGraph integration builds and its tests pass
         run: |
           python -m build langgraph --outdir dist-lg
