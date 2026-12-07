@@ -13,6 +13,11 @@ declare const process: { env: Record<string, string | undefined> } | undefined;
 
 /** The hosted service. Change it with scripts/set-sdk-base-url.sh so both SDKs stay in step. */
 export const DEFAULT_BASE_URL = "https://api.quietrobot.ai";
+/** This package's version, sent as the User-Agent (scripts/set-sdk-version.sh keeps it in step). */
+export const SDK_VERSION = "0.3.3";
+/** Browsers refuse a User-Agent from page code, so it is only sent from Node.js, Bun and Deno. */
+const USER_AGENT: Record<string, string> =
+  typeof (globalThis as { window?: unknown }).window === "undefined" ? { "User-Agent": `quietrobot-sandboxes-js/${SDK_VERSION}` } : {};
 
 /** Where preview URLs live until an API answer says otherwise. */
 export const DEFAULT_PREVIEW_DOMAIN = "quietrobot.dev";
@@ -1426,6 +1431,7 @@ export class Sandboxes {
       method,
       headers: {
         Authorization: `Bearer ${this.apiKey}`,
+        ...USER_AGENT,
         ...(body !== undefined && !isBytes ? { "Content-Type": "application/json" } : {}),
       },
       body: body === undefined ? undefined : isBytes ? (body as BodyInit) : JSON.stringify(body),
