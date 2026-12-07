@@ -4,6 +4,12 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Faster large file writes
+- `files.write` (Python `files.write`) sends a file over 8 MiB in parts of
+  8 MiB. A single request that large waited about 3 seconds on the way: a
+  10 MB write took about 7 s. A server or sandbox from before parts doesn't
+  echo the part's offset; then the file is sent whole, as before.
+
 ## 0.3.3
 
 ### Many sandboxes in one call

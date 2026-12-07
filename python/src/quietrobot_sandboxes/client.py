@@ -1471,6 +1471,10 @@ class Terminal(Process):
         self._client.request("POST", f"/executions/{_q(self.id)}/resize", {"cols": cols, "rows": rows})
 
 
+# Files larger than this are written in parts of this size (Files.write).
+FILE_PART = 8 * 1024 * 1024
+
+
 class Files:
     """Files inside a sandbox."""
 
@@ -1488,8 +1492,21 @@ class Files:
         return self.read(path).decode(encoding)
 
     def write(self, path: str, data: Union[str, bytes]) -> Json:
-        payload = data.encode() if isinstance(data, str) else data
-        return json.loads(self._s._client.request("PUT", self._p("", path), payload, raw=True))
+        """Writes a file, replacing it. A file over 8 MiB goes in parts of 8 MiB,
+        which is faster: a single request that large waits about 3 seconds on the
+        way. A server or sandbox from before parts doesn't echo the part's offset,
+        and has written that part as the whole file; then the file is sent whole."""
+        payload = data.encode() if isinstance(data, str) else bytes(data)
+        put = lambda at, body: json.loads(self._s._client.request("PUT", at, body, raw=True))
+        whole = self._p("", path)
+        if len(payload) <= FILE_PART:
+            return put(whole, payload)
+        res = put(f"{whole}&offset=0", payload[:FILE_PART])
+        if res.get("offset") != 0:
+            return put(whole, payload)
+        for o in range(FILE_PART, len(payload), FILE_PART):
+            res = put(f"{whole}&offset={o}", payload[o : o + FILE_PART])
+        return {"path": res["path"], "bytes": len(payload)}
 
     def remove(self, path: str) -> Json:
         return self._s._client.request("DELETE", self._p("", path))
