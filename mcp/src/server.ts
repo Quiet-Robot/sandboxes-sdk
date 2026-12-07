@@ -14,7 +14,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CommandDeniedError, type Execution, type FlowDocument, type Run, Sandbox, Sandboxes, SandboxesError } from "@quietrobot/sandboxes";
 import { z } from "zod";
 
-export const VERSION = "0.3.2";
+export const VERSION = "0.3.3";
 const MAX = 30_000;
 
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -407,83 +407,87 @@ export function createServer(opts: ServerOptions = {}) {
     },
   );
 
+  // What create_sandbox and create_sandboxes take, and the create options they make.
+  const createShape = {
+    name: z.string().optional(),
+    template: z.string().optional().describe("base (default), or one of ours: minimal, code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner, agent-frameworks, documents, browser-agent, mcp-toolbox, reverse-engineering. Or one of your own by name or id (see list_templates). reverse-engineering (REA and Ghidra, to take apart a program safely) starts with only the AI providers' APIs allowed unless you pass egress"),
+    cpus: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8), z.literal(16)]).optional().describe("vCPUs; the plan sets the maximum"),
+    memoryMb: z.number().int().optional().describe("Memory in MB, a multiple of 256 (default 2048)"),
+    cpuClass: z
+      .enum(["standard", "performance", "ultra"])
+      .optional()
+      .describe("standard (default), performance, or ultra (dedicated vCPUs in ca-quebec; starts as performance when none are free, and is refused unless your organization is offered it); the plan decides which you can use"),
+    timeoutSec: z.number().int().min(10).optional().describe("Session length in seconds"),
+    region: z.string().optional().describe("Region code, e.g. us-virginia or eu-frankfurt"),
+    egress: z.enum(["deny", "allowlist", "open"]).optional().describe("Network mode. Left out: your organization's default network from the Policies page"),
+    allow: z.array(z.string()).optional().describe("Domains, IPs or CIDR ranges to allow (allowlist mode)"),
+    snapshotId: z.string().optional().describe("Start with this snapshot's files"),
+    browserLogin: z
+      .string()
+      .optional()
+      .describe("A saved login's name (see list_browser_logins): the Quiet Robot Agent Browser starts already signed in to its sites. Needs template browser-agent or browser. Each sandbox gets its own copy, so many can use one login at once"),
+    browser: z
+      .object({
+        mode: z.enum(["chrome", "light"]).optional(),
+        timezone: z.string().optional(),
+        locale: z.string().optional(),
+        screen: z.string().optional(),
+        proxy: z.string().optional().describe("A browser proxy's name (see list_browser_proxies): the browser's traffic leaves through it. Free to use"),
+        residential: z.string().optional().describe("A country code like us or de: the browser's traffic leaves from a home internet connection there. $12 per GB (about $0.012 per MB) used, needs Pay as you go"),
+        signed: z.boolean().optional().describe("Sign the browser's https requests with Quiet Robot's agent identity, so sites that check can tell it's a known agent"),
+      })
+      .optional()
+      .describe(
+        'How the Quiet Robot Agent Browser presents itself. {"mode": "chrome"} runs it as a normal Chrome with the time zone, language and screen of the region its traffic leaves from (or the ones given), so it works on sites that turn away headless browsers. Needs template browser-agent or browser. browser-agent is chrome when this is left out; browser is light (fastest start) unless chrome is asked. CAPTCHAs are never solved automatically: ask a person to Take control in the live view',
+      ),
+    secrets: z.array(z.string()).optional().describe("Names of stored secrets the sandbox may use without holding them"),
+    channels: z
+      .array(z.string())
+      .max(20)
+      .optional()
+      .describe("Channels programs in the sandbox may send to and read from at $QR_CHANNELS_URL with no key, or [\"*\"] for all. Use it to let sandboxes pass work and results to each other"),
+    secretBudgets: z
+      .record(z.string(), z.object({ requests: z.number().int().min(1).optional(), usd: z.number().min(0.01).optional() }))
+      .optional()
+      .describe("Tighter limits for this sandbox's secrets, by name, e.g. {\"OPENAI_KEY\": {\"requests\": 200, \"usd\": 2}}. Can only lower a secret's own budget; calls past it are refused"),
+    ephemeral: z
+      .boolean()
+      .optional()
+      .describe(
+        "Sandboxes are saved by default: files kept through pauses and the time limit, deleted after 72 hours unused (take a snapshot to keep them longer). true = a throwaway sandbox, deleted when it stops or when this server exits",
+      ),
+  };
+  type CreateArgs = { [K in keyof typeof createShape]: z.infer<(typeof createShape)[K]> };
+  const createOptions = (a: CreateArgs) => ({
+    ...defaults,
+    name: a.name,
+    template: a.template,
+    cpus: a.cpus,
+    memoryMb: a.memoryMb,
+    cpuClass: a.cpuClass,
+    secrets: a.secrets,
+    secretBudgets: a.secretBudgets,
+    channels: a.channels,
+    timeoutSec: a.timeoutSec ?? defaults.timeoutSec,
+    region: a.region,
+    snapshotId: a.snapshotId,
+    ...(a.browserLogin ? { browserLogin: a.browserLogin } : {}),
+    ...(a.browser ? { browser: a.browser } : {}),
+    ...(a.ephemeral ? { ephemeral: true } : {}),
+    egress: a.egress || a.allow ? { mode: a.egress ?? "allowlist", allow: a.allow } : defaults.egress,
+  });
+
   server.registerTool(
     "create_sandbox",
     {
       title: "Start a sandbox",
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
       description: "Starts a new sandbox and makes it the current one. Returns its id and settings.",
-      inputSchema: {
-        name: z.string().optional(),
-        template: z.string().optional().describe("base (default), or one of ours: minimal, code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner, agent-frameworks, documents, browser-agent, mcp-toolbox, reverse-engineering. Or one of your own by name or id (see list_templates). reverse-engineering (REA and Ghidra, to take apart a program safely) starts with only the AI providers' APIs allowed unless you pass egress"),
-        cpus: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8), z.literal(16)]).optional().describe("vCPUs; the plan sets the maximum"),
-        memoryMb: z.number().int().optional().describe("Memory in MB, a multiple of 256 (default 2048)"),
-        cpuClass: z
-          .enum(["standard", "performance", "ultra"])
-          .optional()
-          .describe("standard (default), performance, or ultra (dedicated vCPUs in ca-quebec; starts as performance when none are free); the plan decides which you can use"),
-        timeoutSec: z.number().int().min(10).optional().describe("Session length in seconds"),
-        region: z.string().optional().describe("Region code, e.g. us-virginia or eu-frankfurt"),
-        egress: z.enum(["deny", "allowlist", "open"]).optional().describe("Network mode. Left out: your organization's default network from the Policies page"),
-        allow: z.array(z.string()).optional().describe("Domains, IPs or CIDR ranges to allow (allowlist mode)"),
-        snapshotId: z.string().optional().describe("Start with this snapshot's files"),
-        browserLogin: z
-          .string()
-          .optional()
-          .describe("A saved login's name (see list_browser_logins): the Quiet Robot Agent Browser starts already signed in to its sites. Needs template browser-agent or browser. Each sandbox gets its own copy, so many can use one login at once"),
-        browser: z
-          .object({
-            mode: z.enum(["chrome", "light"]).optional(),
-            timezone: z.string().optional(),
-            locale: z.string().optional(),
-            screen: z.string().optional(),
-            proxy: z.string().optional().describe("A browser proxy's name (see list_browser_proxies): the browser's traffic leaves through it. Free to use"),
-            residential: z.string().optional().describe("A country code like us or de: the browser's traffic leaves from a home internet connection there. $12 per GB (about $0.012 per MB) used, needs Pay as you go"),
-            signed: z.boolean().optional().describe("Sign the browser's https requests with Quiet Robot's agent identity, so sites that check can tell it's a known agent"),
-          })
-          .optional()
-          .describe(
-            'How the Quiet Robot Agent Browser presents itself. {"mode": "chrome"} runs it as a normal Chrome with the time zone, language and screen of the region its traffic leaves from (or the ones given), so it works on sites that turn away headless browsers. Needs template browser-agent or browser. browser-agent is chrome when this is left out; browser is light (fastest start) unless chrome is asked. CAPTCHAs are never solved automatically: ask a person to Take control in the live view',
-          ),
-        secrets: z.array(z.string()).optional().describe("Names of stored secrets the sandbox may use without holding them"),
-        channels: z
-          .array(z.string())
-          .max(20)
-          .optional()
-          .describe("Channels programs in the sandbox may send to and read from at $QR_CHANNELS_URL with no key, or [\"*\"] for all. Use it to let sandboxes pass work and results to each other"),
-        secretBudgets: z
-          .record(z.string(), z.object({ requests: z.number().int().min(1).optional(), usd: z.number().min(0.01).optional() }))
-          .optional()
-          .describe("Tighter limits for this sandbox's secrets, by name, e.g. {\"OPENAI_KEY\": {\"requests\": 200, \"usd\": 2}}. Can only lower a secret's own budget; calls past it are refused"),
-        ephemeral: z
-          .boolean()
-          .optional()
-          .describe(
-            "Sandboxes are saved by default: files kept through pauses and the time limit, deleted after 72 hours unused (take a snapshot to keep them longer). true = a throwaway sandbox, deleted when it stops or when this server exits",
-          ),
-      },
+      inputSchema: createShape,
     },
     async (a) => {
       try {
-        const s = await qr().create({
-          ...defaults,
-          name: a.name,
-          template: a.template,
-          cpus: a.cpus,
-          memoryMb: a.memoryMb,
-          cpuClass: a.cpuClass,
-          secrets: a.secrets,
-          secretBudgets: a.secretBudgets,
-          channels: a.channels,
-          timeoutSec: a.timeoutSec ?? defaults.timeoutSec,
-          region: a.region,
-          snapshotId: a.snapshotId,
-          ...(a.browserLogin ? { browserLogin: a.browserLogin } : {}),
-          ...(a.browser ? { browser: a.browser } : {}),
-          ...(a.ephemeral ? { ephemeral: true } : {}),
-          egress: a.egress || a.allow ? { mode: a.egress ?? "allowlist", allow: a.allow } : defaults.egress,
-          metadata: startedBy(),
-        });
+        const s = await qr().create({ ...createOptions(a), metadata: startedBy() });
         if (!s.info.durable) started.set(s.id, s);
         known.set(s.id, s);
         await setCurrent(s.id);
@@ -518,6 +522,76 @@ export function createServer(opts: ServerOptions = {}) {
           total: live.length,
           note: live.length > limit ? `${live.length - limit} more; raise limit to see them` : undefined,
         });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "create_sandboxes",
+    {
+      title: "Start many sandboxes",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      description:
+        "Starts count alike sandboxes (1 to 100) in one call, for work spread over many machines. Takes create_sandbox's options; with a name they are <name>-1, <name>-2, ... " +
+        "Doesn't change the current sandbox: pass each id as sandboxId. Partial success is normal: failed has one entry per sandbox that didn't start (limit_reached, capacity, name_taken, start_failed, or batch_timeout: start the rest in another call). " +
+        "The call counts as count creates against the per-minute create limit and is refused whole (rate_limited) when they don't fit. It can take up to three minutes. " +
+        "Give them metadata (such as {\"batch\": \"tests-42\"}) to destroy them together later with destroy_sandboxes.",
+      inputSchema: {
+        count: z.number().int().min(1).max(100).describe("How many sandboxes, 1 to 100"),
+        ...createShape,
+        metadata: z
+          .record(z.string(), z.string())
+          .optional()
+          .describe("Labels on every sandbox, kept with startedBy: mcp. destroy_sandboxes with the same metadata destroys them all"),
+      },
+    },
+    async (a) => {
+      try {
+        // A batch takes no first command, even one set in this server's defaults.
+        const { run: _run, ...opts } = createOptions(a);
+        const r = await qr().createMany(a.count, { ...opts, metadata: { ...a.metadata, ...startedBy() } });
+        for (const s of r.sandboxes) {
+          if (!s.info.durable) started.set(s.id, s);
+          known.set(s.id, s);
+        }
+        return json({
+          started: r.sandboxes.length,
+          sandboxes: r.sandboxes.map((s) => ({ id: s.id, name: s.info.name ?? undefined, status: s.info.status, region: s.info.region })),
+          failed: r.failed,
+        });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "destroy_sandboxes",
+    {
+      title: "Destroy many sandboxes",
+      annotations: { readOnlyHint: false, destructiveHint: true },
+      description:
+        "Destroys many sandboxes in one call, each as destroy_sandbox does: stopped, billing ended, files gone unless snapshotted. Give ids (up to 200), metadata (every key and value must match), or both (only the ids that match). " +
+        "metadata alone takes the organization's sandboxes not yet stopped, up to 200 a call; more: true means others match, so call again. Never destroys everything: one of ids or metadata is required. " +
+        "Other people's sandboxes in the organization can match metadata too: use labels you set, such as the ones given to create_sandboxes.",
+      inputSchema: {
+        ids: z.array(z.string()).min(1).max(200).optional().describe("Sandbox ids (sbx_...) or saved sandbox names"),
+        metadata: z.record(z.string(), z.string()).optional().describe("Destroy the sandboxes whose metadata has every key with this value, like {\"batch\": \"tests-42\"}"),
+      },
+    },
+    async (a) => {
+      try {
+        if (!a.ids?.length && !(a.metadata && Object.keys(a.metadata).length))
+          return text("Give ids, metadata or both. This never destroys every sandbox.", true);
+        const r = await qr().destroyMany({ ids: a.ids?.length ? a.ids : undefined, metadata: a.metadata && Object.keys(a.metadata).length ? a.metadata : undefined });
+        for (const id of r.destroyed) {
+          started.delete(id);
+          known.delete(id);
+          if (current === id) await setCurrent(undefined);
+        }
+        return json({ ...r, note: r.more ? "More sandboxes match; call again with the same metadata." : undefined });
       } catch (e) {
         return failure(e);
       }

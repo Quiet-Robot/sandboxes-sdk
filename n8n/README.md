@@ -29,7 +29,7 @@ n8n checks the key when you save the credential. Use a key with an expiry and a 
 
 | Resource | Operation | What it does |
 |---|---|---|
-| Sandbox | Create | Starts a sandbox from a template (Base, Code Interpreter, Browser Agent and more, or one you built). Options for size, region, time limit, allowed websites, environment variables, stored keys and a saved login. |
+| Sandbox | Create | Starts a sandbox from a template (Base, Code Interpreter, Agent Browser and more, or one you built). Options for size, region, time limit, allowed websites, environment variables, stored keys and a saved login. |
 | Sandbox | Get, Get Many | Reads one sandbox, or lists them by status. |
 | Sandbox | Pause, Resume | Pauses a sandbox with its files kept, and resumes it. |
 | Sandbox | Destroy | Stops a sandbox and deletes it. |
@@ -70,7 +70,7 @@ Quiet Robot sends events only to public `https` addresses, so the trigger needs 
 
 **Analyze a CSV that arrives by email.** Gmail Trigger → Quiet Robot (**File → Write**, from the attachment) → Quiet Robot (**Code → Run**, Python with pandas) → Slack.
 
-**Check a supplier portal every morning.** Schedule Trigger → Quiet Robot (**Sandbox → Create**, template Browser Agent, saved login `supplier-portal`, Keep it) → Quiet Robot (**Browser → Run Script**) → Quiet Robot (**Sandbox → Destroy**). If the site shows a check meant for people, add **Browser → Ask a Person for Help** before the script.
+**Check a supplier portal every morning.** Schedule Trigger → Quiet Robot (**Sandbox → Create**, template Agent Browser, saved login `supplier-portal`, Keep it) → Quiet Robot (**Browser → Run Script**) → Quiet Robot (**Sandbox → Destroy**). If the site shows a check meant for people, add **Browser → Ask a Person for Help** before the script.
 
 **Let an agent write and test code.** Chat Trigger → AI Agent with the Quiet Robot node as a tool (**Code → Run**).
 

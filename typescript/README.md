@@ -98,6 +98,25 @@ await sbx.rewind({ snapshotId: snap.id });            // files back as they were
 const fresh = await qr.create({ snapshotId: snap.id });
 ```
 
+### Many sandboxes at once
+
+```ts
+const { sandboxes, failed } = await qr.createMany(20, { name: "worker", metadata: { batch: "tests-42" } });
+// worker-1 ... worker-20; failed has { code, message } for each that didn't start
+await Promise.all(sandboxes.map((s) => s.exec("pytest -q")));
+await qr.destroyMatching({ batch: "tests-42" });   // every one still running with that label
+await qr.destroyMany({ ids: sandboxes.map((s) => s.id) }); // or by id, up to 200 a call
+```
+
+`createMany` takes 1 to 100 and the options `create` takes, except `run`.
+Partial success is normal; when none start it throws the first failure. The
+call counts as `count` creates against the per-minute create limit, all or
+none: a 429 `rate_limited` starts nothing and has `retryAfter` in seconds. It
+can take up to about three minutes. `destroyMany` needs `ids`, `metadata` or
+both, never neither: it never destroys everything. Metadata alone takes 200
+a call and answers `more: true` when others match; `destroyMatching` calls
+again until none are left.
+
 ## Loops and graphs
 
 A graph is JSON: steps that run commands, edges that branch on pass (the default), fail or always
@@ -301,7 +320,8 @@ if (job) {
 Pass `{ apiKey, baseUrl, fetch }` to the constructor to set the key, the
 service address or the `fetch` implementation in code instead.
 
-Errors throw `SandboxesError` with `.status`, `.code` and `.message`. The full
+Errors throw `SandboxesError` with `.status`, `.code` and `.message`. A 429
+from a rate limit also sets `.retryAfter` in seconds. The full
 API is described at `https://api.quietrobot.ai/api/v1/openapi.json`.
 
 ## E2B-compatible mode

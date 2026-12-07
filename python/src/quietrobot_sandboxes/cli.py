@@ -146,12 +146,23 @@ def cmd_secret_limits(qr: Sandboxes, a: argparse.Namespace) -> int:
 
 
 def cmd_create(qr: Sandboxes, a: argparse.Namespace) -> int:
+    if getattr(a, "count", None) is not None:
+        r = qr.create_many(a.count, **_create_options(a))
+        ids = [s.id for s in r["sandboxes"]]
+        for err in r["failed"]:
+            print(f"qr: a sandbox didn't start: {err.get('message')} [{err.get('code')}]", file=sys.stderr)
+        _print(a, {"sandboxes": [s.info for s in r["sandboxes"]], "failed": r["failed"]}, "\n".join(ids))
+        return 0 if ids else 1
     sbx = _create(qr, a)
     _print(a, sbx.info, sbx.id)
     return 0
 
 
 def _create(qr: Sandboxes, a: argparse.Namespace) -> Sandbox:
+    return qr.create(**_create_options(a))
+
+
+def _create_options(a: argparse.Namespace) -> dict:
     # Only what was asked for: everything left out comes from the organization's
     # default network (the dashboard's Policies page). --allow alone means allowlist.
     egress: dict = {}
@@ -163,7 +174,7 @@ def _create(qr: Sandboxes, a: argparse.Namespace) -> Sandbox:
         egress["deny"] = a.deny
     if a.lock is not None:
         egress["lock"] = a.lock
-    return qr.create(
+    return dict(
         name=a.name,
         template=a.template,
         cpu_class=a.cpu_class,
@@ -183,7 +194,6 @@ def _create(qr: Sandboxes, a: argparse.Namespace) -> Sandbox:
         browser_login=a.login,
         browser=_browser(a),
     )
-    return sbx
 
 
 def _browser(a: argparse.Namespace) -> "dict | None":
@@ -279,6 +289,34 @@ def cmd_simple(method: str):
         return 0
 
     return run
+
+
+def cmd_rm(qr: Sandboxes, a: argparse.Namespace) -> int:
+    meta = _kv(a.meta, "--meta")
+    if not a.ids and not meta:
+        print("qr rm: give sandbox ids, or --meta KEY=VALUE to destroy the ones that match. It never destroys everything.", file=sys.stderr)
+        return 2
+    if len(a.ids) == 1 and not meta:
+        info = qr.get(a.ids[0]).destroy()
+        _print(a, info, f"{info['id']} {info['status']}")
+        return 0
+    if a.ids:
+        # destroy_many takes 200 ids a call.
+        r: dict = {"destroyed": [], "notFound": [], "failed": [], "more": False}
+        for i in range(0, len(a.ids), 200):
+            part = qr.destroy_many(a.ids[i : i + 200], metadata=meta)
+            for k in ("destroyed", "notFound", "failed"):
+                r[k] += part[k]
+    else:
+        r = qr.destroy_matching(meta)
+    for ref in r["notFound"]:
+        print(f"qr: {ref} not found" + (" or its metadata doesn't match" if meta else ""), file=sys.stderr)
+    for f in r["failed"]:
+        print(f"qr: {f['id']} wasn't destroyed: {f.get('message')} [{f.get('code')}]", file=sys.stderr)
+    if r["more"]:
+        print("qr: more sandboxes match, but the last call couldn't destroy any; run it again", file=sys.stderr)
+    _print(a, r, "\n".join(r["destroyed"]) if r["destroyed"] else "No sandboxes destroyed.")
+    return 1 if r["failed"] or r["notFound"] or r["more"] else 0
 
 
 def cmd_timeout(qr: Sandboxes, a: argparse.Namespace) -> int:
@@ -1217,7 +1255,14 @@ def parser() -> argparse.ArgumentParser:
             help="a saved login: the Quiet Robot Agent Browser starts signed in (template browser-agent or browser; see qr logins)",
         )
 
-    create_args(add("create", cmd_create, "start a sandbox"))
+    cr = add("create", cmd_create, "start a sandbox, or --count N of them in one call")
+    create_args(cr)
+    cr.add_argument(
+        "--count",
+        type=int,
+        metavar="N",
+        help="start N alike sandboxes (1 to 100) in one call and print their ids; with --name they are NAME-1, NAME-2, ...",
+    )
 
     ls = add("ls", cmd_ls, "list sandboxes", ["list"])
     ls.add_argument("--status", choices=["starting", "running", "paused", "stopped", "error"])
@@ -1431,7 +1476,14 @@ def parser() -> argparse.ArgumentParser:
 
     for name, method, help in [("pause", "pause", "pause a sandbox"), ("resume", "resume", "resume a paused sandbox")]:
         add(name, cmd_simple(method), help).add_argument("id")
-    add("rm", cmd_simple("destroy"), "destroy a sandbox", ["destroy"]).add_argument("id")
+    rm = add("rm", cmd_rm, "destroy sandboxes: by id, or every one whose metadata matches --meta", ["destroy"])
+    rm.add_argument("ids", nargs="*", metavar="id", help="sandbox ids or saved sandbox names")
+    rm.add_argument(
+        "--meta",
+        action="append",
+        metavar="KEY=VALUE",
+        help="destroy the sandboxes not yet stopped whose metadata has every KEY=VALUE given (repeatable); with ids, only those ids that match",
+    )
 
     t = add("timeout", cmd_timeout, "set the deadline to now + seconds")
     t.add_argument("id")

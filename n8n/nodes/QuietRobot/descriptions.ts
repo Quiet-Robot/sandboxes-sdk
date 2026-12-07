@@ -37,11 +37,11 @@ const sandboxIdField = (
 const OFFICIAL_TEMPLATES = [
 	{ name: 'Base (Default)', value: 'base' },
 	{
-		name: 'Browser Agent',
+		name: 'Agent Browser',
 		value: 'browser-agent',
-		description: 'A browser already running, with browser-use, Crawl4AI, Stagehand and Playwright',
+		description: 'Our own browser for agents, already running in Chrome mode, with browser-use, Crawl4AI, Stagehand and Playwright',
 	},
-	{ name: 'Bare Browser', value: 'browser', description: 'A clean Chromium with Playwright' },
+	{ name: 'Agent Browser Lite', value: 'browser', description: 'The Agent Browser on its own, in light mode, with Playwright' },
 	{
 		name: 'Code Interpreter',
 		value: 'code-interpreter',
@@ -733,11 +733,11 @@ export const browserFields: INodeProperties[] = [
 		default: '',
 		placeholder: 'Leave empty for a new browser',
 		description:
-			'A browser sandbox (template Browser Agent or Bare Browser). Leave empty to start one for this step and delete it afterwards.',
+			'A browser sandbox (template Agent Browser or Agent Browser Lite). Leave empty to start one for this step and delete it afterwards.',
 		displayOptions: show('browser', ['openPage', 'runScript']),
 	},
 	sandboxIdField('browser', ['fillLogin', 'askForHelp'], {
-		description: 'The browser sandbox (template Browser Agent or Bare Browser)',
+		description: 'The browser sandbox (template Agent Browser or Agent Browser Lite)',
 	}),
 	{
 		displayName: 'URL',

@@ -21,6 +21,7 @@ mcp_version=$(sed -nE 's/^  "version": "([^"]+)".*/\1/p' mcp/package.json | head
 ai_version=$(sed -nE 's/^  "version": "([^"]+)".*/\1/p' ai/package.json | head -1)
 cli_version=$(sed -nE 's/^  "version": "([^"]+)".*/\1/p' cli-npm/package.json | head -1)
 mcp_const=$(sed -nE 's/^export const VERSION = "([^"]+)";/\1/p' mcp/src/server.ts)
+sdk_const=$(sed -nE 's/^export const SDK_VERSION = "([^"]+)";/\1/p' typescript/src/index.ts)
 mcp_dep=$(sed -nE 's/.*"@quietrobot\/sandboxes": "([^"]+)".*/\1/p' mcp/package.json)
 ai_dep=$(sed -nE 's/.*"@quietrobot\/sandboxes": "([^"]+)".*/\1/p' ai/package.json)
 ts_url=$(sed -nE 's/^export const DEFAULT_BASE_URL = "([^"]+)";/\1/p' typescript/src/index.ts)
@@ -31,7 +32,7 @@ if [[ -z "$ts_version" || "$ts_version" != "$py_version" ]]; then
   echo "::error::Versions differ: typescript/package.json has '$ts_version', the Python package has '$py_version'. Run scripts/set-sdk-version.sh."
   fail=1
 fi
-for pair in "mcp/package.json:$mcp_version" "ai/package.json:$ai_version" "cli-npm/package.json:$cli_version" "mcp/src/server.ts VERSION:$mcp_const"; do
+for pair in "mcp/package.json:$mcp_version" "ai/package.json:$ai_version" "cli-npm/package.json:$cli_version" "mcp/src/server.ts VERSION:$mcp_const" "typescript/src/index.ts SDK_VERSION:$sdk_const"; do
   if [[ "${pair##*:}" != "$ts_version" ]]; then
     echo "::error::${pair%:*} has '${pair##*:}', the SDK has '$ts_version'. Run scripts/set-sdk-version.sh."
     fail=1

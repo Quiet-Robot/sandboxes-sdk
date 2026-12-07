@@ -93,6 +93,27 @@ sbx.rewind(snapshot_id=snap["id"])      # files back as they were in the snapsho
 fresh = qr.create(snapshot_id=snap["id"])
 ```
 
+Many sandboxes at once:
+
+```python
+r = qr.create_many(20, name="worker", metadata={"batch": "tests-42"})
+# worker-1 ... worker-20; r["failed"] has {"code", "message"} for each that didn't start
+for sbx in r["sandboxes"]:
+    sbx.exec("pytest -q")
+qr.destroy_matching({"batch": "tests-42"})        # every one still running with that label
+qr.destroy_many([s.id for s in r["sandboxes"]])   # or by id, up to 200 a call
+```
+
+`create_many` takes 1 to 100 and the keyword arguments `create` takes, except
+`run`. Partial success is normal; when none start it raises the first failure.
+The call counts as `count` creates against the per-minute create limit, all or
+none: a 429 `rate_limited` starts nothing and has `retry_after`. It can take up
+to about three minutes and waits up to 330 seconds, whatever the client's
+`timeout`. `destroy_many` needs ids, `metadata=` or both, never neither: it
+never destroys everything. Metadata alone takes 200 a call and answers
+`"more": True` when others match; `destroy_matching` calls again until none
+are left.
+
 Other calls: `qr.get(id)` / `qr.connect(id)`, `qr.list(status)`,
 `sbx.set_timeout(sec)`, `sbx.set_egress(...)`, `sbx.metrics(hours)`,
 `sbx.sync_volumes()`, `sbx.executions()`, `sbx.audit()`, `qr.audit()`,
@@ -346,6 +367,8 @@ qr link sbx_123 8000 --expires 1h                         # a private link that 
 qr pause sbx_123 && qr resume sbx_123
 qr snapshot sbx_123 --name with-deps
 qr fork sbx_123 --count 3
+qr create --count 20 --name worker --meta batch=tests-42   # 20 at once; prints their ids
+qr rm --meta batch=tests-42                               # every one still running with that label
 qr resize sbx_123 --cpus 4 --memory-mb 8192 # running or paused; prints the new id
 qr rewind sbx_123
 qr ls --status running
@@ -366,7 +389,7 @@ qr channels take jobs --lease 300 --wait 25    # inside a sandbox: no key needed
 qr secrets                                    # stored keys: allowed hosts, rules, budgets, when rolled
 qr secret-limits OPENAI_KEY --rule 'POST /v1/chat/completions' --per-run requests=200,usd=2 --per-month usd=50
 qr create --secret OPENAI_KEY --secret-budget OPENAI_KEY:usd=1
-qr rm sbx_123
+qr rm sbx_123                                 # or several ids at once
 ```
 
 `qr exec` and `qr run` exit with the command's exit code and wait when a
