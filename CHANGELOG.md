@@ -4,6 +4,16 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Ultra CPU class
+- `cpuClass: "ultra"` (Python `cpu_class="ultra"`, CLI `--cpu-class ultra`,
+  MCP `create_sandbox`, `create_sandboxes` and `resize_sandbox`): dedicated
+  vCPUs in `ca-quebec`, 1, 2, 4 or 8 vCPUs with 2 to 4 GB each, on plans that
+  include Performance. When no Ultra CPUs are free, the sandbox starts as
+  Performance in `us-virginia` and is billed as Performance; the returned
+  `cpuClass` says which it got. Refused unless Ultra is offered to your
+  organization. Sandboxes, batches, forks and resizes only: graph runs and
+  GitHub runners stay Standard or Performance.
+
 ## 0.3.3
 
 ### Many sandboxes in one call

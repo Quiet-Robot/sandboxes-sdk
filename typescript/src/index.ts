@@ -102,7 +102,7 @@ export interface SandboxInfo {
   status: "starting" | "running" | "pausing" | "paused" | "archived" | "stopped" | "error";
   template: string;
   region: string | null;
-  cpuClass: "standard" | "performance";
+  cpuClass: "standard" | "performance" | "ultra";
   /** Set when the sandbox runs on a reserved machine. */
   reservationId: string | null;
   /** When the sandbox was paused, if it is paused. */
@@ -467,9 +467,14 @@ export interface CreateOptions {
   name?: string;
   /** One of ours ("base" by default, or "code-interpreter", "browser", ...) or the name of one you built. */
   template?: OfficialTemplate | (string & {});
-  /** standard = shared CPU (cheaper), performance = dedicated CPU (Pay as you go with a card). */
-  cpuClass?: "standard" | "performance";
-  /** Defaults to 1 (Performance: 2). */
+  /**
+   * standard = shared CPU (cheaper), performance = dedicated CPU (Pay as you go with a card),
+   * ultra = dedicated CPU in ca-quebec, 1 to 8 vCPUs with 2 to 4 GB each. An ultra sandbox
+   * starts as performance in us-virginia when no ultra CPUs are free; `cpuClass` on the
+   * returned sandbox says which it got. Refused unless ultra is offered to your organization.
+   */
+  cpuClass?: "standard" | "performance" | "ultra";
+  /** Defaults to 1 (Performance and Ultra: 2). */
   cpus?: 1 | 2 | 4 | 8 | 16;
   /** Memory in MB, a multiple of 256. Defaults to 2048 (Performance: 4096 for 2 vCPU). */
   memoryMb?: number;
