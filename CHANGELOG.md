@@ -4,10 +4,11 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+## 0.3.3
+
 ### Many sandboxes in one call
-Needs the API's batch routes (`POST /v1/sandboxes/batch` and
-`POST /v1/sandboxes/destroy`); against a server without them these calls
-answer 404.
+Uses the API's batch routes (`POST /v1/sandboxes/batch` and
+`POST /v1/sandboxes/destroy`).
 - `qr.createMany(count, options)` (Python `create_many(count, **options)`)
   starts 1 to 100 alike sandboxes in one call, with the options `create` takes
   except `run`; with a `name` they are `<name>-1`, `<name>-2`, ... Partial
