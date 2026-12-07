@@ -430,9 +430,9 @@ export function createServer(opts: ServerOptions = {}) {
         locale: z.string().optional(),
         screen: z.string().optional(),
         proxy: z.string().optional().describe("A browser proxy's name (see list_browser_proxies): the browser's traffic leaves through it. Free to use"),
-        residential: z.string().optional().describe("A country code like us or de: the browser's traffic leaves from a home internet connection there. $12 per GB (about $0.012 per MB) used, needs Pay as you go"),
         signed: z.boolean().optional().describe("Sign the browser's https requests with Quiet Robot's agent identity, so sites that check can tell it's a known agent"),
       })
+      .passthrough()
       .optional()
       .describe(
         'How the Quiet Robot Agent Browser presents itself. {"mode": "chrome"} runs it as a normal Chrome with the time zone, language and screen of the region its traffic leaves from (or the ones given), so it works on sites that turn away headless browsers. Needs template browser-agent or browser. browser-agent is chrome when this is left out; browser is light (fastest start) unless chrome is asked. CAPTCHAs are never solved automatically: ask a person to Take control in the live view',

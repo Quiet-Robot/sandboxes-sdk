@@ -539,12 +539,10 @@ export interface CreateOptions {
    * it as a person's Chrome, with the time zone, languages and screen of the
    * region its traffic leaves from unless given. Needs template "browser-agent" or "browser".
    * Left out, "browser-agent" starts as Chrome and "browser" light; { mode: "light" } starts fastest.
-   * residential: "de" sends its traffic out through a home internet connection
-   * in that country ($12 per GB, Pay as you go).
    * signed: true signs its https requests with Quiet Robot's agent identity
    * (Web Bot Auth), so sites that check can tell it's a known agent.
    */
-  browser?: { mode?: "chrome" | "light"; timezone?: string; locale?: string; screen?: string; proxy?: string; signed?: boolean; residential?: string };
+  browser?: { mode?: "chrome" | "light"; timezone?: string; locale?: string; screen?: string; proxy?: string; signed?: boolean };
   /** A first command to run as soon as the sandbox is up, in the same request. Its result is in sandbox.info.run. */
   run?: { cmd: string; cwd?: string; env?: Record<string, string>; timeoutMs?: number; background?: boolean };
 }
