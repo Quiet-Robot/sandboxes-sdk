@@ -21,6 +21,10 @@ the SDKs' default address answers `/api/v1/openapi.json`. To change that
 address, run `scripts/set-sdk-base-url.sh https://new-address` and merge it
 before tagging.
 
+Three packages have their own version, tag and workflow instead, each at the
+end of this file: the LangGraph package (`langgraph-v*`), the n8n nodes
+(`n8n-v*`) and the e2e browser provider (`e2e-v*`).
+
 ## One-time setup
 
 0. **Make this repository public** first: npm provenance, the standalone
@@ -141,3 +145,25 @@ After the first release, submit it for n8n verification in the
 ```bash
 npx @n8n/scan-community-package n8n-nodes-quietrobot
 ```
+
+## The e2e browser provider
+
+`@quietrobot/e2e` (`e2e/`) has its own version and its own workflow,
+`.github/workflows/release-e2e.yml`, started by a tag `e2e-v<version>`. It
+publishes the tarball its check job built and tested, with a provenance
+statement.
+
+Once, before its first release:
+
+1. **npm**: the first publish needs `NPM_TOKEN` (an automation token that can
+   publish new packages under `@quietrobot`), as for the other npm packages.
+   After it, on the package's settings page add a trusted publisher (owner
+   `Quiet-Robot`, repository `sandboxes-sdk`, workflow `release-e2e.yml`,
+   environment `npm`) and the token is no longer used by this workflow.
+2. **Environment**: if Settings → Environments → `npm` limits which tags may
+   deploy, allow `e2e-v*` as well as `v*`.
+
+Each release: set `version` in `e2e/package.json`, merge, push the tag
+`e2e-v<version>` on `main`, then approve the `npm` deployment. The workflow
+refuses a tag that doesn't match the version. A version with a suffix, such as
+`0.2.0-rc.1`, goes to npm under the `next` tag.
