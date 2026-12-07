@@ -1395,6 +1395,9 @@ export interface ClientOptions {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const enc = encodeURIComponent;
 
+/** Files larger than this are written in parts of this size (files.write). */
+const FILE_PART = 8 * 1024 * 1024;
+
 function query(params: Record<string, unknown>): string {
   const q = new URLSearchParams(
     Object.entries(params)
@@ -2216,8 +2219,23 @@ export class Sandbox {
   readonly files = {
     read: (path: string) => this.client.request<Uint8Array>("GET", this.path(`/files${query({ path })}`), undefined, true),
     readText: async (path: string) => new TextDecoder().decode(await this.files.read(path)),
-    write: (path: string, data: string | Uint8Array | ArrayBuffer) =>
-      this.client.request<{ path: string; bytes: number }>("PUT", this.path(`/files${query({ path })}`), data),
+    /**
+     * Writes a file, replacing it. A file over 8 MiB goes in parts of 8 MiB,
+     * which is faster: a single request that large waits about 3 seconds on
+     * the way. A server or sandbox from before parts doesn't echo the part's
+     * offset, and has written that part as the whole file; then the file is
+     * sent whole.
+     */
+    write: async (path: string, data: string | Uint8Array | ArrayBuffer): Promise<{ path: string; bytes: number }> => {
+      const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data instanceof Uint8Array ? data : new Uint8Array(data);
+      const at = (offset?: number) => this.path(`/files${query({ path, offset })}`);
+      type Part = { path: string; bytes: number; offset?: number };
+      if (bytes.length <= FILE_PART) return this.client.request<Part>("PUT", at(), bytes);
+      let res = await this.client.request<Part>("PUT", at(0), bytes.subarray(0, FILE_PART));
+      if (res.offset !== 0) return this.client.request<Part>("PUT", at(), bytes);
+      for (let o = FILE_PART; o < bytes.length; o += FILE_PART) res = await this.client.request<Part>("PUT", at(o), bytes.subarray(o, o + FILE_PART));
+      return { path: res.path, bytes: bytes.length };
+    },
     remove: (path: string) => this.client.request<{ path: string }>("DELETE", this.path(`/files${query({ path })}`)),
     list: (path?: string) =>
       this.client.request<{ path: string; entries: { name: string; path: string; type: string; size: number; modified: string }[] }>(
