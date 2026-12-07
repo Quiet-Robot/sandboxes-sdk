@@ -17,6 +17,7 @@ import base64
 import hashlib
 import hmac
 import http.client
+import inspect
 import json
 import os
 import ssl
@@ -43,6 +44,9 @@ _NO_KERNEL = "QR_NO_KERNEL"
 # reused, so a request is not sent on a socket the server may already have
 # closed.
 _IDLE_SECONDS = 15.0
+# How long create_many and destroy_many wait for their answer, in seconds: a
+# batch starts sandboxes for up to 180 s and the server answers within 300.
+_BATCH_TIMEOUT = 330.0
 
 # Errors that mean a reused connection was already closed by the other end.
 _STALE = (http.client.RemoteDisconnected, http.client.CannotSendRequest, BrokenPipeError, ConnectionResetError)
@@ -635,6 +639,37 @@ class Runs:
         return self._c.request("POST", f"/runs/{_q(run_id)}/finish", {"status": status, "error": error})
 
 
+def _create_body(o: Dict[str, Any]) -> Json:
+    """The JSON body of a create, from Sandboxes.create's keyword arguments."""
+    return {
+        "name": o.get("name"),
+        "template": o.get("template"),
+        "cpuClass": o.get("cpu_class"),
+        "cpus": o.get("cpus"),
+        "memoryMb": o.get("memory_mb"),
+        "timeoutSec": o.get("timeout_sec"),
+        "region": o.get("region"),
+        "reservationId": o.get("reservation_id"),
+        "snapshotId": o.get("snapshot_id"),
+        "pool": o.get("pool"),
+        "egress": o.get("egress"),
+        "env": o.get("env"),
+        "metadata": o.get("metadata"),
+        "run": {"cmd": o["run"]} if isinstance(o.get("run"), str) else o.get("run"),
+        "secrets": o.get("secrets"),
+        "secretBudgets": o.get("secret_budgets"),
+        "identity": {"hosts": o["identity_hosts"]} if o.get("identity_hosts") else None,
+        "channels": o.get("channels"),
+        "autoPauseSec": o.get("auto_pause_sec"),
+        "durable": o.get("durable"),
+        "ephemeral": o.get("ephemeral"),
+        "ifExists": o.get("if_exists"),
+        "volumes": o.get("volumes"),
+        "browserLogin": o.get("browser_login"),
+        "browser": o.get("browser"),
+    }
+
+
 class Sandboxes:
     """Client for the Sandboxes API.
 
@@ -722,7 +757,9 @@ class Sandboxes:
         """Closes this thread's kept-alive connection. Calls after this open a new one."""
         self._drop()
 
-    def _send(self, method: str, path: str, data: Optional[bytes], headers: Dict[str, str]) -> "tuple[int, Any, bytes]":
+    def _send(
+        self, method: str, path: str, data: Optional[bytes], headers: Dict[str, str], timeout: Optional[float] = None
+    ) -> "tuple[int, Any, bytes]":
         url = self._prefix + path
         # A request sent on a reused connection can fail because the server
         # closed it while idle. Then it is sent once more on a new connection,
@@ -731,6 +768,8 @@ class Sandboxes:
         for attempt in (0, 1):
             c, reused = self._conn()
             sent = False
+            if timeout is not None:
+                self._set_timeout(c, timeout)
             try:
                 c.request(method, url, body=data, headers=headers)
                 sent = True
@@ -744,6 +783,9 @@ class Sandboxes:
             except (OSError, http.client.HTTPException):
                 self._drop()
                 raise
+            finally:
+                if timeout is not None:
+                    self._set_timeout(c, self.timeout)
             if res.will_close:
                 self._drop()
             else:
@@ -751,7 +793,17 @@ class Sandboxes:
             return res.status, res.headers, payload
         raise AssertionError("unreachable")
 
-    def request(self, method: str, path: str, body: Any = None, raw: bool = False, keep_none: bool = False) -> Any:
+    @staticmethod
+    def _set_timeout(c: http.client.HTTPConnection, timeout: float) -> None:
+        """One call's own time limit on the thread's kept-alive connection."""
+        c.timeout = timeout
+        if c.sock is not None:
+            c.sock.settimeout(timeout)
+
+    def request(
+        self, method: str, path: str, body: Any = None, raw: bool = False, keep_none: bool = False, timeout: Optional[float] = None
+    ) -> Any:
+        """One API call. timeout (seconds) replaces the client's for this call only."""
         from . import __version__
 
         headers = {"Authorization": f"Bearer {self.api_key}", "User-Agent": f"quietrobot-sandboxes-python/{__version__}"}
@@ -765,7 +817,7 @@ class Sandboxes:
         elif body is not None:
             data = json.dumps(body if keep_none else {k: v for k, v in body.items() if v is not None}).encode()
             headers["Content-Type"] = "application/json"
-        status, res_headers, payload = self._send(method, path, data, headers)
+        status, res_headers, payload = self._send(method, path, data, headers, timeout)
         if status == 401 and self.key_source == "login":
             # The hour-long key from `qr login` ran out early or was replaced by
             # another qr process: refresh once and send the request again.
@@ -776,7 +828,7 @@ class Sandboxes:
             if fresh and fresh != self.api_key:
                 self.api_key = fresh
                 headers["Authorization"] = f"Bearer {fresh}"
-                status, res_headers, payload = self._send(method, path, data, headers)
+                status, res_headers, payload = self._send(method, path, data, headers, timeout)
         if status >= 400:
             try:
                 err = json.loads(payload).get("error") or {}
@@ -870,34 +922,9 @@ class Sandboxes:
         in that country ($12 per GB, Pay as you go). {"signed": True} signs its https requests with Quiet Robot's agent identity
         (Web Bot Auth), so sites that check can tell it's a known agent.
         """
-        body = {
-            "name": name,
-            "template": template,
-            "cpuClass": cpu_class,
-            "cpus": cpus,
-            "memoryMb": memory_mb,
-            "timeoutSec": timeout_sec,
-            "region": region,
-            "reservationId": reservation_id,
-            "snapshotId": snapshot_id,
-            "pool": pool,
-            "egress": egress,
-            "env": env,
-            "metadata": metadata,
-            "run": {"cmd": run} if isinstance(run, str) else run,
-            "secrets": secrets,
-            "secretBudgets": secret_budgets,
-            "identity": {"hosts": identity_hosts} if identity_hosts else None,
-            "channels": channels,
-            "autoPauseSec": auto_pause_sec,
-            "durable": durable,
-            "ephemeral": ephemeral,
-            "ifExists": if_exists,
-            "volumes": volumes,
-            "browserLogin": browser_login,
-            "browser": browser,
-        }
-        return Sandbox(self, self.request("POST", "/sandboxes", body))
+        o = dict(locals())
+        del o["self"]
+        return Sandbox(self, self.request("POST", "/sandboxes", _create_body(o)))
 
     def get(self, sandbox_id: str) -> "Sandbox":
         """A sandbox by id, or by name for a saved one."""
@@ -908,6 +935,85 @@ class Sandboxes:
     def list(self, status: Optional[str] = None) -> List[Json]:
         q = f"?status={_q(status)}" if status else ""
         return self.request("GET", f"/sandboxes{q}")["sandboxes"]
+
+    def create_many(self, count: int, **options: Any) -> Json:
+        """Starts count sandboxes (1 to 100) in one call, each made from options exactly
+        as create() makes one (the same keyword arguments, except run). With count over
+        1, a name is numbered: <name>-1, <name>-2, ...
+
+        Returns {"sandboxes": [Sandbox, ...], "failed": [{"code", "message"}, ...]}:
+        the ones started, in order, and one entry per sandbox that wasn't (codes such as
+        limit_reached, capacity, name_taken, start_failed, or batch_timeout when the
+        call ran out of time: start the rest in another call). When none started, raises
+        the first failure as SandboxesError.
+
+        The call counts as count creates against the per-minute create limit, all or
+        none: when it doesn't fit it raises SandboxesError 429 rate_limited with
+        retry_after, and nothing starts. It can take up to about three minutes, so it
+        waits up to 330 seconds whatever the client's timeout.
+        """
+        if "run" in options:
+            raise TypeError("create_many: run isn't taken; start the sandboxes, then run the command in each")
+        unknown = sorted(set(options) - _CREATE_OPTIONS)
+        if unknown:
+            raise TypeError(f"create_many: unknown option {unknown[0]!r}")
+        sandbox = {k: v for k, v in _create_body(options).items() if v is not None}
+        r = self.request("POST", "/sandboxes/batch", {"count": count, "sandbox": sandbox}, timeout=max(self.timeout, _BATCH_TIMEOUT))
+        return {"sandboxes": [Sandbox(self, s) for s in r.get("sandboxes") or []], "failed": r.get("failed") or []}
+
+    def destroy_many(self, ids: Optional[List[str]] = None, *, metadata: Optional[Dict[str, str]] = None) -> Json:
+        """Destroys many sandboxes in one call, each as Sandbox.destroy() does. Give ids
+        (1 to 200 sandbox ids or saved sandbox names), metadata (every key and value must
+        match), or both (only the ids whose metadata matches). ids alone takes sandboxes
+        in any status; metadata alone takes your sandboxes that aren't stopped yet, at
+        most 200 a call, and "more" is True when others match: call again, or use
+        destroy_matching(). One already stopped counts as destroyed.
+
+        Returns {"destroyed": [ids], "notFound": [refs], "failed": [{"id", "code",
+        "message"}], "more": bool}. Neither, or an empty list or dict, raises ValueError
+        before anything is sent: this never destroys everything.
+        """
+        if isinstance(ids, str):
+            raise TypeError("destroy_many: ids is a list of ids; for one sandbox use get(id).destroy()")
+        if ids is not None and not list(ids):
+            raise ValueError("destroy_many: ids is empty. An empty list never means all")
+        if metadata is not None and not metadata:
+            raise ValueError("destroy_many: metadata is empty. An empty match never means all")
+        if ids is None and metadata is None:
+            raise ValueError("destroy_many: give ids, metadata or both")
+        body: Json = {}
+        if ids is not None:
+            body["ids"] = list(ids)
+        if metadata is not None:
+            body["metadata"] = dict(metadata)
+        r = self.request("POST", "/sandboxes/destroy", body, timeout=max(self.timeout, _BATCH_TIMEOUT)) or {}
+        return {
+            "destroyed": r.get("destroyed") or [],
+            "notFound": r.get("notFound") or [],
+            "failed": r.get("failed") or [],
+            "more": bool(r.get("more")),
+        }
+
+    def destroy_matching(self, metadata: Dict[str, str]) -> Json:
+        """Destroys every sandbox not yet stopped whose metadata has each key and value
+        given, calling destroy_many(metadata=...) again while more match. Stops early,
+        with "more" still True, when a call destroys none (each one it took failed).
+        metadata must have at least one key."""
+        out: Json = {"destroyed": [], "notFound": [], "failed": [], "more": False}
+        failed: Dict[str, Json] = {}
+        while True:
+            r = self.destroy_many(metadata=metadata)
+            out["destroyed"] += r["destroyed"]
+            out["notFound"] += r["notFound"]
+            for f in r["failed"]:
+                failed[f["id"]] = f
+            for i in r["destroyed"]:
+                failed.pop(i, None)
+            out["more"] = r["more"]
+            if not r["more"] or not r["destroyed"]:
+                break
+        out["failed"] = list(failed.values())
+        return out
 
     # -- other resources -------------------------------------------------
 
@@ -1839,6 +1945,8 @@ class Sandbox:
         return self._client.request("GET", f"/sandboxes/{_q(self.id)}/audit")["events"]
 
     def destroy(self) -> Json:
+        """Stops the sandbox and ends its billing. Answers once it is stopped; its microVM
+        is removed a few seconds after. Many at once: Sandboxes.destroy_many()."""
         return self._set("", "DELETE")
 
     def __enter__(self) -> "Sandbox":
@@ -1849,3 +1957,7 @@ class Sandbox:
             self.destroy()
         except SandboxesError:
             pass
+
+
+#: The keyword arguments create() takes; create_many() takes the same, except run.
+_CREATE_OPTIONS = frozenset(inspect.signature(Sandboxes.create).parameters) - {"self", "run"}

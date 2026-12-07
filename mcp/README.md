@@ -81,6 +81,7 @@ and run the tests".
 | Tool | What it does |
 | --- | --- |
 | `create_sandbox` | Starts a sandbox (template, including your own, region, size, CPU class, network rules, secrets, channels, or from a snapshot). Answers with what it got: template, CPU class, size, image, whether it came from the warm pool, and its deadline |
+| `create_sandboxes` | Starts up to 100 alike sandboxes in one call, with `create_sandbox`'s options and `metadata` to label them; answers the ones started and a `failed` entry for each that wasn't. Doesn't change the current sandbox. Can take up to three minutes |
 | `list_sandboxes` | Lists your running and paused sandboxes, newest first (`status: "all"` or `"stopped"` for the rest), as `{ sandboxes, shown, total }` |
 | `list_templates` | Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner, agent-frameworks, documents, browser-agent, mcp-toolbox, reverse-engineering, base, minimal) and your own |
 | `run_command` | Runs a shell command and returns exit code and output; `background: true` starts a server or long job |
@@ -99,6 +100,7 @@ and run the tests".
 | `get_policy` | The organization's rules, read-only: defaults for new sandboxes, approval rules, Undo checkpoints, the outbound check |
 | `ai_key_usage` | What your own Claude and OpenAI keys were used for (Playground, flow drafting, sandboxes, hosted Kip): calls, tokens and estimated cost by key, use, model and day |
 | `destroy_sandbox` | Deletes it |
+| `destroy_sandboxes` | Deletes many: up to 200 by id, or the ones not yet stopped whose metadata matches (`more: true` means call again). Never all: ids or metadata is required |
 | `list_channels` | Your channels: message queues sandboxes use to pass work and results to each other |
 | `send_message` / `read_messages` | Sends a message (text or JSON, up to 64 KB) to a channel, or reads its messages after a number, waiting up to 25 s for one |
 | `take_message` | Takes the next message nobody has (a work queue), with an optional lease; `ackSeq` acks one |
@@ -113,7 +115,7 @@ and run the tests".
 | `run_link` / `open_run_preview` | A shareable result link for a run's files, or starts what a run built and shares its port for an hour |
 | `pin_run` | Keeps a run's step outputs past your plan's run history (or unpins it) |
 
-That's 38 tools. Every result carries `_meta["quietrobot/serverMs"]`, the time
+That's 51 tools. Every result carries `_meta["quietrobot/serverMs"]`, the time
 the server spent on the call, so you can tell it apart from time your client
 spends (approval prompts, the model thinking).
 

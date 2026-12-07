@@ -4,6 +4,35 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Many sandboxes in one call
+Needs the API's batch routes (`POST /v1/sandboxes/batch` and
+`POST /v1/sandboxes/destroy`); against a server without them these calls
+answer 404.
+- `qr.createMany(count, options)` (Python `create_many(count, **options)`)
+  starts 1 to 100 alike sandboxes in one call, with the options `create` takes
+  except `run`; with a `name` they are `<name>-1`, `<name>-2`, ... Partial
+  success is normal: the result has `sandboxes` (the ones started, in order)
+  and `failed` (`{ code, message }` for each that wasn't, such as
+  `limit_reached`, `capacity`, `name_taken`, `start_failed` or
+  `batch_timeout`). When none start it throws the first failure. The call
+  counts as `count` creates against the per-minute create limit, all or none.
+  It can take up to about three minutes; Python waits up to 330 seconds for it,
+  whatever the client's `timeout`.
+- `qr.destroyMany({ ids, metadata })` (Python `destroy_many(ids, metadata=)`)
+  destroys up to 200 sandboxes by id, or the ones not yet stopped whose metadata
+  matches, or both. The result is `{ destroyed, notFound, failed, more }`;
+  `more` means more match than one call takes. `qr.destroyMatching(metadata)`
+  (Python `destroy_matching`) calls it again until none are left. An empty
+  request is refused before it is sent: these never destroy everything.
+- `SandboxesError.retryAfter` in TypeScript: the seconds from `Retry-After` on
+  a 429, as Python's `retry_after` already was.
+- CLI: `qr create --count N` prints the ids it started (exit 1 when none);
+  `qr rm` takes several ids, or `--meta KEY=VALUE` (repeatable) to destroy
+  every sandbox that matches. `qr rm` with neither is refused.
+- MCP: `create_sandboxes` and `destroy_sandboxes`.
+- `sandbox.destroy()` answers once the sandbox is stopped and its billing has
+  ended; its microVM is removed a few seconds after.
+
 ### Browser agent starts as Chrome
 - A `browser-agent` sandbox now starts in Chrome mode when `browser` is left
   out; `browser` (Bare Browser) stays on the light build. Ask for the fastest

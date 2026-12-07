@@ -1328,10 +1328,53 @@ export interface WaitOptions {
 /** A run is over in these states. */
 export const RUN_FINISHED: readonly RunStatus[] = ["done", "failed", "stopped", "cancelled"];
 
+/** A sandbox createMany didn't start, with the error a single create would have answered. */
+export interface BatchFailure {
+  code: string;
+  message: string;
+}
+
+export interface CreateManyResult {
+  /** The ones started, in order. */
+  sandboxes: Sandbox[];
+  /** One per sandbox not started. sandboxes.length + failed.length is the count asked for. */
+  failed: BatchFailure[];
+}
+
+export interface DestroyManyOptions {
+  /** 1 to 200 sandbox ids or saved sandbox names. */
+  ids?: string[];
+  /** 1 to 32 keys: a sandbox matches when its metadata has every key with this value. */
+  metadata?: Record<string, string>;
+}
+
+export interface DestroyFailure {
+  id: string;
+  code: string;
+  message: string;
+}
+
+export interface DestroyManyResult {
+  /** Ids now stopped, including ones that already were. */
+  destroyed: string[];
+  /** Ids or names sent that aren't your sandboxes (or, with metadata, don't match it). */
+  notFound: string[];
+  failed: DestroyFailure[];
+  /** metadata alone: more sandboxes match than this call took. Call again. */
+  more: boolean;
+}
+
 export class SandboxesError extends Error {
-  constructor(public status: number, public code: string, message: string) {
+  /**
+   * Seconds to wait before trying again, from the Retry-After header. Set on
+   * 429 rate_limited, for example when a createMany batch doesn't fit in the
+   * per-minute create limit.
+   */
+  public retryAfter?: number;
+  constructor(public status: number, public code: string, message: string, retryAfter?: number) {
     super(message);
     this.name = "SandboxesError";
+    if (retryAfter !== undefined) this.retryAfter = retryAfter;
   }
 }
 
@@ -1389,7 +1432,13 @@ export class Sandboxes {
     });
     if (!res.ok) {
       const j = (await res.json().catch(() => null)) as { error?: { code: string; message: string } } | null;
-      throw new SandboxesError(res.status, j?.error?.code ?? "http_error", j?.error?.message ?? `HTTP ${res.status}`);
+      const retry = res.headers?.get?.("retry-after");
+      throw new SandboxesError(
+        res.status,
+        j?.error?.code ?? "http_error",
+        j?.error?.message ?? `HTTP ${res.status}`,
+        retry && /^\d+$/.test(retry) ? Number(retry) : undefined,
+      );
     }
     return (raw ? new Uint8Array(await res.arrayBuffer()) : await res.json()) as T;
   }
@@ -1693,6 +1742,67 @@ export class Sandboxes {
   async list(status?: SandboxInfo["status"]): Promise<SandboxInfo[]> {
     const r = await this.request<{ sandboxes: SandboxInfo[] }>("GET", `/sandboxes${query({ status })}`);
     return r.sandboxes;
+  }
+
+  /**
+   * Starts count sandboxes (1 to 100) in one call, each made from opts exactly
+   * as create() makes one; run isn't taken. With count over 1, a name is
+   * numbered: <name>-1, <name>-2, ... Partial success is normal: the result
+   * has the ones started, in order, and in failed one entry per sandbox that
+   * wasn't (codes such as limit_reached, capacity, name_taken, start_failed, or
+   * batch_timeout when the call ran out of time: start the rest in another
+   * call). When none started, throws the first failure as SandboxesError.
+   *
+   * The call counts as count creates against the per-minute create limit, all
+   * or none: when it doesn't fit, it throws SandboxesError 429 rate_limited
+   * with retryAfter and nothing starts. It can take up to about three minutes.
+   */
+  async createMany(count: number, opts: Omit<CreateOptions, "run"> = {}): Promise<CreateManyResult> {
+    if (opts && (opts as CreateOptions).run !== undefined) throw new Error("createMany: run isn't taken; start the sandboxes, then run the command in each");
+    const r = await this.request<{ sandboxes: SandboxInfo[]; failed?: BatchFailure[] }>("POST", "/sandboxes/batch", { count, sandbox: opts });
+    return { sandboxes: r.sandboxes.map((s) => new Sandbox(this, s)), failed: r.failed ?? [] };
+  }
+
+  /**
+   * Destroys many sandboxes in one call, each as sandbox.destroy() does. Give
+   * ids (1 to 200 sandbox ids or saved sandbox names), metadata (every key and
+   * value must match), or both (only the ids whose metadata matches). ids
+   * alone takes sandboxes in any status; metadata alone takes your sandboxes
+   * that aren't stopped yet, at most 200 a call, and more is true when others
+   * match: call again, or use destroyMatching(). One already stopped counts as
+   * destroyed. Neither, or an empty list or object, throws before anything is
+   * sent: this never destroys everything.
+   */
+  async destroyMany(opts: DestroyManyOptions): Promise<DestroyManyResult> {
+    const ids = opts?.ids;
+    const metadata = opts?.metadata;
+    if (ids !== undefined && !ids.length) throw new Error("destroyMany: ids is empty. An empty list never means all");
+    if (metadata !== undefined && !Object.keys(metadata).length) throw new Error("destroyMany: metadata is empty. An empty match never means all");
+    if (!ids && !metadata) throw new Error("destroyMany: give ids, metadata or both");
+    const r = await this.request<DestroyManyResult>("POST", "/sandboxes/destroy", { ...(ids ? { ids } : {}), ...(metadata ? { metadata } : {}) });
+    return { destroyed: r.destroyed ?? [], notFound: r.notFound ?? [], failed: r.failed ?? [], more: !!r.more };
+  }
+
+  /**
+   * Destroys every sandbox not yet stopped whose metadata has each key and
+   * value given, calling destroyMany({ metadata }) again while more match.
+   * Stops early, with more still true, when a call destroys none (each one it
+   * took failed). metadata must have at least one key.
+   */
+  async destroyMatching(metadata: Record<string, string>): Promise<DestroyManyResult> {
+    const out: DestroyManyResult = { destroyed: [], notFound: [], failed: [], more: false };
+    const failed = new Map<string, DestroyFailure>();
+    for (;;) {
+      const r = await this.destroyMany({ metadata });
+      out.destroyed.push(...r.destroyed);
+      out.notFound.push(...r.notFound);
+      for (const f of r.failed) failed.set(f.id, f);
+      for (const id of r.destroyed) failed.delete(id);
+      out.more = r.more;
+      if (!r.more || !r.destroyed.length) break;
+    }
+    out.failed = [...failed.values()];
+    return out;
   }
 
   async snapshots(): Promise<SnapshotInfo[]> {
@@ -2410,6 +2520,10 @@ export class Sandbox {
     return (await this.client.request<{ events: AuditEvent[] }>("GET", this.path("/audit"))).events;
   }
 
+  /**
+   * Stops the sandbox and ends its billing. Answers once it is stopped; its
+   * microVM is removed a few seconds after. Many at once: qr.destroyMany().
+   */
   async destroy() {
     this.info = await this.client.request<SandboxInfo>("DELETE", this.path());
     return this.info;
