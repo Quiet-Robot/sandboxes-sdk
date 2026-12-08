@@ -1,4 +1,4 @@
-> **Agent Playground launches on Product Hunt Dec 9:** [get notified or come tell us what you'd build first](https://www.producthunt.com/products/quiet-robot-agent-playground?launch=quiet-robot-agent-playground).
+> **Agent Playground launches on Product Hunt Dec 9:** [follow it and tell us what you'd build first](https://www.producthunt.com/products/quiet-robot-agent-playground?launch=quiet-robot-agent-playground).
 
 # n8n-nodes-quietrobot
 
