@@ -1047,7 +1047,7 @@ export function createServer(opts: ServerOptions = {}) {
     })
     .passthrough();
   const flowHelp =
-    "Step kinds: run {cmd}, code {code, lang: python|node|bash}, model {prompt, output: text|json|decision, choices?}, agent {goal, done?, maxTurns?, maxUsd?, tools?: Bash|Read|Write|Edit|Grep|Glob (all by default), permissionMode?: auto|acceptEdits|ask, apps?: ids from graph.apps (outside apps: remote MCP servers called with a saved key)}, " +
+    "Step kinds: run {cmd}, code {code, lang: python|node|bash}, model {prompt, output: text|json|decision, choices?}, agent {goal, done?, maxTurns?, maxUsd?, tools?: Bash|Read|Write|Edit|Grep|Glob|TodoWrite by default; opt in to AskUser|WebFetch|WebSearch|Browser|Notify, permissionMode?: auto|acceptEdits|ask, apps?: ids from graph.apps (outside apps: remote MCP servers called with a saved key)}, " +
     "branch {question: the condition in plain words, like \"the tests passed\" (add from: <step id> to answer it by that step's result, no AI; otherwise Claude answers Yes or No with key), or cmd: a check whose exit code picks the pass or fail arrow}, " +
     "agent doneIf: a plain-words check instead of done; retries (1-5) and retryDelaySec on run, code, model and agent steps; graph.instructions: a brief for every agent and model step, like a CLAUDE.md; approval {ask}, wait {seconds}, team {members}, fork {lanes}, judge {metric, best: min|max}, end. " +
     "Arrows: {from, to, when: pass (default) | fail | always | choice:<label>}; an arrow back to an earlier step makes a loop. " +

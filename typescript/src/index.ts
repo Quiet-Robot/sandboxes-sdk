@@ -723,10 +723,10 @@ export interface GraphNode {
   /** agent: what it should get done. Takes the same {{references}} as a prompt. */
   goal?: string;
   /**
-   * agent: the tools it may use, by Claude Code's names (all six by default). Read, Grep and Glob only read.
+   * agent: the tools it may use, by Claude Code's names (Bash, Read, Write, Edit, Grep, Glob and TodoWrite by default). Read, Grep and Glob only read. Opt in to AskUser (asks a person and waits for their answer), WebFetch, WebSearch, Browser (needs the Agent Browser template) and Notify (emails the organization's owners and admins); the web ones run inside the sandbox, so its network rules apply.
    * The old names "shell" (Bash) and "files" (the other five) are still taken. Every command goes through your Policies.
    */
-  tools?: ("Bash" | "Read" | "Write" | "Edit" | "Grep" | "Glob" | "shell" | "files")[];
+  tools?: ("Bash" | "Read" | "Write" | "Edit" | "Grep" | "Glob" | "TodoWrite" | "AskUser" | "WebFetch" | "WebSearch" | "Browser" | "Notify" | "shell" | "files")[];
   /**
    * agent: what waits for a person, as in Claude Code. "ask": every Bash command, Write and Edit.
    * "acceptEdits": only Bash commands. "auto" (the default): nothing beyond your Policies and the flow's.
