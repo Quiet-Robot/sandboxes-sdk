@@ -17,7 +17,7 @@ def client() -> Tuple[Sandboxes, List[Tuple[str, str, Any]]]:
 
     def request(method: str, path: str, body: Any = None, **_: Any) -> Any:
         calls.append((method, path, {k: v for k, v in (body or {}).items() if v is not None}))
-        return {"triggers": [{"id": "trg_1"}], "pools": [{"id": "ghr_1"}], "events": [], "sandboxes": [{"id": "sbx_c1", "status": "running"}]}
+        return {"triggers": [{"id": "trg_1"}], "pools": [{"id": "ghr_1"}], "jobs": [], "events": [], "sandboxes": [{"id": "sbx_c1", "status": "running"}]}
 
     qr.request = request  # type: ignore[method-assign]
     return qr, calls
@@ -45,6 +45,10 @@ def test_github_runners() -> None:
     qr.github_runners.update("ghr_1", enabled=False)
     qr.github_runners.rotate_secret("ghr_1")
     qr.github_runners.delete("ghr_1")
+    qr.github_runners.jobs(limit=5, repo="acme/app")
+    qr.github_runners.summary(days=7)
+    qr.github_runners.app()
+    qr.github_runners.repos("ghr_1")
     assert [(m, p) for m, p, _ in calls] == [
         ("GET", "/github-runners"),
         ("POST", "/github-runners"),
@@ -52,6 +56,10 @@ def test_github_runners() -> None:
         ("PATCH", "/github-runners/ghr_1"),
         ("POST", "/github-runners/ghr_1/rotate-secret"),
         ("DELETE", "/github-runners/ghr_1"),
+        ("GET", "/github-runners/jobs?limit=5&repo=acme%2Fapp"),
+        ("GET", "/github-runners/summary?days=7"),
+        ("GET", "/github-runners/app"),
+        ("GET", "/github-runners/ghr_1/repos"),
     ]
     assert calls[1][2] == {"token": "tok", "repository": "acme/app", "cpus": 2}
 

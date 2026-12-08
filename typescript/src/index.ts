@@ -1047,9 +1047,16 @@ export interface TriggerOptions {
 export interface GitHubRunnerPool {
   id: string;
   name: string;
-  scope: "repo" | "org";
+  scope: "repo" | "org" | "app";
+  /** app: made by installing the Quiet Robot GitHub App from the dashboard. */
+  source?: "token" | "app";
   owner: string;
   repo: string | null;
+  installationId?: number | null;
+  /** Which repositories run jobs: "all", or a list of owner/name. */
+  repositories?: "all" | string[];
+  /** Jobs from pull requests out of forks of a public repository: block (default) gives them no runner. */
+  forkPullRequests?: "block" | "allow";
   labels: string[];
   /** Labels a workflow can put in runs-on. */
   runsOn: string[];
@@ -1062,8 +1069,8 @@ export interface GitHubRunnerPool {
   maxRunners: number;
   jobTimeoutSec: number;
   enabled: boolean;
-  /** Paste into GitHub's webhook settings. */
-  webhookUrl: string;
+  /** A token pool's webhook: paste into GitHub's webhook settings. Null for an app pool. */
+  webhookUrl: string | null;
   /** Shown when the pool is made and when the secret is rotated. */
   webhookSecret?: string;
   /** get(): the latest jobs. */
@@ -1091,6 +1098,54 @@ export interface GitHubRunnerOptions {
   jobTimeoutSec?: number;
   enabled?: boolean;
   name?: string;
+  /** An app pool only: "all" the app can see, or a list of owner/name. */
+  repositories?: "all" | string[];
+  /** "allow" only from a signed-in person; allowed fork jobs never get sudo or open internet. */
+  forkPullRequests?: "block" | "allow";
+}
+
+/** One GitHub Actions job that ran (or was meant to run) on Sandboxes, with what it cost. */
+export interface GitHubRunnerJob {
+  id: string;
+  githubJobId: number;
+  repo: string;
+  workflow: string | null;
+  jobName: string | null;
+  cpuClass: string;
+  cpus: number;
+  memoryMb: number | null;
+  /** queued, starting, waiting, running, done, failed, cancelled, or skipped (a pull request from a fork). */
+  status: string;
+  conclusion: string | null;
+  sandboxId: string | null;
+  error: string | null;
+  createdAt: string;
+  /** Seconds from queued to running. */
+  waitSec: number | null;
+  /** Sandbox seconds billed. */
+  billedSec: number | null;
+  /** At list price for the size. */
+  costUsd: number | null;
+  /** A GitHub-hosted Linux runner with the same core count, run time rounded up to the minute. */
+  githubUsd: number | null;
+  savedUsd: number | null;
+  [k: string]: unknown;
+}
+
+/** Runner totals over the last days. */
+export interface GitHubRunnerSummary {
+  days: number;
+  running: number;
+  jobs: number;
+  done: number;
+  failed: number;
+  minutes: number;
+  costUsd: number;
+  /** What GitHub's own runners would have charged for the same finished jobs. */
+  githubUsd: number;
+  savedUsd: number;
+  savedPct: number | null;
+  medianStartSec: number | null;
 }
 
 /** The organization's rules, read-only: owners and admins change them on the dashboard's Policies page. */
@@ -1733,6 +1788,16 @@ export class Sandboxes {
     delete: (id: string): Promise<{ id: string; deleted: boolean }> => this.request("DELETE", `/github-runners/${enc(id)}`),
     /** A new webhook secret: the old one stops working at once. */
     rotateSecret: (id: string): Promise<GitHubRunnerPool> => this.request<GitHubRunnerPool>("POST", `/github-runners/${enc(id)}/rotate-secret`),
+    /** Jobs across every pool, newest first, each with its cost and GitHub's price for the same. */
+    jobs: async (opts: { limit?: number; pool?: string; repo?: string; status?: string } = {}): Promise<GitHubRunnerJob[]> =>
+      (await this.request<{ jobs: GitHubRunnerJob[] }>("GET", `/github-runners/jobs${query(opts)}`)).jobs,
+    /** The last `days` (default 30) of jobs: count, minutes, cost, GitHub's price, the saving and the median wait to start. */
+    summary: (opts: { days?: number } = {}): Promise<GitHubRunnerSummary> => this.request<GitHubRunnerSummary>("GET", `/github-runners/summary${query(opts)}`),
+    /** The GitHub App: whether it's offered, the browser link that installs it, and the connected installations. */
+    app: (): Promise<{ available: boolean; installUrl: string | null; installations: Record<string, unknown>[] }> => this.request("GET", "/github-runners/app"),
+    /** An app pool's repositories and which ones run jobs. Change them with update(id, { repositories }). */
+    repos: (id: string): Promise<{ all: boolean; more: boolean; repos: { fullName: string; private: boolean; archived: boolean; chosen: boolean }[] }> =>
+      this.request("GET", `/github-runners/${enc(id)}/repos`),
   };
 
   /**

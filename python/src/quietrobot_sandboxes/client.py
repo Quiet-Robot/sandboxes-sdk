@@ -502,7 +502,8 @@ class GitHubRunners:
 
     def update(self, pool_id: str, **options: Any) -> Json:
         """Changes the pool: token, labels, template, cpuClass, cpus, region, egress,
-        maxRunners, jobTimeoutSec, enabled, name."""
+        maxRunners, jobTimeoutSec, enabled, name; for an app pool, repositories ("all" or a
+        list of owner/name). forkPullRequests="allow" needs a signed-in person (dashboard)."""
         return self._c.request("PATCH", f"/github-runners/{_q(pool_id)}", options)
 
     def delete(self, pool_id: str) -> Json:
@@ -512,6 +513,24 @@ class GitHubRunners:
     def rotate_secret(self, pool_id: str) -> Json:
         """A new webhook secret: the old one stops working at once."""
         return self._c.request("POST", f"/github-runners/{_q(pool_id)}/rotate-secret")
+
+    def jobs(self, *, limit: Optional[int] = None, pool: Optional[str] = None, repo: Optional[str] = None, status: Optional[str] = None) -> List[Json]:
+        """Jobs across every pool, newest first, each with waitSec, billedSec, costUsd and
+        githubUsd (a GitHub-hosted runner with the same core count, rounded up to the minute)."""
+        q = {k: v for k, v in {"limit": limit, "pool": pool, "repo": repo, "status": status}.items() if v is not None}
+        return self._c.request("GET", "/github-runners/jobs" + (f"?{urllib.parse.urlencode(q)}" if q else ""))["jobs"]
+
+    def summary(self, days: Optional[int] = None) -> Json:
+        """The last days (default 30): jobs, minutes, costUsd, githubUsd, savedUsd, savedPct, medianStartSec."""
+        return self._c.request("GET", "/github-runners/summary" + (f"?days={int(days)}" if days else ""))
+
+    def app(self) -> Json:
+        """The GitHub App: available, installUrl (open it in a browser), installations."""
+        return self._c.request("GET", "/github-runners/app")
+
+    def repos(self, pool_id: str) -> Json:
+        """An app pool's repositories and which run jobs. Change with update(pool_id, repositories=[...] or "all")."""
+        return self._c.request("GET", f"/github-runners/{_q(pool_id)}/repos")
 
 
 class Runs:

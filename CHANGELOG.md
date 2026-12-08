@@ -4,6 +4,15 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### GitHub runners: one-click app, savings and fork safety
+- `qr.githubRunners.jobs()`, `.summary()`, `.app()`, `.repos(id)` (Python
+  `qr.github_runners.jobs()`, `summary()`, `app()`, `repos(pool_id)`): jobs with
+  their cost and GitHub's price for the same, 30-day savings, the GitHub App
+  install link and an app pool's repositories.
+- Pools carry `source` (token or app), `repositories` and `forkPullRequests`;
+  `update()` takes `repositories` and `forkPullRequests`.
+- `qr runners list|jobs|savings|app` and the `github_runners_report` MCP tool.
+
 ### Run activity log
 - `qr.runs.activity(id, { kind, tone, step })` (Python `qr.runs.activity(run_id, kind=, tone=, step=)`),
   `qr run activity ID` and the `get_run_activity` MCP tool: everything a

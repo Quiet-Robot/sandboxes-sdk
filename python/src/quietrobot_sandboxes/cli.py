@@ -690,6 +690,50 @@ def cmd_channels(qr: Optional[Sandboxes], a: argparse.Namespace) -> int:
     return 0
 
 
+def _usd(n: Any) -> str:
+    return "-" if n is None else f"${n:.4f}" if n < 1 else f"${n:.2f}"
+
+
+def cmd_runners(qr: Sandboxes, a: argparse.Namespace) -> int:
+    """GitHub Actions runners: connections, recent jobs with their cost, savings, and the app install link."""
+    gr = qr.github_runners
+    if a.action in ("list", "ls"):
+        rows = gr.list()
+        text = "\n".join(
+            f"{p['id']:<24} {p['name']:<24} {p.get('source', 'token'):<6} {p['cpus']} vCPU {p['cpuClass']:<12} "
+            f"{'on' if p['enabled'] else 'off':<4} forks {p.get('forkPullRequests', 'block')}"
+            for p in rows
+        )
+        _print(a, rows, text or "No GitHub connections. qr runners app prints the link that installs the GitHub App.")
+    elif a.action == "jobs":
+        rows = gr.jobs(limit=a.limit, repo=a.repo, status=a.status)
+        text = "\n".join(
+            f"{j['repo']:<28} {(j.get('jobName') or str(j['githubJobId']))[:28]:<28} {j['status']:<9} {j['cpus']} vCPU "
+            f"cost {_usd(j.get('costUsd')):<9} github {_usd(j.get('githubUsd'))}"
+            for j in rows
+        )
+        _print(a, rows, text or "No jobs yet. Put runs-on: quietrobot in a workflow.")
+    elif a.action == "savings":
+        s = gr.summary(days=a.days)
+        pct = f" ({s['savedPct']}% less)" if s.get("savedPct") is not None else ""
+        wait = f"{s['medianStartSec']} s" if s.get("medianStartSec") is not None else "-"
+        _print(
+            a,
+            s,
+            f"Last {s['days']} days: {s['jobs']} jobs, {s['minutes']} sandbox minutes, {_usd(s['costUsd'])}.\n"
+            f"GitHub-hosted runners would have charged {_usd(s['githubUsd'])} for the same jobs: saved {_usd(s['savedUsd'])}{pct}.\n"
+            f"Median wait to start: {wait}.",
+        )
+    elif a.action == "app":
+        r = gr.app()
+        if not r.get("available"):
+            _print(a, r, "The GitHub App isn't offered yet. Connect with a token on the dashboard's GitHub runners page.")
+        else:
+            inst = ", ".join(i["account"] for i in r.get("installations", [])) or "none yet"
+            _print(a, r, f"Install the GitHub App (opens GitHub in your browser): {r['installUrl']}\nConnected: {inst}")
+    return 0
+
+
 def cmd_volumes(qr: Sandboxes, a: argparse.Namespace) -> int:
     rows = qr.volumes()
     text = "\n".join(f"{v['id']:<24} {v['name']:<20} {(v.get('sizeBytes') or 0) / 1e6:.1f} MB" for v in rows)
@@ -1465,6 +1509,17 @@ def parser() -> argparse.ArgumentParser:
     ck.add_argument("name")
     ck.add_argument("seq", type=int)
     cha.add_parser("delete", parents=[common], help="delete a channel and its messages").add_argument("name")
+
+    rup = sub.add_parser("runners", aliases=["runner"], help="GitHub Actions runners: list connections, jobs with cost, savings vs GitHub-hosted, app (the install link)")
+    rup.set_defaults(fn=cmd_runners)
+    rua = rup.add_subparsers(dest="action", required=True)
+    rua.add_parser("list", aliases=["ls"], parents=[common], help="connected GitHub accounts and repositories")
+    rj = rua.add_parser("jobs", parents=[common], help="recent jobs, newest first, with cost and GitHub's price for the same")
+    rj.add_argument("--limit", type=int)
+    rj.add_argument("--repo", help="owner/name")
+    rj.add_argument("--status")
+    rua.add_parser("savings", parents=[common], help="spend, GitHub-hosted price for the same jobs, and the median wait").add_argument("--days", type=int)
+    rua.add_parser("app", parents=[common], help="the link that installs the GitHub App, and what's connected")
 
     def limits_args(sl: argparse.ArgumentParser) -> None:
         sl.add_argument("name")

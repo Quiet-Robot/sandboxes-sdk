@@ -50,6 +50,10 @@ test("GitHub runner pools", async () => {
   await client.githubRunners.update("ghr_1", { enabled: false });
   await client.githubRunners.rotateSecret("ghr_1");
   await client.githubRunners.delete("ghr_1");
+  await client.githubRunners.jobs({ limit: 5, repo: "acme/app" });
+  await client.githubRunners.summary({ days: 7 });
+  await client.githubRunners.app();
+  await client.githubRunners.repos("ghr_1");
   assert.deepEqual(calls.map((c) => `${c.method} ${c.path}`), [
     "GET /github-runners",
     "POST /github-runners",
@@ -57,6 +61,10 @@ test("GitHub runner pools", async () => {
     "PATCH /github-runners/ghr_1",
     "POST /github-runners/ghr_1/rotate-secret",
     "DELETE /github-runners/ghr_1",
+    "GET /github-runners/jobs?limit=5&repo=acme%2Fapp",
+    "GET /github-runners/summary?days=7",
+    "GET /github-runners/app",
+    "GET /github-runners/ghr_1/repos",
   ]);
 });
 
