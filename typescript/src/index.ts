@@ -788,6 +788,32 @@ export interface FlowPolicy {
   hold?: { pattern: string; description?: string }[];
 }
 
+/** One field of a flow's setup form (`Graph.setup`). */
+export interface GraphSetupField {
+  /** Lowercase letters, digits and `_`, unique in the form. */
+  id: string;
+  label: string;
+  kind: "text" | "textarea" | "number";
+  /** A key of `Graph.files`. */
+  file: string;
+  /** text and number: the line's name in the file, as in `Company name: Acme`. */
+  line?: string;
+  /** textarea: the heading its text goes under (to the next `## `). Left out: the file's own text, apart from its `#` comment lines and the lines other fields own. */
+  section?: string;
+  required?: boolean;
+  /** textarea: fewest words. number: smallest. */
+  min?: number;
+  /** number: largest. */
+  max?: number;
+  help?: string;
+  placeholder?: string;
+}
+
+/** The form a person fills in before a flow's first run. */
+export interface GraphSetup {
+  fields: GraphSetupField[];
+}
+
 export interface Graph {
   name?: string;
   /** The sandbox template the run starts from ("base" by default). */
@@ -812,6 +838,8 @@ export interface Graph {
   errorFlow?: string;
   /** The flow's input files, path (relative to the home folder) to text: written into the run's sandbox before the first step. At most 20 files and 256 KB in all. */
   files?: Record<string, string>;
+  /** The form a person fills in before the first run: each field is one line (or one heading's text) of a file in `files`. The dashboard shows it with the flow's keys and Gmail connection. */
+  setup?: GraphSetup;
   /** Outside apps the flow's agents may use (up to 10): remote MCP servers called with a saved key. Each key must be in `secrets`. */
   apps?: FlowApp[];
   [k: string]: unknown;
