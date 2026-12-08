@@ -656,12 +656,16 @@ export interface TerminalOptions extends ApprovalOptions {
 /**
  * What a step does. run: a shell command. code: a script. model: asks a model
  * with your own key. agent: Claude works toward a goal with tools in the
- * sandbox. branch: a yes or no check that picks the pass or fail edge.
- * approval: waits for a person. wait: pauses. team: steps working side by side
- * in one sandbox. fork: copies the sandbox into lanes. judge: keeps the best
- * lane. end: a place for edges to finish.
+ * sandbox. branch: a yes or no check that picks the pass or fail edge, or with
+ * cmd and choices a Switch. approval: waits for a person. wait: pauses, up to 7
+ * days. team: steps working side by side in one sandbox. fanout: the same
+ * command in many new sandboxes (Many sandboxes), or one for each item in a
+ * list. fork: copies the sandbox into lanes. judge: keeps the best lane. merge:
+ * waits for every branch into it, then goes on once. http: an HTTP request from
+ * the sandbox. notify: emails the organization. end: finishes the run, with a
+ * result.
  */
-export type GraphNodeKind = "run" | "code" | "model" | "agent" | "branch" | "approval" | "wait" | "team" | "fork" | "judge" | "end";
+export type GraphNodeKind = "run" | "code" | "model" | "agent" | "branch" | "approval" | "wait" | "team" | "fanout" | "fork" | "judge" | "merge" | "http" | "notify" | "end";
 
 /** A step of a graph. */
 export interface GraphNode {
@@ -669,7 +673,13 @@ export interface GraphNode {
   /** "run" when left out. */
   kind?: GraphNodeKind;
   label?: string;
-  /** run: the command (exit 0 passes). branch: the check as a command, like "test -s findings.txt" (or use question). Not needed in an external run. */
+  /**
+   * run: the command (exit 0 passes). branch: the check as a command, like "test -s findings.txt" (or use question):
+   * exit 0 follows pass, 1 follows fail, anything else is an error. fanout: the command each sandbox runs.
+   * Commands and scripts may use {{steps.<id>.output}}, {{steps.<id>.status}}, {{steps.<id>.choice}},
+   * {{run.loop}} and {{trigger}}: each becomes an environment variable ($QR_STEP_<ID>_OUTPUT, $QR_LOOP,
+   * $QR_TRIGGER), so a step's output never runs as code. Not needed in an external run.
+   */
   cmd?: string;
   /**
    * branch: the condition in plain words, like "the tests passed" or "the
@@ -695,8 +705,10 @@ export interface GraphNode {
   lang?: "python" | "node" | "bash";
   /** approval: what the person is asked, up to 300 characters. Approve follows pass, Deny follows fail. */
   ask?: string;
-  /** wait: how long to pause, 1 to 600 seconds. */
+  /** wait: how long to pause, 1 to 604800 seconds (7 days). It waits on the server, and doesn't count toward timeSec. */
   seconds?: number;
+  /** wait: instead of seconds, a date and time with its zone, like "2026-12-24T09:00:00-05:00". One already past goes straight on. */
+  until?: string;
   /**
    * model: what to ask. {{steps.<id>.output}}, {{steps.<id>.status}},
    * {{steps.<id>.choice}}, {{file:path}} and {{run.loop}} are
@@ -716,7 +728,10 @@ export interface GraphNode {
   /** model: "text" (the default), "json" (must parse and hold schema's keys) or "decision" (picks one of choices). */
   output?: "text" | "json" | "decision";
   schema?: string[];
-  /** model, output "decision": 2 to 6 labels. The run follows the edge whose when is "choice:<label>". */
+  /**
+   * model, output "decision": 2 to 6 labels. The run follows the edge whose when is "choice:<label>".
+   * branch with cmd (a Switch): the command's last line, in any case, picks the label. No AI is asked.
+   */
   choices?: string[];
   /** Hint for the simulator: how often each choice is picked, in the order of choices. */
   choiceOdds?: number[];
@@ -761,6 +776,39 @@ export interface GraphNode {
   retryDelaySec?: number;
   /** fork: the lanes to make, 2 to 10 names like ["A", "B", "C"], one copy of the sandbox each. */
   lanes?: string[];
+  /** fanout: how many sandboxes (2 to 100), each with QR_INDEX and QR_COUNT set. With items: the most items it takes (10 by default). */
+  count?: number;
+  /**
+   * fanout: a file in the main sandbox listing the items, as a JSON list or one item a line. One sandbox runs for
+   * each, with QR_ITEM set to it (JSON for an object or a list) and .qr/item.json holding it. An empty list passes.
+   */
+  items?: string;
+  /** fanout: the most sandboxes at once. Left out: as many as the plan has room for. */
+  parallel?: number;
+  /** fanout: the template each sandbox starts from; the flow's when left out. */
+  template?: string;
+  /** fanout: up to 5 files each sandbox hands back, to fanout/<id>/<n>/ in the main sandbox. */
+  collect?: string[];
+  /** http: the address. It may use the same {{references}} as a command. */
+  url?: string;
+  /** http: GET (the default), POST, PUT, PATCH or DELETE. */
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  /** http: up to 20 headers. */
+  headers?: Record<string, string>;
+  /** http: the request body (not on GET). */
+  body?: string;
+  /** http with key: the header the key goes in. Left out: Authorization: Bearer. The sandbox only holds a stand-in. */
+  keyHeader?: string;
+  /** notify: the email's text ({{references}} filled in). */
+  message?: string;
+  /** notify: the email's subject; the step's label when left out. */
+  title?: string;
+  /** notify: "admins" (the default) or "everyone" in the organization, confirmed emails only, at most 25. */
+  to?: "admins" | "everyone";
+  /** end: what the run hands back as its result, up to 4,000 characters ({{references}} filled in). */
+  result?: string;
+  /** end: "failed" ends the run as failed with result as its error (and starts its error flow). */
+  status?: "done" | "failed";
   /** judge: the key read from each lane's last JSON line, and which value wins. */
   metric?: string;
   best?: "min" | "max";
@@ -921,8 +969,11 @@ export interface FlowValidation {
 /** Limits the server checks between steps. Defaults 5 loops, 300 s, $0.25; at most 50, 3600 s, $5. */
 export interface Guards {
   maxLoops?: number;
+  /** Seconds the run spends working. Waiting for people and Wait steps don't count. */
   timeSec?: number;
   budgetUsd?: number;
+  /** The most the run may wait for people (approvals, questions) in all: 60 s to 7 days, 1 day by default. Its sandboxes are paused while it waits. */
+  waitSec?: number;
 }
 
 /** The size of the run's sandboxes; the plan's default (1 vCPU / 2 GB Standard) when left out. */
@@ -1302,9 +1353,13 @@ export interface Run {
   costUsd: number;
   /** Model steps' cost at list prices, billed to your own key and counted toward budgetUsd. */
   modelCostUsd?: number;
+  /** Seconds the run worked; waitedSec, the seconds it waited for people or on Wait steps. */
   elapsedSec: number;
+  waitedSec?: number;
   stopReason: string | null;
   error: string | null;
+  /** What its Output step handed back (Output's result), once the run has ended there. */
+  result?: string | null;
   sandboxes: Record<string, string>;
   graph: Graph;
   forecast: Forecast | null;

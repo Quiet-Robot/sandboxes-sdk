@@ -220,9 +220,16 @@ class Graphs:
 
     Step kinds: "run" (a shell command, "cmd"), "code" (a script, "code" and
     "lang"), "model" (asks a model with your own key: "prompt", "output",
-    "choices"), "branch" (a yes or no check, "cmd"), "approval" (waits for a
-    person, "ask"), "wait" ("seconds"), "fork" ("lanes": 2 to 10 names),
-    "judge" ("metric", "best") and "end"."""
+    "choices"), "branch" (a yes or no check, "cmd" or "question"; "cmd" with
+    "choices" is a Switch), "approval" (waits for a person, "ask"), "wait"
+    ("seconds" up to 7 days, or "until"), "fanout" ("count" sandboxes, or
+    "items": a file listing one item each), "fork" ("lanes": 2 to 10 names),
+    "judge" ("metric", "best"), "merge" (waits for every branch into it),
+    "http" ("url", "method", "headers", "body", "key"), "notify" ("message",
+    "title", "to") and "end" ("result", "status": "done" or "failed").
+    Commands may use {{steps.<id>.output}} and the like, read as environment
+    variables such as $QR_STEP_<ID>_OUTPUT. A finished run has "result", its
+    Output step's."""
 
     def __init__(self, client: "Sandboxes"):
         self._c = client
