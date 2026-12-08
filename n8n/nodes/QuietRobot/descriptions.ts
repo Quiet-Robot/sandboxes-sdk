@@ -41,7 +41,7 @@ const OFFICIAL_TEMPLATES = [
 		value: 'browser-agent',
 		description: 'Our own browser for agents, already running in Chrome mode, with browser-use, Crawl4AI, Stagehand and Playwright',
 	},
-	{ name: 'Agent Browser Lite', value: 'browser', description: 'The Agent Browser on its own, in light mode, with Playwright' },
+	{ name: 'Agent Browser (Minimal)', value: 'browser', description: 'The Agent Browser on its own, in light mode, with Playwright' },
 	{
 		name: 'Code Interpreter',
 		value: 'code-interpreter',
@@ -733,11 +733,11 @@ export const browserFields: INodeProperties[] = [
 		default: '',
 		placeholder: 'Leave empty for a new browser',
 		description:
-			'A browser sandbox (template Agent Browser or Agent Browser Lite). Leave empty to start one for this step and delete it afterwards.',
+			'A browser sandbox (template Agent Browser or Agent Browser (minimal)). Leave empty to start one for this step and delete it afterwards.',
 		displayOptions: show('browser', ['openPage', 'runScript']),
 	},
 	sandboxIdField('browser', ['fillLogin', 'askForHelp'], {
-		description: 'The browser sandbox (template Agent Browser or Agent Browser Lite)',
+		description: 'The browser sandbox (template Agent Browser or Agent Browser (minimal))',
 	}),
 	{
 		displayName: 'URL',
