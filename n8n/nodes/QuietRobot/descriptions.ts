@@ -41,7 +41,7 @@ const OFFICIAL_TEMPLATES = [
 		value: 'browser-agent',
 		description: 'Our own browser for agents, already running in Chrome mode, with browser-use, Crawl4AI, Stagehand and Playwright',
 	},
-	{ name: 'Agent Browser (minimal)', value: 'browser', description: 'The Agent Browser on its own, in light mode, with Playwright' },
+	{ name: 'Agent Browser (Minimal)', value: 'browser', description: 'The Agent Browser on its own, in light mode, with Playwright' },
 	{
 		name: 'Code Interpreter',
 		value: 'code-interpreter',
