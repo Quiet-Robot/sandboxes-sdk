@@ -4,6 +4,11 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Run activity log
+- `qr.runs.activity(id, { kind, tone, step })` (Python `qr.runs.activity(run_id, kind=, tone=, step=)`),
+  `qr run activity ID` and the `get_run_activity` MCP tool: everything a
+  Playground run did, in time order (`GET /runs/{id}/activity`).
+
 ### Setup forms
 - `Graph.setup` (TypeScript types `GraphSetup`, `GraphSetupField`): the form a
   person fills in before a flow's first run. Each field is one line or one

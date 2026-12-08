@@ -1031,6 +1031,10 @@ def run_parser() -> argparse.ArgumentParser:
     sh = sub.add_parser("show", parents=[common], help="a run and its steps")
     sh.add_argument("id")
     sh.add_argument("--wait", action="store_true", help="follow it until it ends")
+    ac = sub.add_parser("activity", parents=[common], help="everything a run did, in time order")
+    ac.add_argument("id")
+    ac.add_argument("--tone", choices=["ok", "fail", "wait", "info"], help="only what went well, wrong or waited (fail: only problems)")
+    ac.add_argument("--step", help="only this step's id")
     sub.add_parser("cancel", parents=[common], help="stop a run").add_argument("id")
     return p
 
@@ -1054,6 +1058,13 @@ def cmd_graph_run(qr: Sandboxes, a: argparse.Namespace) -> int:
     if a.action in ("list", "ls"):
         rows = qr.runs.list(a.limit)
         _print(a, rows, "\n".join(_run_line(r) for r in rows) or "no runs yet")
+        return 0
+    if a.action == "activity":
+        r = qr.runs.activity(a.id, tone=a.tone, step=a.step)
+        lines = [f"{e['n']:>3} {(e.get('at') or '')[11:19]:<8} {'!' if e['tone'] == 'fail' else '?' if e['tone'] == 'wait' else ' '} {e['title']}" for e in r["events"]]
+        if r.get("note"):
+            lines.append(r["note"])
+        _print(a, r, "\n".join(lines) or "nothing yet")
         return 0
     if a.action == "cancel":
         r = qr.runs.cancel(a.id)
