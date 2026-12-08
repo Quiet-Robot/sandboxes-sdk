@@ -4,6 +4,11 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Setup forms
+- `Graph.setup` (TypeScript types `GraphSetup`, `GraphSetupField`): the form a
+  person fills in before a flow's first run. Each field is one line or one
+  heading's text of a file in `Graph.files`.
+
 ## 0.3.3
 
 ### Many sandboxes in one call
