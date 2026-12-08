@@ -285,6 +285,34 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "github_runners_report",
+    {
+      title: "Report on GitHub Actions runners",
+      description:
+        "GitHub Actions jobs that ran on Sandboxes (runs-on: quietrobot): the connected GitHub accounts and repositories, the last days' job count, minutes, cost, what GitHub's own runners would have charged for the same jobs, the saving, the median wait to start, and the latest jobs with their status and cost.",
+      inputSchema: {
+        days: z.number().int().min(1).max(90).optional().describe("How many days back for the totals (default 30)"),
+        limit: z.number().int().min(1).max(200).optional().describe("How many recent jobs (default 20)"),
+        repo: z.string().optional().describe("Only jobs of one repository, owner/name"),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        const c = qr();
+        const [summary, jobs, connections] = await Promise.all([
+          c.githubRunners.summary({ days: a.days }),
+          c.githubRunners.jobs({ limit: a.limit ?? 20, repo: a.repo }),
+          c.githubRunners.list(),
+        ]);
+        return json({ summary, connections, jobs });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "ai_key_usage",
     {
       title: "Report on your own AI keys",

@@ -13,7 +13,25 @@ jobs:
       - run: npm ci && npm test
 ```
 
-## Set it up (5 minutes)
+## Set it up in one click
+
+1. On the dashboard, open **GitHub runners** and choose **Install the GitHub App**.
+2. On GitHub, pick your account or organization and the repositories. Personal
+   accounts work too.
+3. Change `runs-on: ubuntu-latest` to `runs-on: quietrobot` in a workflow.
+
+No token to make and no webhook to paste. The page then shows every job, what
+it cost, and what GitHub's own runners would have charged for the same job.
+Pick which repositories run jobs on the connection's settings page, or with
+`PATCH /api/v1/github-runners/{id}` and `"repositories": ["acme/app"]`.
+
+**Public repositories:** pull requests from forks don't get a runner, because
+anyone on GitHub can open one. You can let them run from the connection's
+settings; they then run without sudo and reach only GitHub and package sites.
+
+## Or connect with a token (5 minutes)
+
+For GitHub Enterprise setups, or when you can't install apps.
 
 ### 1. Make a GitHub token
 
@@ -55,6 +73,16 @@ GitHub sends a ping; the pool's `lastEventAt` shows it arrived.
 ### 4. Use it
 
 Put `runs-on: quietrobot` in a job. That's it.
+
+## See what it cost
+
+```bash
+qr runners savings        # last 30 days: jobs, minutes, cost, GitHub's price, the saving
+qr runners jobs --limit 20
+```
+
+Or `qr.githubRunners.summary()` / `qr.github_runners.summary()` in the SDKs,
+and the `github_runners_report` tool in the MCP server.
 
 ## Sizes
 
