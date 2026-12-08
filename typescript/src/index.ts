@@ -957,6 +957,8 @@ export interface DraftedFlow {
 export interface FlowValidation {
   valid: boolean;
   problems: FlowProblem[];
+  /** Not wrong enough to refuse, but likely a mistake: a step nothing reaches, an arrow that can never be taken. */
+  warnings?: { step: string; message: string; code: string }[];
   /** The most sandboxes the flow runs at once, and what your organization runs at once (Free runs 3). */
   sandboxes: { atOnce: number | null; limit: number; plan: "free" | "paid" };
   /** Step id to what your Policies will likely do there (hold it for a person, or no network). */
@@ -1353,7 +1355,7 @@ export interface Run {
   costUsd: number;
   /** Model steps' cost at list prices, billed to your own key and counted toward budgetUsd. */
   modelCostUsd?: number;
-  /** Seconds the run worked; waitedSec, the seconds it waited for people or on Wait steps. */
+  /** Seconds the run worked; waitedSec, the seconds it waited for people (not counted in elapsedSec). */
   elapsedSec: number;
   waitedSec?: number;
   stopReason: string | null;
