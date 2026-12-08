@@ -1,3 +1,5 @@
+> **Agent Playground is on Product Hunt today:** [come tell us what you'd build first](https://www.producthunt.com/posts/quiet-robot-agent-playground).
+
 # Quiet Robot Sandboxes SDKs
 
 [![mcptry](https://mcptry.com/badge/ai.quietrobot/sandboxes)](https://mcptry.com/servers/ai.quietrobot/sandboxes)
