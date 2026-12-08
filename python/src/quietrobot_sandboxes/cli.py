@@ -1515,9 +1515,9 @@ def parser() -> argparse.ArgumentParser:
     rua = rup.add_subparsers(dest="action", required=True)
     rua.add_parser("list", aliases=["ls"], parents=[common], help="connected GitHub accounts and repositories")
     rj = rua.add_parser("jobs", parents=[common], help="recent jobs, newest first, with cost and GitHub's price for the same")
-    rj.add_argument("--limit", type=int)
-    rj.add_argument("--repo", help="owner/name")
-    rj.add_argument("--status")
+    rj.add_argument("--limit", type=int, help="how many jobs (up to 200)")
+    rj.add_argument("--repo", help="only one repository, owner/name")
+    rj.add_argument("--status", help="only one status, such as done, failed or skipped")
     rua.add_parser("savings", parents=[common], help="spend, GitHub-hosted price for the same jobs, and the median wait").add_argument("--days", type=int)
     rua.add_parser("app", parents=[common], help="the link that installs the GitHub App, and what's connected")
 

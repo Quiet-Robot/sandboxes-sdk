@@ -26,6 +26,7 @@ GROUPS = [
     ("Keys (secrets)", ["secrets", "secret-limits"]),
     ("Approvals", ["approvals"]),
     ("Channels", ["channels"]),
+    ("GitHub runners", ["runners"]),
     ("Flows and runs", ["flows", "recipes", "graph"]),
     ("Templates", ["templates", "template-build", "template", "template-rm"]),
     ("Network and spending", ["learn", "spend-cap"]),
@@ -123,6 +124,8 @@ def usage(p: argparse.ArgumentParser) -> str:
     u = " ".join(u.split())
     for common in ("[-h] ", "[--json] ", "[--api-key API_KEY] ", "[--base-url BASE_URL] "):
         u = u.replace(common, "")
+        if u.endswith(" " + common.strip()):
+            u = u[: -len(common.strip()) - 1]
     return u
 
 
