@@ -112,6 +112,7 @@ and run the tests".
 | `save_flow` | Saves flow JSON as a new flow or over one, or a new flow from a recipe |
 | `run_flow` / `get_run` / `cancel_run` | Runs a saved flow on real sandboxes (it stops at its guards: loops, time, spend), follows it step by step, or stops it |
 | `get_run_file` | Reads a file a finished run kept |
+| `get_run_activity` | Everything a run did, in order: steps, agent turns, commands, files, checks, holds for a person |
 | `run_link` / `open_run_preview` | A shareable result link for a run's files, or starts what a run built and shares its port for an hour |
 | `pin_run` | Keeps a run's step outputs past your plan's run history (or unpins it) |
 

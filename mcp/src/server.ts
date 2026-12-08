@@ -1291,6 +1291,31 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "get_run_activity",
+    {
+      title: "Get everything a Playground run did",
+      description:
+        "The run's activity log, oldest first: each step starting and finishing, each turn an agent took, each command it ran, file it wrote or read, check it ran, and each time something waited for a person. " +
+        "Read it to see why a run failed or what an agent actually did. Filter with kind (tool.call, check, agent.turn, step.finished, approval.waiting, ...), tone (fail shows only what went wrong) or step. A live run's log grows: ask again.",
+      inputSchema: {
+        runId: z.string(),
+        tone: z.enum(["ok", "fail", "wait", "info"]).optional().describe("fail: only what went wrong. wait: only what waited for a person"),
+        kind: z.array(z.enum(["run.started", "step.started", "step.finished", "agent.turn", "tool.call", "check", "approval.waiting", "run.finished"])).optional(),
+        step: z.string().optional().describe("Only this step's id"),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        const r = await qr().runs.activity(a.runId, { tone: a.tone, kind: a.kind, step: a.step });
+        return json({ ...r, events: r.events.map((e) => ({ ...e, detail: e.detail ? clip(e.detail).slice(-500) : null })) });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "get_run_file",
     {
       title: "Read a file a Playground run wrote",

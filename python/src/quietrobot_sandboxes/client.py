@@ -549,6 +549,15 @@ class Runs:
         """The run with its steps."""
         return self._c.request("GET", f"/runs/{_q(run_id)}")
 
+    def activity(self, run_id: str, kind=None, tone: Optional[str] = None, step: Optional[str] = None) -> Json:
+        """Everything the run did, in time order: steps, agent turns, commands, files, checks and holds for a person.
+
+        ``kind`` is a list of kinds (``"tool.call"``, ``"check"``, ...), ``tone`` one of ``ok``, ``fail``, ``wait``, ``info``.
+        """
+        params = {"kind": ",".join(kind) if kind else None, "tone": tone, "step": step}
+        q = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
+        return self._c.request("GET", f"/runs/{_q(run_id)}/activity" + (f"?{q}" if q else ""))
+
     def cancel(self, run_id: str) -> Json:
         """Stops a run; its sandboxes are deleted as usual."""
         return self._c.request("POST", f"/runs/{_q(run_id)}/cancel")

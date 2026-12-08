@@ -1172,6 +1172,35 @@ export interface RunStep {
   [k: string]: unknown;
 }
 
+/** One thing a run did, from GET /runs/:id/activity. */
+export interface RunActivityEvent {
+  n: number;
+  kind: "run.started" | "step.started" | "step.finished" | "agent.turn" | "tool.call" | "check" | "approval.waiting" | "run.finished";
+  at: string | null;
+  step: string | null;
+  stepLabel: string | null;
+  tone: "ok" | "fail" | "wait" | "info";
+  /** One readable line. */
+  title: string;
+  /** The command's last output, the model's words or the reason. */
+  detail: string | null;
+  tool?: string;
+  durationMs?: number | null;
+  costUsd?: number | null;
+  tokensIn?: number;
+  tokensOut?: number;
+}
+
+/** Everything a run did, in time order. */
+export interface RunActivity {
+  runId: string;
+  status: string;
+  summary: { events: number; steps: number; turns: number; toolCalls: number; failed: number; waiting: number };
+  events: RunActivityEvent[];
+  /** Why part of the log is missing (a run older than your plan's run history). */
+  note: string | null;
+}
+
 /** What a finished run gave back. Text files keep their first 24 KB (cut: true when longer); text is null for a binary file or one past the first 8. */
 export interface RunResults {
   /** The last step's output. */
@@ -1719,6 +1748,9 @@ export class Sandboxes {
       (await this.request<{ runs: Run[] }>("GET", `/runs${query({ limit: opts.limit })}`)).runs,
     /** The run with its steps. */
     get: (id: string): Promise<Run> => this.request<Run>("GET", `/runs/${enc(id)}`),
+    /** Everything the run did, in time order: steps, agent turns, commands, files, checks and holds for a person. Filter by kind, tone or step. */
+    activity: (id: string, opts: { kind?: RunActivityEvent["kind"][]; tone?: RunActivityEvent["tone"]; step?: string } = {}): Promise<RunActivity> =>
+      this.request<RunActivity>("GET", `/runs/${enc(id)}/activity${query({ kind: opts.kind?.join(","), tone: opts.tone, step: opts.step })}`),
     /** Stops a run; its sandboxes are deleted as usual. */
     cancel: (id: string): Promise<Run> => this.request<Run>("POST", `/runs/${enc(id)}/cancel`),
     /** Keeps a finished run's step outputs past your plan's run history. */
