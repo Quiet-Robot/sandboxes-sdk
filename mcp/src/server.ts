@@ -1187,6 +1187,7 @@ export function createServer(opts: ServerOptions = {}) {
       description:
         "Checks a flow without saving or running it: the same checks as a run, the plan's sandboxes at once (Free runs 3), model keys, and which steps the organization's Policies will likely hold for a person. " +
         "Give flow (flow JSON), flowId or recipe. Each problem says where it is (a step and a JSON path). " +
+        "It refuses Merge steps that wait on each other in a circle (none could ever start) and names the arrows to remove; warnings include a loop with no way to finish. " +
         flowHelp,
       inputSchema: { flow: flowDoc.optional(), flowId: z.string().optional(), recipe: z.string().optional() },
       annotations: { readOnlyHint: true },
