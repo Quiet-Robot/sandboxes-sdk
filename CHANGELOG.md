@@ -2,6 +2,17 @@
 
 Every package in this repository ships at one version (see [RELEASING.md](RELEASING.md)).
 
+## 0.4.1
+
+Fixes the `qr` binaries on macOS failing every call with a certificate error.
+
+### Fixes
+- `qr` and the Python client trust the operating system's certificates. The standalone `qr` binaries (and
+  the python.org Python on macOS) could fail every call with `CERTIFICATE_VERIFY_FAILED: unable to get local
+  issuer certificate`. HTTPS now uses the system trust store (Keychain on macOS) through `truststore` when it is
+  installed, as it is in the binaries, else tops up an empty store with `certifi` or the system bundle.
+  `SSL_CERT_FILE` and `SSL_CERT_DIR` still win when set.
+
 ## 0.4.0
 
 Build bigger Playground flows from code, see what every run did, and size sandboxes with clear limits.

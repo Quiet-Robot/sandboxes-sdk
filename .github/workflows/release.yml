@@ -116,7 +116,7 @@ jobs:
           python-version: "3.12"
       - name: Build qr
         run: |
-          python -m pip install --quiet "pyinstaller==6.*" ./python
+          python -m pip install --quiet "pyinstaller==6.*" truststore certifi ./python
           pyinstaller --onefile --name qr --distpath bin --workpath build-qr --specpath build-qr python/packaging/qr_entry.py
       - name: Run qr and name it for its platform
         run: |
@@ -147,7 +147,7 @@ jobs:
       - name: Build qr
         run: |
           apt-get update -qq && apt-get install -y -qq binutils >/dev/null
-          python -m pip install --quiet "pyinstaller==6.*" ./python
+          python -m pip install --quiet "pyinstaller==6.*" truststore certifi ./python
           pyinstaller --onefile --name qr --distpath bin --workpath build-qr --specpath build-qr python/packaging/qr_entry.py
       - name: Run qr and name it for its platform
         run: |
