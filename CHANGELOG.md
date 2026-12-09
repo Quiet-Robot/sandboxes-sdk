@@ -2,8 +2,11 @@
 
 Every package in this repository ships at one version (see [RELEASING.md](RELEASING.md)).
 
-## Unreleased
+## 0.4.0
 
+Build bigger Playground flows from code, see what every run did, and size sandboxes with clear limits.
+
+### A flow's own sandbox size and settings
 - Flows: a flow's JSON can set its sandbox. `graph.sandbox` takes `cpuClass`, `cpus`, `memoryMb`, `region`, `env`,
   `volumes`, `snapshotId` and `keep` (leave the main sandbox paused with its files after a run). A Many sandboxes
   step takes `size`, and a fork with `lanesFrom: "new"` takes `laneTemplates` and `laneSizes`. TypeScript has the
@@ -37,6 +40,25 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 - `Graph.setup` (TypeScript types `GraphSetup`, `GraphSetupField`): the form a
   person fills in before a flow's first run. Each field is one line or one
   heading's text of a file in `Graph.files`.
+
+### Agent tools for Playground agents
+- An agent step's `tools` take `TodoWrite` (on by default) and the opt-in `AskUser` (asks a person and waits for
+  the answer), `WebFetch`, `WebSearch`, `Browser` (needs the Agent Browser template) and `Notify` (emails the
+  organization's owners and admins). The local MCP server's flow help lists them.
+
+### Safer flow checks
+- `flows.validate` (and `qr flows validate`, MCP `validate_flow`) refuses Merge steps that wait on each other in a
+  circle, since none of them could ever start, and names the arrows to remove. A loop with no way to finish comes
+  back as a warning.
+
+### Clear size limits
+- Memory starts at 1 GB (a multiple of 256 from 1024; less is raised to 1 GB) and every sandbox has about 8 GB of
+  disk. The SDK docs, `qr create --memory-mb`, the MCP `create_sandbox` help and the n8n node say so.
+
+### Smaller changes
+- The TypeScript SDK sends its version as the User-Agent from Node.js, Bun and Deno, so support can tell which
+  release a request came from.
+- The minimal browser template is now called Agent Browser (minimal) in the n8n node.
 
 ## 0.3.3
 
