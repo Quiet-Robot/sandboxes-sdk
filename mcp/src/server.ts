@@ -404,6 +404,46 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "sandbox_moves",
+    {
+      title: "A sandbox's moves and coming maintenance",
+      description:
+        "How a sandbox moved between machines, newest first: for planned maintenance (you're told ahead, and list_maintenance says when), or a rebuild from its last saved copy after its machine was lost. restarted is true when running programs started over, so start them again. Also lists the maintenance that will touch it.",
+      inputSchema: {
+        sandboxId: z.string().optional().describe("Defaults to the current sandbox"),
+        limit: z.number().int().min(1).max(200).optional().describe("Default 20"),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        if (!a.sandboxId && !(await load())) return text("No current sandbox.", true);
+        return json(await (await sandbox(a.sandboxId)).moves(a.limit ?? 20));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "list_maintenance",
+    {
+      title: "List maintenance",
+      description:
+        "Maintenance on the machines the organization's sandboxes run on: coming windows (when, and what will happen to each sandbox: moves with its memory, moves with its files and programs restart, or wakes elsewhere) and the last 7 days' with how each move went.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      try {
+        return json({ maintenance: await qr().maintenance() });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "check_sandbox",
     {
       title: "Check a sandbox's health",

@@ -1056,6 +1056,10 @@ class Sandboxes:
     def execution(self, execution_id: str) -> Json:
         return self.request("GET", f"/executions/{_q(execution_id)}")
 
+    def maintenance(self) -> List[Json]:
+        """Maintenance that touches your sandboxes: coming windows, and the last 7 days' with how each move went."""
+        return self.request("GET", "/maintenance")["maintenance"]
+
     def snapshots(self) -> List[Json]:
         return self.request("GET", "/snapshots")["snapshots"]
 
@@ -1843,6 +1847,11 @@ class Sandbox:
         before handing a sandbox over.
         """
         return self._client.request("GET", f"/sandboxes/{_q(self.id)}/check")
+
+    def moves(self, limit: int = 50) -> Json:
+        """Its moves to other machines (maintenance, rebuilds after a lost machine), newest first,
+        and the maintenance that will touch it: ``{"moves": [...], "maintenance": [...]}``."""
+        return self._client.request("GET", f"/sandboxes/{_q(self.id)}/moves?limit={int(limit)}")
 
     def metrics(self, hours: Optional[int] = None) -> Json:
         """CPU, memory, disk, runtime, storage and egress, with readings over the last hours (default 24, up to 168)."""

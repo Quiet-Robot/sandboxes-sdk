@@ -347,6 +347,31 @@ def cmd_snapshots(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_maintenance(qr: Sandboxes, a: argparse.Namespace) -> int:
+    rows = qr.maintenance()
+    lines = []
+    for w in rows:
+        lines.append(f"{w['startsAt']}  {w['status']:<9} {w.get('note') or ''}")
+        for x in w.get("sandboxes", []):
+            lines.append(f"  {x['sandboxId']:<28} {x.get('plan') or '':<10} {x.get('outcome') or ''}")
+    _print(a, rows, "\n".join(lines) or "No maintenance coming or in the last 7 days.")
+    return 0
+
+
+def cmd_moves(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.get(a.id).moves(a.limit)
+    lines = [
+        f"{m['createdAt']}  {m['reason']:<11} {m['status']:<7} "
+        + ("programs restarted" if m.get("restarted") else "programs kept running" if m.get("restarted") is False else "")
+        + (f"  {m['error']}" if m.get("error") else "")
+        for m in r.get("moves", [])
+    ]
+    for w in r.get("maintenance", []):
+        lines.append(f"maintenance {w['startsAt']} ({w['status']}) {w.get('note') or ''}")
+    _print(a, r, "\n".join(lines) or "No moves.")
+    return 0
+
+
 def cmd_cat(qr: Sandboxes, a: argparse.Namespace) -> int:
     sys.stdout.buffer.write(qr.get(a.id).files.read(a.path))
     return 0
@@ -1559,6 +1584,10 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("id")
     s.add_argument("--name")
     add("snapshots", cmd_snapshots, "list snapshots")
+    add("maintenance", cmd_maintenance, "maintenance coming to the machines your sandboxes run on")
+    mv = add("moves", cmd_moves, "a sandbox's moves to other machines, and maintenance that will touch it")
+    mv.add_argument("id")
+    mv.add_argument("--limit", type=int, default=20)
 
     ed = add("editor", cmd_editor, "open a sandbox's code editor and print its private link")
     ed.add_argument("id")
