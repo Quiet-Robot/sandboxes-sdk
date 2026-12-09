@@ -894,12 +894,33 @@ export interface GraphSandbox extends RunSize {
   keep?: boolean;
 }
 
+/**
+ * One of a flow's named sandboxes (graph.sandboxes.<name>): a sandbox of its
+ * own in the same run, with its own template and settings. A step runs in it
+ * with sandbox: "<name>".
+ */
+export interface NamedSandbox extends GraphSandbox {
+  /** The template it starts from. Left out: the flow's. */
+  template?: string;
+  /** "step" (default): starts with the first step that runs in it. "run": starts with the run. */
+  start?: "step" | "run";
+  /** A program kept running in the background; with port, the run waits until ready (a path, "/" by default) answers. */
+  service?: { cmd: string; port?: number; ready?: string };
+  /** Up to 5 ports the run's other sandboxes reach at QR_<NAME>_URL with the token in QR_<NAME>_TOKEN (header X-QR-Preview-Token). Sets start to "run". */
+  ports?: number[];
+  /** Where the editor draws its frame. */
+  x?: number;
+  y?: number;
+}
+
 export interface Graph {
   name?: string;
   /** The sandbox template the run starts from ("base" by default). */
   template?: string;
   /** The size, region, variables, volumes and snapshot of the run's sandboxes, and whether the main one is kept. */
   sandbox?: GraphSandbox;
+  /** Up to 10 more sandboxes in the same run, by name, each with its own settings. */
+  sandboxes?: Record<string, NamedSandbox>;
   start: string;
   nodes: GraphNode[];
   edges: GraphEdge[];
