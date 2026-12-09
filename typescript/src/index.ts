@@ -261,6 +261,9 @@ type ChannelRequest = <T>(method: string, path: string, body?: unknown) => Promi
  * started with { channels: [...] } use `Channels.inSandbox()`, which needs no
  * key.
  */
+/** The size of one part when a file is written in parts (the API takes up to 50 MB a request; 8 MiB keeps each one fast). */
+export const FILE_PART_BYTES = 8 * 1024 * 1024;
+
 export class Channels {
   /** @internal */
   constructor(private req: ChannelRequest) {}
@@ -2465,8 +2468,24 @@ export class Sandbox {
   readonly files = {
     read: (path: string) => this.client.request<Uint8Array>("GET", this.path(`/files${query({ path })}`), undefined, true),
     readText: async (path: string) => new TextDecoder().decode(await this.files.read(path)),
-    write: (path: string, data: string | Uint8Array | ArrayBuffer) =>
-      this.client.request<{ path: string; bytes: number }>("PUT", this.path(`/files${query({ path })}`), data),
+    /**
+     * Replaces the file with `data`. Over 8 MiB it goes in parts of 8 MiB, one
+     * after another (?offset=), since one request carries at most 50 MB.
+     */
+    write: async (path: string, data: string | Uint8Array | ArrayBuffer): Promise<{ path: string; bytes: number }> => {
+      const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data instanceof Uint8Array ? data : new Uint8Array(data);
+      if (bytes.length <= FILE_PART_BYTES) return this.client.request<{ path: string; bytes: number }>("PUT", this.path(`/files${query({ path })}`), data);
+      let written = path;
+      for (let at = 0; at < bytes.length; at += FILE_PART_BYTES) {
+        const r = await this.client.request<{ path: string }>(
+          "PUT",
+          this.path(`/files${query({ path, offset: String(at) })}`),
+          bytes.subarray(at, Math.min(bytes.length, at + FILE_PART_BYTES)),
+        );
+        written = r.path;
+      }
+      return { path: written, bytes: bytes.length };
+    },
     remove: (path: string) => this.client.request<{ path: string }>("DELETE", this.path(`/files${query({ path })}`)),
     list: (path?: string) =>
       this.client.request<{ path: string; entries: { name: string; path: string; type: string; size: number; modified: string }[] }>(

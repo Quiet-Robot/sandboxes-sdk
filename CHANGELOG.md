@@ -4,6 +4,10 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Large files upload in parts
+- `sandbox.files.write` (TypeScript) and `files.write` (Python) send a file over 8 MiB in 8 MiB parts, in order,
+  so a 64 MB or 1 GB file no longer fails with `413`. Smaller files still go in one request.
+
 ### Sessions with no time limit
 - `timeoutSec: 0` (Python `timeout_sec=0`, `qr create --timeout 0`, `qr timeout <id> 0`) asks for a sandbox
   with no time limit: it runs until you destroy or pause it. Pay as you go with a card has no limit on session

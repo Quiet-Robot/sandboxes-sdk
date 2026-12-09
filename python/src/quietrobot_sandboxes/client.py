@@ -67,6 +67,9 @@ def _home_path(p: Optional[str]) -> Optional[str]:
         return HOME + "/" + p[2:]
     return p if p.startswith("/") else HOME + "/" + p
 
+# The size of one part when a file is written in parts (the API takes up to 50 MB a request).
+FILE_PART_BYTES = 8 * 1024 * 1024
+
 class SandboxesError(Exception):
     """An error response from the API. `status` is the HTTP status and `code` the error code."""
 
@@ -1524,8 +1527,16 @@ class Files:
         return self.read(path).decode(encoding)
 
     def write(self, path: str, data: Union[str, bytes]) -> Json:
+        """Replaces the file. Over 8 MiB it goes in parts of 8 MiB, in order (?offset=)."""
         payload = data.encode() if isinstance(data, str) else data
-        return json.loads(self._s._client.request("PUT", self._p("", path), payload, raw=True))
+        if len(payload) <= FILE_PART_BYTES:
+            return json.loads(self._s._client.request("PUT", self._p("", path), payload, raw=True))
+        written: Json = {}
+        for at in range(0, len(payload), FILE_PART_BYTES):
+            written = json.loads(
+                self._s._client.request("PUT", self._p("", path) + f"&offset={at}", payload[at : at + FILE_PART_BYTES], raw=True)
+            )
+        return {"path": written.get("path", path), "bytes": len(payload)}
 
     def remove(self, path: str) -> Json:
         return self._s._client.request("DELETE", self._p("", path))
