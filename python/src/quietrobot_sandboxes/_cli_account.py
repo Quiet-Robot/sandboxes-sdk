@@ -26,7 +26,7 @@ import urllib.request
 import webbrowser
 from typing import Any, Dict, List, Optional
 
-from . import _credentials
+from . import _credentials, _tls
 from .client import DEFAULT_BASE_URL, Sandboxes, SandboxesError
 
 #: Allowed hosts filled in for well-known key names when --allowed-host is left out.
@@ -82,7 +82,7 @@ def read_value(prompt: str, from_stdin: bool = False) -> str:
 
 def _get_json(url: str) -> Dict[str, Any]:
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/json"}), timeout=30) as res:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/json"}), timeout=30, context=_tls.context()) as res:
             return json.loads(res.read() or b"{}")
     except (urllib.error.URLError, ValueError, OSError):
         return {}
@@ -91,7 +91,7 @@ def _get_json(url: str) -> Dict[str, Any]:
 def _post_json(url: str, body: Dict[str, Any]) -> Dict[str, Any]:
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=30) as res:
+        with urllib.request.urlopen(req, timeout=30, context=_tls.context()) as res:
             return json.loads(res.read() or b"{}")
     except urllib.error.HTTPError as err:
         try:

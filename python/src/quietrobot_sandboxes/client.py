@@ -20,7 +20,6 @@ import http.client
 import inspect
 import json
 import os
-import ssl
 import threading
 import time
 import urllib.error
@@ -28,7 +27,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable, Dict, List, Optional, Union
 
-from . import _credentials
+from . import _credentials, _tls
 
 # The hosted service. Change it with scripts/set-sdk-base-url.sh so both SDKs
 # stay in step.
@@ -146,7 +145,7 @@ class Channels:
             if data is not None:
                 req.add_header("Content-Type", "application/json")
             try:
-                with urllib.request.urlopen(req, timeout=timeout) as r:
+                with urllib.request.urlopen(req, timeout=timeout, context=_tls.context()) as r:
                     raw = r.read()
             except urllib.error.HTTPError as e:
                 try:
@@ -756,7 +755,7 @@ class Sandboxes:
             proxy = proxies.get("https" if self._https else "http")
         if not proxy:
             if self._https:
-                return http.client.HTTPSConnection(self._host, self._port, timeout=self.timeout, context=ssl.create_default_context())
+                return http.client.HTTPSConnection(self._host, self._port, timeout=self.timeout, context=_tls.context())
             return http.client.HTTPConnection(self._host, self._port, timeout=self.timeout)
         p = urllib.parse.urlsplit(proxy if "://" in proxy else "http://" + proxy)
         tunnel_headers = {}
@@ -765,7 +764,7 @@ class Sandboxes:
             tunnel_headers["Proxy-Authorization"] = "Basic " + base64.b64encode(cred.encode()).decode()
         if self._https:
             c: http.client.HTTPConnection = http.client.HTTPSConnection(
-                p.hostname, p.port or 8080, timeout=self.timeout, context=ssl.create_default_context()
+                p.hostname, p.port or 8080, timeout=self.timeout, context=_tls.context()
             )
         else:
             c = http.client.HTTPConnection(p.hostname, p.port or 8080, timeout=self.timeout)

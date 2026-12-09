@@ -25,6 +25,8 @@ import urllib.parse
 import urllib.request
 from typing import Any, Dict, Optional
 
+from . import _tls
+
 #: Refresh this many seconds before the access token runs out.
 _EARLY = 120
 
@@ -94,7 +96,7 @@ def post_form(url: str, fields: Dict[str, str], timeout: float = 30.0) -> Dict[s
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as res:
+        with urllib.request.urlopen(req, timeout=timeout, context=_tls.context()) as res:
             body = res.read()
     except urllib.error.HTTPError as err:
         body = err.read()
