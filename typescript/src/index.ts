@@ -113,6 +113,8 @@ export interface SandboxInfo {
   warmStart: boolean;
   cpus: number;
   memoryMb: number;
+  /** Root disk in GB (8 unless a bigger one was asked for). */
+  diskGb?: number;
   /** maxMode: the widest mode the rules can be switched to. locked: started with egress.lock, so it can never be widened. */
   egress: { mode: EgressMode; allow: string[]; deny: string[]; maxMode: EgressMode; locked?: boolean };
   /** Names of the secrets this sandbox may use through the gateway. */
@@ -474,8 +476,10 @@ export interface CreateOptions {
   cpuClass?: "standard" | "performance";
   /** Defaults to 1 (Performance: 2). */
   cpus?: 1 | 2 | 4 | 8 | 16;
-  /** Memory in MB, a multiple of 256 from 1024 (256 to 768 is raised to 1024). Defaults to 2048 (Performance: 4096 for 2 vCPU). Every sandbox has 8 GB of disk. */
+  /** Memory in MB, a multiple of 256 from 1024 (256 to 768 is raised to 1024). Defaults to 2048 (Performance: 4096 for 2 vCPU). */
   memoryMb?: number;
+  /** Disk in GB: 8 (default), 16 or 32, for CI jobs, Docker images or big datasets. No extra charge; 16 and 32 need a card on file and Standard or Performance CPUs, and take a few seconds longer to start. */
+  diskGb?: 8 | 16 | 32;
   /** Session length in seconds, at least 10. 0 is no time limit: it runs until you destroy or pause it (Pay as you go with a card; Free allows up to an hour, no card up to 24 hours). */
   timeoutSec?: number;
   /** Region code, e.g. "us-virginia" or "eu-frankfurt". Performance CPUs run in US and European regions only. */
@@ -2620,6 +2624,7 @@ export class Sandbox {
       cpuClass?: CreateOptions["cpuClass"];
       cpus?: CreateOptions["cpus"];
       memoryMb?: number;
+      diskGb?: CreateOptions["diskGb"];
       egress?: CreateOptions["egress"];
     } = {},
   ): Promise<{ snapshot: SnapshotInfo; sandboxes: Sandbox[]; errors: unknown[] }> {
@@ -2645,10 +2650,10 @@ export class Sandbox {
    * returns the copy: a new id, the same files, name and rules. Processes and memory
    * aren't carried over. A paused original gives a paused copy.
    */
-  async resize(size: { cpuClass?: CreateOptions["cpuClass"]; cpus?: CreateOptions["cpus"]; memoryMb?: number }): Promise<Sandbox> {
-    if (!size.cpuClass && !size.cpus && !size.memoryMb) throw new Error("resize: give cpuClass, cpus or memoryMb");
+  async resize(size: { cpuClass?: CreateOptions["cpuClass"]; cpus?: CreateOptions["cpus"]; memoryMb?: number; diskGb?: CreateOptions["diskGb"] }): Promise<Sandbox> {
+    if (!size.cpuClass && !size.cpus && !size.memoryMb && !size.diskGb) throw new Error("resize: give cpuClass, cpus, memoryMb or diskGb");
     const wasPaused = (await this.refresh()).status === "paused";
-    const fork = () => this.fork({ name: this.info.name ?? undefined, cpuClass: size.cpuClass, cpus: size.cpus, memoryMb: size.memoryMb });
+    const fork = () => this.fork({ name: this.info.name ?? undefined, cpuClass: size.cpuClass, cpus: size.cpus, memoryMb: size.memoryMb, diskGb: size.diskGb });
     let copy: Sandbox | undefined;
     try {
       // A copy that fails to boot is tried once more before giving up.

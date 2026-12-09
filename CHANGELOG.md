@@ -4,6 +4,12 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Bigger disks
+- `diskGb: 16` or `32` (Python `disk_gb=`, `qr create --disk-gb 16`) asks for a bigger disk than the standard
+  8 GB, for CI jobs, Docker images and big datasets. No extra charge; it needs a card on file and Standard or
+  Performance CPUs. `fork`, `resize` (and `qr fork` / `qr resize --disk-gb`) take it too, and a sandbox's
+  `diskGb` says what it has. The MCP server's `create_sandbox` and `resize_sandbox` accept it.
+
 ### Sessions with no time limit
 - `timeoutSec: 0` (Python `timeout_sec=0`, `qr create --timeout 0`, `qr timeout <id> 0`) asks for a sandbox
   with no time limit: it runs until you destroy or pause it. Pay as you go with a card has no limit on session
