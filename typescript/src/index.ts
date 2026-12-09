@@ -136,7 +136,7 @@ export interface SandboxInfo {
   error: string | null;
   createdAt: string;
   startedAt: string | null;
-  /** When the time limit stops it; 2100-01-01 when it has none (see noTimeLimit). */
+  /** When the time limit stops it; years away when it has none (see noTimeLimit). */
   deadlineAt: string;
   /** True while it runs with no time limit (timeoutSec 0). */
   noTimeLimit?: boolean;

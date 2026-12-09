@@ -8,7 +8,7 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 - `timeoutSec: 0` (Python `timeout_sec=0`, `qr create --timeout 0`, `qr timeout <id> 0`) asks for a sandbox
   with no time limit: it runs until you destroy or pause it. Pay as you go with a card has no limit on session
   length; Free still allows up to an hour. A sandbox's `noTimeLimit` says when it has none (its `deadlineAt`
-  is then 2100-01-01). The MCP server's `create_sandbox` and `clone_sandbox` accept 0 too.
+  is then years away). The MCP server's `create_sandbox` and `clone_sandbox` accept 0 too.
 
 ## 0.4.1
 
