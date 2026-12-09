@@ -365,7 +365,7 @@ export const sandboxFields: INodeProperties[] = [
 				type: 'number',
 				typeOptions: { minValue: 256 },
 				default: 2048,
-				description: 'A multiple of 256',
+				description: 'A multiple of 256, at least 1024',
 			},
 			{
 				displayName: 'Name',

@@ -440,7 +440,7 @@ export function createServer(opts: ServerOptions = {}) {
     name: z.string().optional(),
     template: z.string().optional().describe("base (default), or one of ours: minimal, code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner, agent-frameworks, documents, browser-agent, mcp-toolbox, reverse-engineering. Or one of your own by name or id (see list_templates). reverse-engineering (REA and Ghidra, to take apart a program safely) starts with only the AI providers' APIs allowed unless you pass egress"),
     cpus: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8), z.literal(16)]).optional().describe("vCPUs; the plan sets the maximum"),
-    memoryMb: z.number().int().optional().describe("Memory in MB, a multiple of 256 (default 2048)"),
+    memoryMb: z.number().int().optional().describe("Memory in MB, a multiple of 256 from 1024 (default 2048; less is raised to 1024). Every sandbox has about 8 GB of disk"),
     cpuClass: z.enum(["standard", "performance"]).optional().describe("standard (default) or performance; the plan decides which you can use"),
     timeoutSec: z.number().int().min(10).optional().describe("Session length in seconds"),
     region: z.string().optional().describe("Region code, e.g. us-virginia or eu-frankfurt"),
