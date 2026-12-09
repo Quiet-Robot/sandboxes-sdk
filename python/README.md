@@ -158,7 +158,8 @@ hands each one to one caller. Messages are any JSON up to 64 KB, kept 7 days.
 Templates: `qr.create(template="code-interpreter")` (or `browser`, `desktop`,
 `coding-agent`, `fullstack-js`, `go`, `rust`, `postgres`, `github-runner`,
 `agent-frameworks`, `documents`, `browser-agent`, `mcp-toolbox`,
-`reverse-engineering`) starts from one of ours. `reverse-engineering` has REA
+`reverse-engineering`, `ubuntu`) starts from one of ours. `ubuntu` is Ubuntu
+24.04 LTS with what `base` has (`ubuntu:24.04` also works); the rest are Debian. `reverse-engineering` has REA
 and Ghidra for taking apart a program you don't trust, and starts with only the
 AI providers' APIs allowed unless you pass `egress`. `qr.create_template("my-agent", dockerfile)` builds your own and waits
 for it; also `qr.templates()`, `qr.template()`, `qr.rebuild_template()`,
