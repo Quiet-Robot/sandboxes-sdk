@@ -269,7 +269,7 @@ export interface MaintenanceInfo {
   status: "scheduled" | "running" | "done" | "cancelled";
   note: string | null;
   finishedAt: string | null;
-  sandboxes: { sandboxId: string; plan: "move_vm" | "move_files" | "save_files" | null; outcome: "moved" | "saved" | "skipped" | "failed" | null; detail: string | null; notifiedAt: string | null }[];
+  sandboxes: { sandboxId: string; plan: "move_vm" | "move_files" | "save_files" | null; outcome: "moved" | "saved" | "skipped" | "failed" | "waiting" | null; detail: string | null; notifiedAt: string | null }[];
 }
 
 /** One move of a sandbox to another machine: for maintenance, or a rebuild after its machine was lost. */
