@@ -180,6 +180,7 @@ def _create_options(a: argparse.Namespace) -> dict:
         cpu_class=a.cpu_class,
         cpus=a.cpus,
         memory_mb=a.memory_mb,
+        disk_gb=a.disk_gb,
         timeout_sec=a.timeout,
         region=a.region,
         snapshot_id=a.snapshot,
@@ -577,7 +578,7 @@ def cmd_unexpose(qr: Sandboxes, a: argparse.Namespace) -> int:
 
 
 def cmd_fork(qr: Sandboxes, a: argparse.Namespace) -> int:
-    r = qr.get(a.id).fork(a.count, snapshot_id=a.snapshot, name=a.name, cpu_class=a.cpu_class, cpus=a.cpus, memory_mb=a.memory_mb)
+    r = qr.get(a.id).fork(a.count, snapshot_id=a.snapshot, name=a.name, cpu_class=a.cpu_class, cpus=a.cpus, memory_mb=a.memory_mb, disk_gb=a.disk_gb)
     ids = [s.id for s in r["sandboxes"]]
     for err in r.get("errors") or []:
         print(f"qr: a copy failed: {err}", file=sys.stderr)
@@ -618,10 +619,10 @@ def cmd_policy(qr: Sandboxes, a: argparse.Namespace) -> int:
 
 
 def cmd_resize(qr: Sandboxes, a: argparse.Namespace) -> int:
-    if not (a.cpu_class or a.cpus or a.memory_mb):
-        print("qr: give --cpus, --memory-mb or --cpu-class", file=sys.stderr)
+    if not (a.cpu_class or a.cpus or a.memory_mb or a.disk_gb):
+        print("qr: give --cpus, --memory-mb, --disk-gb or --cpu-class", file=sys.stderr)
         return 2
-    s = qr.get(a.id).resize(cpu_class=a.cpu_class, cpus=a.cpus, memory_mb=a.memory_mb)
+    s = qr.get(a.id).resize(cpu_class=a.cpu_class, cpus=a.cpus, memory_mb=a.memory_mb, disk_gb=a.disk_gb)
     _print(a, s.info, f"{a.id} is now {s.id} ({s.info.get('cpus')} vCPU, {s.info.get('memoryMb')} MB, {s.status})")
     return 0
 
@@ -1261,6 +1262,7 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument("--cpu-class", choices=["standard", "performance"])
         c.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16])
         c.add_argument("--memory-mb", type=int, help="memory in MB, a multiple of 256 from 1024 (default 2048)")
+        c.add_argument("--disk-gb", type=int, choices=[8, 16, 32], help="disk in GB (default 8); 16 or 32 need a card on file")
         c.add_argument("--timeout", type=int, help="session length in seconds; 0 for no time limit (plans with a card)")
         c.add_argument("--region")
         c.add_argument("--snapshot", help="start from this snapshot id")
@@ -1429,6 +1431,7 @@ def parser() -> argparse.ArgumentParser:
     fk.add_argument("--cpu-class", choices=["standard", "performance"], help="a different CPU class for the copies")
     fk.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16], help="a different size for the copies (how a sandbox is resized)")
     fk.add_argument("--memory-mb", type=int)
+    fk.add_argument("--disk-gb", type=int, choices=[8, 16, 32], help="a different disk for the copies, in GB")
     cl = add("clone", cmd_clone, "start running copies of a sandbox: memory, programs and files as they are this instant")
     cl.add_argument("id")
     cl.add_argument("--count", type=int, default=1, help="1 to 10")
@@ -1438,6 +1441,7 @@ def parser() -> argparse.ArgumentParser:
     rz.add_argument("id")
     rz.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16])
     rz.add_argument("--memory-mb", type=int)
+    rz.add_argument("--disk-gb", type=int, choices=[8, 16, 32])
     rz.add_argument("--cpu-class", choices=["standard", "performance"])
     rw = add("rewind", cmd_rewind, "put a sandbox's files back to a snapshot (the latest by default)")
     rw.add_argument("id")
