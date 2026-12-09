@@ -2,7 +2,9 @@
 
 Every package in this repository ships at one version (see [RELEASING.md](RELEASING.md)).
 
-## Unreleased
+## 0.4.1
+
+Fixes the `qr` binaries on macOS failing every call with a certificate error.
 
 ### Fixes
 - `qr` and the Python client trust the operating system's certificates. The standalone `qr` binaries (and
