@@ -4,6 +4,11 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+- Flows: a flow's JSON can set its sandbox. `graph.sandbox` takes `cpuClass`, `cpus`, `memoryMb`, `region`, `env`,
+  `volumes`, `snapshotId` and `keep` (leave the main sandbox paused with its files after a run). A Many sandboxes
+  step takes `size`, and a fork with `lanesFrom: "new"` takes `laneTemplates` and `laneSizes`. TypeScript has the
+  types (`GraphSandbox`); Python and `qr flows create`, `validate` and `import` pass the JSON through as it is.
+
 ### Playground: new blocks, results and long waits
 - Types for the new step kinds (`merge`, `http`, `notify`), a Switch
   (`branch` with `choices`), For each (`fanout` with `items`), a Wait `until`

@@ -787,6 +787,14 @@ export interface GraphNode {
   parallel?: number;
   /** fanout: the template each sandbox starts from; the flow's when left out. */
   template?: string;
+  /** fanout: the size of each sandbox; a part left out takes the flow's. */
+  size?: RunSize;
+  /** fork: "new" starts each lane as a new sandbox instead of a copy of the main one. */
+  lanesFrom?: "copy" | "new";
+  /** fork with lanesFrom "new": the template of a lane, by lane name; the flow's when left out. */
+  laneTemplates?: Record<string, string>;
+  /** fork with lanesFrom "new": the size of a lane, by lane name; a part left out takes the flow's. */
+  laneSizes?: Record<string, RunSize>;
   /** fanout: up to 5 files each sandbox hands back, to fanout/<id>/<n>/ in the main sandbox. */
   collect?: string[];
   /** http: the address. It may use the same {{references}} as a command. */
@@ -862,10 +870,31 @@ export interface GraphSetup {
   fields: GraphSetupField[];
 }
 
+/**
+ * The run's sandboxes beside the template. The size, region and env go to
+ * every sandbox the run makes; volumes, snapshotId and keep to the main one.
+ * Left out: Standard, 1 vCPU and 2 GB. A size sent with one run wins for
+ * that run. Sizes are within your plan's.
+ */
+export interface GraphSandbox extends RunSize {
+  /** A region code, such as "us-virginia". Left out: the nearest. */
+  region?: string;
+  /** Plain environment variables (up to 50, none starting with QR_). A key or password is a saved secret, never env. */
+  env?: Record<string, string>;
+  /** Folders kept between runs, put into the main sandbox. */
+  volumes?: { id?: string; name?: string; path?: string }[];
+  /** Start the main sandbox with the files of this snapshot. */
+  snapshotId?: string;
+  /** true: the main sandbox stays after the run ends, paused, with its files. Left out: it is deleted about ten minutes after the run ends. */
+  keep?: boolean;
+}
+
 export interface Graph {
   name?: string;
   /** The sandbox template the run starts from ("base" by default). */
   template?: string;
+  /** The size, region, variables, volumes and snapshot of the run's sandboxes, and whether the main one is kept. */
+  sandbox?: GraphSandbox;
   start: string;
   nodes: GraphNode[];
   edges: GraphEdge[];
