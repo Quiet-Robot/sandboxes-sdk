@@ -8,6 +8,7 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
   `volumes`, `snapshotId` and `keep` (leave the main sandbox paused with its files after a run). A Many sandboxes
   step takes `size`, and a fork with `lanesFrom: "new"` takes `laneTemplates` and `laneSizes`. TypeScript has the
   types (`GraphSandbox`); Python and `qr flows create`, `validate` and `import` pass the JSON through as it is.
+  The local MCP server's `save_flow` and `validate_flow` help now describes these settings.
 
 ### Playground: new blocks, results and long waits
 - Types for the new step kinds (`merge`, `http`, `notify`), a Switch
