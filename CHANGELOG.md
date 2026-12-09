@@ -10,6 +10,13 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
   length; Free still allows up to an hour. A sandbox's `noTimeLimit` says when it has none (its `deadlineAt`
   is then years away). The MCP server's `create_sandbox` and `clone_sandbox` accept 0 too.
 
+### Maintenance and moves
+- `qr.maintenance()` (Python `client.maintenance()`, `qr maintenance`, MCP `list_maintenance`) lists coming
+  maintenance on the machines your sandboxes run on, with what will happen to each sandbox, and the last 7
+  days' with how each move went.
+- `sandbox.moves()` (Python `sbx.moves()`, `qr moves <id>`, MCP `sandbox_moves`) lists a sandbox's moves to
+  other machines, newest first, with whether running programs restarted.
+
 ## 0.4.1
 
 Fixes the `qr` binaries on macOS failing every call with a certificate error.

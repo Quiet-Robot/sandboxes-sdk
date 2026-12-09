@@ -261,6 +261,34 @@ type ChannelRequest = <T>(method: string, path: string, body?: unknown) => Promi
  * started with { channels: [...] } use `Channels.inSandbox()`, which needs no
  * key.
  */
+/** Work on the machines some of your sandboxes run on (GET /maintenance). */
+export interface MaintenanceInfo {
+  id: string;
+  startsAt: string;
+  noticeAt: string;
+  status: "scheduled" | "running" | "done" | "cancelled";
+  note: string | null;
+  finishedAt: string | null;
+  sandboxes: { sandboxId: string; plan: "move_vm" | "move_files" | "save_files" | null; outcome: "moved" | "saved" | "skipped" | "failed" | null; detail: string | null; notifiedAt: string | null }[];
+}
+
+/** One move of a sandbox to another machine: for maintenance, or a rebuild after its machine was lost. */
+export interface SandboxMoveInfo {
+  id: string;
+  sandboxId: string;
+  reason: "maintenance" | "recovery" | "requested";
+  maintenanceId: string | null;
+  status: "moving" | "moved" | "failed";
+  fidelity: "vm" | "files" | null;
+  /** Whether running programs started over; false when memory and programs came along. */
+  restarted: boolean | null;
+  pausedMs: number | null;
+  error: string | null;
+  region: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
 export class Channels {
   /** @internal */
   constructor(private req: ChannelRequest) {}
@@ -2054,6 +2082,11 @@ export class Sandboxes {
     return out;
   }
 
+  /** Maintenance that touches your sandboxes: coming windows, and the last 7 days' with how each move went. */
+  async maintenance(): Promise<MaintenanceInfo[]> {
+    return (await this.request<{ maintenance: MaintenanceInfo[] }>("GET", "/maintenance")).maintenance;
+  }
+
   async snapshots(): Promise<SnapshotInfo[]> {
     return (await this.request<{ snapshots: SnapshotInfo[] }>("GET", "/snapshots")).snapshots;
   }
@@ -2749,6 +2782,11 @@ export class Sandbox {
    */
   async check(): Promise<SandboxCheck> {
     return this.client.request("GET", this.path("/check"));
+  }
+
+  /** Its moves to other machines (maintenance, rebuilds after a lost machine), newest first, and the maintenance that will touch it. */
+  async moves(limit?: number): Promise<{ moves: SandboxMoveInfo[]; maintenance: MaintenanceInfo[] }> {
+    return this.client.request("GET", this.path(`/moves${query({ limit })}`));
   }
 
   /** CPU, memory, disk, runtime, storage and egress, with readings over the last `hours` (default 24, up to 168). */
