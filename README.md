@@ -1,4 +1,4 @@
-> **Agent Playground launches on Product Hunt Dec 9:** [follow it and tell us what you'd build first](https://www.producthunt.com/products/quiet-robot-agent-playground?launch=quiet-robot-agent-playground).
+> **Agent Playground is on Product Hunt today:** [come tell us what you'd build first](https://www.producthunt.com/products/quiet-robot-agent-playground?launch=quiet-robot-agent-playground).
 
 [![Quiet Robot Agent Playground on Product Hunt](https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1346837&theme=neutral)](https://www.producthunt.com/products/quiet-robot-agent-playground?launch=quiet-robot-agent-playground)
 
