@@ -114,6 +114,10 @@ never destroys everything. Metadata alone takes 200 a call and answers
 `"more": True` when others match; `destroy_matching` calls again until none
 are left.
 
+`timeout_sec=0` (or `sbx.set_timeout(0)`, `qr timeout <id> 0`) runs a sandbox with no time limit, until you
+destroy or pause it: for agents, bots and dev servers that run for days. It needs a card on file; Free allows
+sessions up to an hour.
+
 Other calls: `qr.get(id)` / `qr.connect(id)`, `qr.list(status)`,
 `sbx.set_timeout(sec)`, `sbx.set_egress(...)`, `sbx.metrics(hours)`,
 `sbx.sync_volumes()`, `sbx.executions()`, `sbx.audit()`, `qr.audit()`,

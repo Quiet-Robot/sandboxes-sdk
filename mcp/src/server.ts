@@ -378,7 +378,12 @@ export function createServer(opts: ServerOptions = {}) {
         sandboxId: sid,
         count: z.number().int().min(1).max(10).optional().describe("How many copies (default 1)"),
         name: z.string().optional().describe("Copies are named <name>-1, <name>-2, ..."),
-        timeoutSec: z.number().int().min(10).optional().describe("Each copy's time limit from now"),
+        timeoutSec: z
+          .number()
+          .int()
+          .refine((n) => n === 0 || n >= 10, "0, or at least 10")
+          .optional()
+          .describe("Each copy's time limit from now, in seconds; 0 is no time limit (plans with a card)"),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
@@ -442,7 +447,12 @@ export function createServer(opts: ServerOptions = {}) {
     cpus: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8), z.literal(16)]).optional().describe("vCPUs; the plan sets the maximum"),
     memoryMb: z.number().int().optional().describe("Memory in MB, a multiple of 256 from 1024 (default 2048; less is raised to 1024). Every sandbox has about 8 GB of disk"),
     cpuClass: z.enum(["standard", "performance"]).optional().describe("standard (default) or performance; the plan decides which you can use"),
-    timeoutSec: z.number().int().min(10).optional().describe("Session length in seconds"),
+    timeoutSec: z
+      .number()
+      .int()
+      .refine((n) => n === 0 || n >= 10, "0, or at least 10")
+      .optional()
+      .describe("Session length in seconds (default 1800). 0 is no time limit: it runs until destroyed or paused (plans with a card; Free allows up to an hour)"),
     region: z.string().optional().describe("Region code, e.g. us-virginia or eu-frankfurt"),
     egress: z.enum(["deny", "allowlist", "open"]).optional().describe("Network mode. Left out: your organization's default network from the Policies page"),
     allow: z.array(z.string()).optional().describe("Domains, IPs or CIDR ranges to allow (allowlist mode)"),
