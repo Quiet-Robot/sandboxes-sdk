@@ -4,6 +4,15 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Playground: new blocks, results and long waits
+- Types for the new step kinds (`merge`, `http`, `notify`), a Switch
+  (`branch` with `choices`), For each (`fanout` with `items`), a Wait `until`
+  a date, an Output's `result` and `status`, and `guards.waitSec`.
+- A run carries `result` (what its Output step handed back) and `waitedSec`.
+- `flows.validate` answers `warnings` (TypeScript `FlowValidation.warnings`).
+- MCP: `save_flow` and `run_flow` pass `guards.waitSec`, and `get_run` shows
+  `result` and `waitedSec`.
+
 ### GitHub runners: one-click app, savings and fork safety
 - `qr.githubRunners.jobs()`, `.summary()`, `.app()`, `.repos(id)` (Python
   `qr.github_runners.jobs()`, `summary()`, `app()`, `repos(pool_id)`): jobs with

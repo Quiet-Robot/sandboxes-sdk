@@ -1070,7 +1070,7 @@ export function createServer(opts: ServerOptions = {}) {
     .object({
       name: z.string().optional(),
       graph: z.record(z.string(), z.unknown()).describe("{start, nodes: [{id, kind, ...}], edges: [{from, to, when?}], template?, secrets?, policy?, files?, instructions?} (files: the flow's input files, path to text, written into the sandbox before the first step)"),
-      guards: z.object({ maxLoops: z.number().int().optional(), timeSec: z.number().int().optional(), budgetUsd: z.number().optional() }).optional(),
+      guards: z.object({ maxLoops: z.number().int().optional(), timeSec: z.number().int().optional(), budgetUsd: z.number().optional(), waitSec: z.number().int().optional() }).optional(),
       layout: z.record(z.string(), z.object({ x: z.number(), y: z.number() })).optional(),
     })
     .passthrough();
@@ -1091,6 +1091,10 @@ export function createServer(opts: ServerOptions = {}) {
     loops: r.loops,
     costUsd: r.costUsd,
     elapsedSec: r.elapsedSec,
+    // Time spent waiting for people, not counted in elapsedSec.
+    waitedSec: r.waitedSec || undefined,
+    // What its Output step handed back.
+    result: r.result ?? undefined,
     stopReason: r.stopReason,
     error: r.error,
     guards: r.guards,
@@ -1271,7 +1275,7 @@ export function createServer(opts: ServerOptions = {}) {
         "Waits up to waitSec (default 60, at most 300) and returns the run; if it is still going, check it with get_run.",
       inputSchema: {
         flowId: z.string(),
-        guards: z.object({ maxLoops: z.number().int().optional(), timeSec: z.number().int().optional(), budgetUsd: z.number().optional() }).optional(),
+        guards: z.object({ maxLoops: z.number().int().optional(), timeSec: z.number().int().optional(), budgetUsd: z.number().optional(), waitSec: z.number().int().optional() }).optional(),
         waitSec: z.number().int().min(0).max(300).optional(),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
