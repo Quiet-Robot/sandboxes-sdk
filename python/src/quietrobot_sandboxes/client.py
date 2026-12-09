@@ -340,7 +340,9 @@ class Flows:
         at once, and the steps your Policies will likely hold. Returns
         {"valid", "problems", "sandboxes", "policy", ...}; a flow that wouldn't
         run is valid False with its problems, not an error. Each problem has
-        "message", "code", and "step" and "path" when it points at one."""
+        "message", "code", and "step" and "path" when it points at one. Merge
+        steps that wait on each other in a circle are a problem (none could
+        ever start); "warnings" include a loop with no way to finish."""
         if sum(x is not None for x in (document, flow, recipe)) != 1:
             raise ValueError("Give a flow document, flow= or recipe=: just one")
         body: Json = dict(document) if document is not None else {"flow": flow, "recipe": recipe}

@@ -1768,6 +1768,8 @@ export class Sandboxes {
      * { recipe: id }. The same checks as a save and a run, your plan's
      * sandboxes at once, and the steps your Policies will likely hold.
      * valid is false, with problems, when it wouldn't run; nothing throws for that.
+     * Merge steps that wait on each other in a circle are a problem (none could
+     * ever start); a loop with no way to finish is one of the warnings.
      */
     validate: (opts: FlowDocument | { flow: string; size?: RunSize } | { recipe: string; guards?: Partial<Guards>; size?: RunSize }): Promise<FlowValidation> =>
       this.request<FlowValidation>("POST", "/flows/validate", opts),
