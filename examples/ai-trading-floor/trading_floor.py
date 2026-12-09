@@ -198,7 +198,8 @@ def read_wallet(t):
 
 def show(rows, end):
     left = max(0, int(end - time.time()))
-    print(f"\n{'':2}{'Trader':<17}{'Style':<36}{'Wallet':>12}{'P&L':>9}{'Trades':>8}   {left // 60}:{left % 60:02d} left")
+    when = f"{left // 60}:{left % 60:02d} left" if left else ("final" if all(s.get("done") for s in rows) else "trading")
+    print(f"\n{'':2}{'Trader':<17}{'Style':<36}{'Wallet':>12}{'P&L':>9}{'Trades':>8}   {when}")
     for i, s in enumerate(rows, 1):
         print(f"{i:>2} {s['name']:<16} {s['about']:<35} ${s['value']:>10,.2f} {s['pnl']:>+8.2%} {s['trades']:>7}")
     sys.stdout.flush()
