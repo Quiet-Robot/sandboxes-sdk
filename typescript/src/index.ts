@@ -136,7 +136,10 @@ export interface SandboxInfo {
   error: string | null;
   createdAt: string;
   startedAt: string | null;
+  /** When the time limit stops it; 2100-01-01 when it has none (see noTimeLimit). */
   deadlineAt: string;
+  /** True while it runs with no time limit (timeoutSec 0). */
+  noTimeLimit?: boolean;
   endedAt: string | null;
   /** Only on create with run: the first command's execution, or why it couldn't run. */
   run?: Execution | { error: { code: string; message: string } };
@@ -473,6 +476,7 @@ export interface CreateOptions {
   cpus?: 1 | 2 | 4 | 8 | 16;
   /** Memory in MB, a multiple of 256 from 1024 (256 to 768 is raised to 1024). Defaults to 2048 (Performance: 4096 for 2 vCPU). Every sandbox has 8 GB of disk. */
   memoryMb?: number;
+  /** Session length in seconds, at least 10. 0 is no time limit: it runs until you destroy or pause it (Pay as you go with a card; Free allows up to an hour, no card up to 24 hours). */
   timeoutSec?: number;
   /** Region code, e.g. "us-virginia" or "eu-frankfurt". Performance CPUs run in US and European regions only. */
   region?: string;
@@ -2710,7 +2714,7 @@ export class Sandbox {
     return this.client.request("GET", this.path("/image"));
   }
 
-  /** Resets the deadline to now + timeoutSec. */
+  /** Resets the deadline to now + timeoutSec. 0 removes the time limit, on a plan that allows it. */
   async setTimeout(timeoutSec: number) {
     this.info = await this.client.request<SandboxInfo>("POST", this.path("/timeout"), { timeoutSec });
     return this.info;

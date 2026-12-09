@@ -321,7 +321,7 @@ def cmd_rm(qr: Sandboxes, a: argparse.Namespace) -> int:
 
 def cmd_timeout(qr: Sandboxes, a: argparse.Namespace) -> int:
     info = qr.get(a.id).set_timeout(a.seconds)
-    _print(a, info, f"{info['id']} now ends at {info['deadlineAt']}")
+    _print(a, info, f"{info['id']} now has no time limit" if info.get("noTimeLimit") else f"{info['id']} now ends at {info['deadlineAt']}")
     return 0
 
 
@@ -1261,7 +1261,7 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument("--cpu-class", choices=["standard", "performance"])
         c.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16])
         c.add_argument("--memory-mb", type=int, help="memory in MB, a multiple of 256 from 1024 (default 2048)")
-        c.add_argument("--timeout", type=int, help="session length in seconds")
+        c.add_argument("--timeout", type=int, help="session length in seconds; 0 for no time limit (plans with a card)")
         c.add_argument("--region")
         c.add_argument("--snapshot", help="start from this snapshot id")
         c.add_argument("--egress", choices=["deny", "allowlist", "open"])
@@ -1551,9 +1551,9 @@ def parser() -> argparse.ArgumentParser:
         help="destroy the sandboxes not yet stopped whose metadata has every KEY=VALUE given (repeatable); with ids, only those ids that match",
     )
 
-    t = add("timeout", cmd_timeout, "set the deadline to now + seconds")
+    t = add("timeout", cmd_timeout, "set the deadline to now + seconds (0: no time limit)")
     t.add_argument("id")
-    t.add_argument("seconds", type=int)
+    t.add_argument("seconds", type=int, help="seconds from now, at least 10; 0 removes the time limit on plans with a card")
 
     s = add("snapshot", cmd_snapshot, "save a sandbox's files as a snapshot")
     s.add_argument("id")

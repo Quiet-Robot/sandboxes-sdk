@@ -266,7 +266,8 @@ if (job) {
   `sbx.executions()`, `sbx.audit()`, `sbx.destroy()`.
 - Create options: `template`, `region`, `cpus`, `memoryMb`, `timeoutSec`,
   `cpuClass`, `autoPauseSec`, `egress`, `secrets`, `secretBudgets`, `channels`, `env`, `snapshotId`, `name`, `ephemeral`,
-  `durable`, `ifExists`, `volumes`.
+  `durable`, `ifExists`, `volumes`. `timeoutSec: 0` (or `sbx.setTimeout(0)`) is no time limit: it runs until
+  you destroy or pause it. It needs a card on file; Free allows sessions up to an hour.
 - Key rules and budgets: `qr.secrets.set(name, value, hosts, { rules, budget })`
   or `qr.secrets.update(name, { rules, budget })` limits which calls a key may
   make (`[{ methods: ["POST"], paths: ["/v1/chat/completions"] }]`) and how

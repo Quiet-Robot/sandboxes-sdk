@@ -1917,7 +1917,7 @@ class Sandbox:
         return self._client.request("GET", f"/sandboxes/{_q(self.id)}/image")
 
     def set_timeout(self, timeout_sec: int) -> Json:
-        """Resets the deadline to now + timeout_sec."""
+        """Resets the deadline to now + timeout_sec. 0 removes the time limit, on a plan that allows it."""
         return self._set("/timeout", body={"timeoutSec": timeout_sec})
 
     def fill_login(self, login: str, submit: bool = True) -> Json:
