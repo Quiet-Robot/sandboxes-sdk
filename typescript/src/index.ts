@@ -752,6 +752,11 @@ export interface GraphNode {
    * Each call is made by Quiet Robot with the app's saved key, which never enters the sandbox.
    */
   apps?: string[];
+  /**
+   * agent: of its `apps`, the ones it may only look in: it gets only the tools the app marks read-only
+   * there (Gmail: gmail_find_emails and gmail_read_email). Each must also be in `apps`.
+   */
+  appsReadOnly?: string[];
   /** agent: the most model calls (12 by default, at most 40) and the most model spend in dollars (0.50 by default) before it fails. */
   maxTurns?: number;
   maxUsd?: number;
