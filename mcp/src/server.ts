@@ -452,7 +452,7 @@ export function createServer(opts: ServerOptions = {}) {
       .int()
       .refine((n) => n === 0 || n >= 10, "0, or at least 10")
       .optional()
-      .describe("Session length in seconds (default 1800). 0 is no time limit: it runs until destroyed or paused (plans with a card; Free allows up to an hour)"),
+      .describe("Session length in seconds (default 1800). 0 is no time limit: it runs until destroyed or paused (plans with a card). Without a card: up to an hour, and no more than what is left of the 2 hours of run time a day"),
     region: z.string().optional().describe("Region code, e.g. us-virginia or eu-frankfurt"),
     egress: z.enum(["deny", "allowlist", "open"]).optional().describe("Network mode. Left out: your organization's default network from the Policies page"),
     allow: z.array(z.string()).optional().describe("Domains, IPs or CIDR ranges to allow (allowlist mode)"),
@@ -809,7 +809,7 @@ export function createServer(opts: ServerOptions = {}) {
       title: "Share a web server",
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
       description:
-        "Gives a port a readable preview address (https://<name>-<6 characters>.quietrobot.dev). Private (default): give people shareUrl, a short link that signs a browser in and lands on the clean address. Public: anyone with the URL. Set name to pick the words of the address, and expiresIn or expiresAt to have it stop answering then. Start the server first, bound to 0.0.0.0.",
+        "Gives a port a readable preview address (https://<name>-<6 characters>.quietrobot.dev). Private (default): give people shareUrl, a short link that signs a browser in and lands on the clean address. Public: anyone with the URL (needs a card on file; without one, share it private). Set name to pick the words of the address, and expiresIn or expiresAt to have it stop answering then. Start the server first, bound to 0.0.0.0.",
       inputSchema: {
         sandboxId: sid,
         port: z.number().int().min(1).max(65535),
@@ -1197,7 +1197,7 @@ export function createServer(opts: ServerOptions = {}) {
     {
       title: "Check a Playground flow",
       description:
-        "Checks a flow without saving or running it: the same checks as a run, the plan's sandboxes at once (Free runs 3), model keys, and which steps the organization's Policies will likely hold for a person. " +
+        "Checks a flow without saving or running it: the same checks as a run, the plan's sandboxes at once (one without a card), model keys, and which steps the organization's Policies will likely hold for a person. " +
         "Give flow (flow JSON), flowId or recipe. Each problem says where it is (a step and a JSON path). " +
         "It refuses Merge steps that wait on each other in a circle (none could ever start) and names the arrows to remove; warnings include a loop with no way to finish. " +
         flowHelp,

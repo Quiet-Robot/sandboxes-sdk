@@ -4,6 +4,16 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Limits without a card
+- Without a card on file an organization runs one sandbox at a time (1 vCPU, 2 GB, Standard), for up to 2 hours
+  of run time a day, each for an hour at most and paused after 15 minutes idle, with limited internet (package
+  and common sites on ports 80 and 443), no public ports, API keys that last 7 days at most, and 5 Agent
+  Playground runs a day. Adding a card lifts all of it. The API says which limit was hit, and how to lift it,
+  in the error message; `SandboxesError` (TypeScript and Python) documents the codes: `limit_reached`,
+  `daily_limit` (with `retryAfter` / `retry_after` until midnight UTC), `too_many_runs` and `plan_limit`.
+- `qr` prints a long wait as hours and minutes ("resets in 3 h 5 min") instead of seconds.
+- The MCP server's `create_sandbox`, `expose_port` and `validate_flow` descriptions say what needs a card.
+
 ### Sessions with no time limit
 - `timeoutSec: 0` (Python `timeout_sec=0`, `qr create --timeout 0`, `qr timeout <id> 0`) asks for a sandbox
   with no time limit: it runs until you destroy or pause it. Pay as you go with a card has no limit on session

@@ -817,6 +817,14 @@ def cmd_templates(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def _wait_words(sec: int) -> str:
+    """'45 s', '12 min', '3 h 5 min': a Retry-After as people read it."""
+    if sec < 120:
+        return f"{sec} s"
+    h, m = divmod(round(sec / 60), 60)
+    return f"{h} h {m} min" if h else f"{m} min"
+
+
 def cmd_template_build(qr: Sandboxes, a: argparse.Namespace) -> int:
     dockerfile = sys.stdin.read() if a.dockerfile == "-" else open(a.dockerfile).read()
     try:
@@ -1634,7 +1642,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"qr: {err}", file=sys.stderr)
         return 2
     except SandboxesError as err:
-        hint = f" (retry in {err.retry_after} s)" if err.retry_after else ""
+        hint = f" ({'resets' if err.code == 'daily_limit' else 'retry'} in {_wait_words(err.retry_after)})" if err.retry_after else ""
         print(f"qr: {err.message} [{err.status} {err.code}]{hint}", file=sys.stderr)
         return 1
 

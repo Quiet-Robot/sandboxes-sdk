@@ -68,14 +68,24 @@ def _home_path(p: Optional[str]) -> Optional[str]:
     return p if p.startswith("/") else HOME + "/" + p
 
 class SandboxesError(Exception):
-    """An error response from the API. `status` is the HTTP status and `code` the error code."""
+    """An error response from the API. `status` is the HTTP status and `code` the error code.
+
+    Without a card on file an organization runs one small sandbox at a time for
+    up to 2 hours a day, with limited internet. Those refusals are 429
+    limit_reached (one is already running), 429 daily_limit (today's run time
+    is used; `retry_after` counts down to midnight UTC), 429 too_many_runs
+    (Agent Playground runs a day) and 403 plan_limit (a bigger size,
+    Performance, open internet, an IP rule or another port, a public port, or a
+    key that lasts longer than 7 days). The message says which; adding a card
+    on the Billing page lifts all of them.
+    """
 
     def __init__(self, status: int, code: str, message: str, retry_after: Optional[int] = None):
         super().__init__(message)
         self.status = status
         self.code = code
         self.message = message
-        #: Seconds to wait before retrying, set on 429 responses.
+        #: Seconds to wait before retrying, set on 429 responses (daily_limit: until midnight UTC).
         self.retry_after = retry_after
 
 

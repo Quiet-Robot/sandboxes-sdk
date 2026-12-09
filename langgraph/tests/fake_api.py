@@ -382,7 +382,7 @@ class FakeApi:
             if not g.get("nodes"):
                 problems.append({"message": "graph.nodes must be a list of at least one step", "code": "invalid_flow", "path": "/graph/nodes"})
             if lanes + 1 > 3:
-                problems.append({"message": f"Needs Pay as you go: runs {lanes + 1} sandboxes at once, and Free runs 3", "code": "plan_limit"})
+                problems.append({"message": f"Needs a card: runs {lanes + 1} sandboxes at once, and without a card one runs at a time", "code": "plan_limit"})
             return 200, {"valid": not problems, "problems": problems, "sandboxes": {"atOnce": lanes + 1, "limit": 3, "plan": "free"}, "policy": {}}
         f = self.flows.get(parts[1])
         if f is None:

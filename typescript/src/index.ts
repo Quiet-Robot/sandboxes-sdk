@@ -1018,7 +1018,7 @@ export interface FlowValidation {
   problems: FlowProblem[];
   /** Not wrong enough to refuse, but likely a mistake: a step nothing reaches, an arrow that can never be taken. */
   warnings?: { step: string; message: string; code: string }[];
-  /** The most sandboxes the flow runs at once, and what your organization runs at once (Free runs 3). */
+  /** The most sandboxes the flow runs at once, and what your organization runs at once (one without a card). */
   sandboxes: { atOnce: number | null; limit: number; plan: "free" | "paid" };
   /** Step id to what your Policies will likely do there (hold it for a person, or no network). */
   policy: Record<string, string>;
@@ -1597,11 +1597,22 @@ export interface DestroyManyResult {
   more: boolean;
 }
 
+/**
+ * An error answer from the API: `status` is the HTTP status, `code` the error
+ * code, and the message says what to do. Without a card on file an
+ * organization runs one small sandbox at a time for up to 2 hours a day, with
+ * limited internet; those refusals are 429 limit_reached (one already
+ * running), 429 daily_limit (today's run time is used, with retryAfter until
+ * midnight UTC), 429 too_many_runs (Agent Playground runs a day) and 403
+ * plan_limit (a bigger size, Performance, open internet, an IP rule or another
+ * port, a public port, or a key that lasts longer than 7 days). Adding a card
+ * on the Billing page lifts all of them.
+ */
 export class SandboxesError extends Error {
   /**
    * Seconds to wait before trying again, from the Retry-After header. Set on
    * 429 rate_limited, for example when a createMany batch doesn't fit in the
-   * per-minute create limit.
+   * per-minute create limit, and on 429 daily_limit (until midnight UTC).
    */
   public retryAfter?: number;
   constructor(public status: number, public code: string, message: string, retryAfter?: number) {
