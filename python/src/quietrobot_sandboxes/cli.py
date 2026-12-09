@@ -1260,7 +1260,7 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument("--template")
         c.add_argument("--cpu-class", choices=["standard", "performance"])
         c.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16])
-        c.add_argument("--memory-mb", type=int, help="memory in MB, a multiple of 256 (default 2048)")
+        c.add_argument("--memory-mb", type=int, help="memory in MB, a multiple of 256 from 1024 (default 2048)")
         c.add_argument("--timeout", type=int, help="session length in seconds")
         c.add_argument("--region")
         c.add_argument("--snapshot", help="start from this snapshot id")
