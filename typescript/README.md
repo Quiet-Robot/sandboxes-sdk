@@ -289,6 +289,9 @@ if (job) {
   keys were used for), `qr.storage()` (everything stored, with its monthly cost),
   `qr.policy()` (your organization's rules, read-only), `qr.outboundCheck()`,
   `qr.audit()`, `qr.secrets`, `qr.volumes`, `qr.webhooks`.
+- Support: `qr.contactSupport({ message, topic, sandboxId })` asks a person at
+  Quiet Robot for help (we answer by email), `qr.supportRequests()`,
+  `qr.supportRequest(id)` (with the conversation), `qr.replyToSupport(id, message)`.
 - Live clones: `await sbx.clone({ count: 3 })` starts running copies with
   memory and programs as they are this instant; the original keeps running.
 - Flow triggers: `qr.flows.triggers(id)`, `qr.flows.addTrigger(id, { kind:

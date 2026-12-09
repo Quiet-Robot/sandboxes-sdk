@@ -4,6 +4,12 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Support requests
+- Ask a person at Quiet Robot for help from code: `contactSupport` / `contact_support`, `supportRequests`,
+  `supportRequest`, `replyToSupport` / `reply_to_support`; `qr support` (list), `qr support new "..."`,
+  `qr support show ID`, `qr support reply ID "..."`; MCP `contact_support`, `support_requests`,
+  `reply_to_support`. Answers come by email and show in the list.
+
 ### Sessions with no time limit
 - `timeoutSec: 0` (Python `timeout_sec=0`, `qr create --timeout 0`, `qr timeout <id> 0`) asks for a sandbox
   with no time limit: it runs until you destroy or pause it. Pay as you go with a card has no limit on session

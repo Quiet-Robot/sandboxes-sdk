@@ -334,6 +334,65 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "contact_support",
+    {
+      title: "Contact Quiet Robot support",
+      description:
+        "Asks a person at Quiet Robot for help with the account, billing or something on the platform that isn't working (not for a browser CAPTCHA: use ask_for_help). Opens a support request; the answer comes by email to the key's owner, usually within one business day, and shows in support_requests. Say what happened, what was expected, and any sandbox or run id. Don't put secrets in the message.",
+      inputSchema: {
+        message: z.string().min(2).max(10_000).describe("What you need help with"),
+        subject: z.string().max(200).optional().describe("A short title (default: the topic or the message's first line)"),
+        topic: z.enum(["Something isn't working", "Billing", "Account access", "Feature request", "Other"]).optional(),
+        sandboxId: z.string().optional().describe("The sandbox it's about, if any"),
+        runId: z.string().optional().describe("The Playground run it's about, if any"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    },
+    async (a) => {
+      try {
+        return json(await qr().request("POST", "/support", { ...a, via: "mcp" }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "support_requests",
+    {
+      title: "Check support requests",
+      description:
+        "Without an id: the organization's support requests, newest activity first, with status (open: with us; waiting: we answered; closed). With an id: that request and its conversation, our answers included.",
+      inputSchema: { id: z.string().optional().describe("A request id from contact_support or the list") },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        return json(a.id ? await qr().supportRequest(a.id) : await qr().supportRequests());
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "reply_to_support",
+    {
+      title: "Reply on a support request",
+      description: "Adds to a support request, for example the details we asked for. A closed request opens again.",
+      inputSchema: { id: z.string().describe("The request's id"), message: z.string().min(1).max(10_000) },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    },
+    async (a) => {
+      try {
+        return json(await qr().request("POST", `/support/${encodeURIComponent(a.id)}/messages`, { message: a.message, via: "mcp" }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "storage_report",
     {
       title: "Report on stored data",
