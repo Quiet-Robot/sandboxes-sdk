@@ -187,7 +187,7 @@ export function createServer(opts: ServerOptions = {}) {
     "list_templates",
     {
       title: "List templates",
-      description: "Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner, agent-frameworks, documents, browser-agent, mcp-toolbox, reverse-engineering, base, minimal) and the organization's own. Pass a name as create_sandbox's template.",
+      description: "Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner, agent-frameworks, documents, browser-agent, mcp-toolbox, reverse-engineering, docker, base, minimal) and the organization's own. Pass a name as create_sandbox's template.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
@@ -444,7 +444,7 @@ export function createServer(opts: ServerOptions = {}) {
   // What create_sandbox and create_sandboxes take, and the create options they make.
   const createShape = {
     name: z.string().optional(),
-    template: z.string().optional().describe("base (default), or one of ours: minimal, code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner, agent-frameworks, documents, browser-agent, mcp-toolbox, reverse-engineering. Or one of your own by name or id (see list_templates). reverse-engineering (REA and Ghidra, to take apart a program safely) starts with only the AI providers' APIs allowed unless you pass egress"),
+    template: z.string().optional().describe("base (default), or one of ours: minimal, code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner, agent-frameworks, documents, browser-agent, mcp-toolbox, reverse-engineering, docker (Docker Engine and Compose, already running). Or one of your own by name or id (see list_templates). reverse-engineering (REA and Ghidra, to take apart a program safely) starts with only the AI providers' APIs allowed unless you pass egress"),
     cpus: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8), z.literal(16)]).optional().describe("vCPUs; the plan sets the maximum"),
     memoryMb: z.number().int().optional().describe("Memory in MB, a multiple of 256 from 1024 (default 2048; less is raised to 1024)"),
     diskGb: z.union([z.literal(8), z.literal(16), z.literal(32)]).optional().describe("Disk in GB: 8 (default), 16 or 32. Ask for 16 or more for CI jobs, Docker images or big datasets (a CI runner has 14 GB free). Bigger disks need a card on file and don't start from a warm spare, so they take a few seconds longer. Standard and performance only"),

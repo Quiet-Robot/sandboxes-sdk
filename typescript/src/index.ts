@@ -39,7 +39,7 @@ export type EgressMode = "deny" | "allowlist" | "open";
 export type OfficialTemplate =
   | "base" | "minimal" | "code-interpreter" | "browser" | "desktop" | "coding-agent"
   | "fullstack-js" | "go" | "rust" | "postgres" | "github-runner" | "agent-frameworks"
-  | "documents" | "browser-agent" | "mcp-toolbox" | "reverse-engineering";
+  | "documents" | "browser-agent" | "mcp-toolbox" | "reverse-engineering" | "docker";
 
 /** A template you built from a Dockerfile (POST /templates). */
 export interface TemplateInfo {
