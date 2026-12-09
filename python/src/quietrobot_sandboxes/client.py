@@ -1152,6 +1152,26 @@ class Sandboxes:
         q = urllib.parse.urlencode({k: v for k, v in {"days": days, "key": key}.items() if v is not None})
         return self.request("GET", "/usage/ai-keys" + (f"?{q}" if q else ""))
 
+    def contact_support(self, message: str, subject: Optional[str] = None, topic: Optional[str] = None,
+                        sandbox_id: Optional[str] = None, run_id: Optional[str] = None) -> Json:
+        """Asks a person at Quiet Robot for help with the account, billing or something that isn't
+        working. Opens a support request; the answer comes by email to the key's owner and shows in
+        support_requests(). Don't put secrets in the message."""
+        body = {"message": message, "subject": subject, "topic": topic, "sandboxId": sandbox_id, "runId": run_id}
+        return self.request("POST", "/support", {k: v for k, v in body.items() if v is not None})
+
+    def support_requests(self) -> List[Json]:
+        """The organization's support requests, newest activity first."""
+        return self.request("GET", "/support")["data"]
+
+    def support_request(self, id: str) -> Json:
+        """One support request and its conversation (`messages`), our answers included."""
+        return self.request("GET", "/support/" + urllib.parse.quote(id, safe=""))
+
+    def reply_to_support(self, id: str, message: str) -> Json:
+        """Adds to a support request. A closed request opens again."""
+        return self.request("POST", "/support/" + urllib.parse.quote(id, safe="") + "/messages", {"message": message})
+
     def storage(self) -> Json:
         """Everything the organization stores, item by item, with its monthly cost and this month's storage bill."""
         return self.request("GET", "/storage")

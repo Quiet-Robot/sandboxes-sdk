@@ -100,6 +100,9 @@ and run the tests".
 | `get_policy` | The organization's rules, read-only: defaults for new sandboxes, approval rules, Undo checkpoints, the outbound check |
 | `github_runners_report` | GitHub Actions jobs on Sandboxes: connections, 30-day jobs, minutes, cost, GitHub-hosted price for the same jobs and the saving, and the latest jobs |
 | `ai_key_usage` | What your own Claude and OpenAI keys were used for (Playground, flow drafting, sandboxes, hosted Kip): calls, tokens and estimated cost by key, use, model and day |
+| `contact_support` | Asks a person at Quiet Robot for help (account, billing, something not working); we answer by email |
+| `support_requests` | Your support requests, or one with its conversation, our answers included |
+| `reply_to_support` | Adds to a support request; a closed one opens again |
 | `destroy_sandbox` | Deletes it |
 | `destroy_sandboxes` | Deletes many: up to 200 by id, or the ones not yet stopped whose metadata matches (`more: true` means call again). Never all: ids or metadata is required |
 | `list_channels` | Your channels: message queues sandboxes use to pass work and results to each other |
@@ -117,7 +120,7 @@ and run the tests".
 | `run_link` / `open_run_preview` | A shareable result link for a run's files, or starts what a run built and shares its port for an hour |
 | `pin_run` | Keeps a run's step outputs past your plan's run history (or unpins it) |
 
-That's 51 tools. Every result carries `_meta["quietrobot/serverMs"]`, the time
+That's 54 tools. Every result carries `_meta["quietrobot/serverMs"]`, the time
 the server spent on the call, so you can tell it apart from time your client
 spends (approval prompts, the model thinking).
 

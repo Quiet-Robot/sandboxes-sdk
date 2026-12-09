@@ -180,6 +180,40 @@ export interface OutputChunk {
 /** Calls made with your own AI key and their likely cost. usd is estimated at list price; your provider's bill is the record. */
 export type AiUse = { requests: number; failed: number; tokensIn: number; tokensOut: number; cacheRead: number; cacheWrite: number; usd: number };
 /** GET /usage/ai-keys. source: playground, flow_draft, sandbox or kip. */
+/** What `contactSupport` sends. */
+export interface ContactSupport {
+  /** What you need help with: what happened, what you expected, any ids. */
+  message: string;
+  /** A short title (default: the topic or the message's first line). */
+  subject?: string;
+  topic?: "Something isn't working" | "Billing" | "Account access" | "My account is frozen" | "Feature request" | "Other";
+  /** The sandbox it's about, if any. */
+  sandboxId?: string;
+  /** The Agent Playground run it's about, if any. */
+  runId?: string;
+}
+
+/** A support request. open: with us; waiting: we answered; closed: done (a reply opens it again). */
+export interface SupportRequest {
+  id: string;
+  number: number;
+  subject: string;
+  status: "open" | "waiting" | "closed";
+  createdAt: string;
+  lastMessageAt: string;
+}
+
+/** One message on a support request. */
+export interface SupportMessage {
+  id: string;
+  from: "you" | "Quiet Robot";
+  authorName: string | null;
+  body: string;
+  /** File names of attachments sent by email. */
+  attachments: string[];
+  createdAt: string;
+}
+
 export type AiKeyUsage = {
   from: string;
   to: string;
@@ -2153,6 +2187,30 @@ export class Sandboxes {
    */
   async aiKeyUsage(opts: { days?: number; key?: string } = {}): Promise<AiKeyUsage> {
     return this.request("GET", `/usage/ai-keys${query({ days: opts.days, key: opts.key })}`);
+  }
+
+  /**
+   * Asks a person at Quiet Robot for help with the account, billing or something
+   * that isn't working. Opens a support request; the answer comes by email to the
+   * key's owner and shows in `supportRequests()`. Don't put secrets in the message.
+   */
+  async contactSupport(req: ContactSupport): Promise<SupportRequest & { message: string }> {
+    return this.request("POST", "/support", req);
+  }
+
+  /** The organization's support requests, newest activity first. */
+  async supportRequests(): Promise<SupportRequest[]> {
+    return (await this.request<{ data: SupportRequest[] }>("GET", "/support")).data;
+  }
+
+  /** One support request and its conversation, our answers included. */
+  async supportRequest(id: string): Promise<SupportRequest & { messages: SupportMessage[] }> {
+    return this.request("GET", `/support/${encodeURIComponent(id)}`);
+  }
+
+  /** Adds to a support request, for example details we asked for. A closed request opens again. */
+  async replyToSupport(id: string, message: string): Promise<SupportMessage> {
+    return this.request("POST", `/support/${encodeURIComponent(id)}/messages`, { message });
   }
 
   /** Everything the organization stores, item by item, with its monthly cost and this month's storage bill. */

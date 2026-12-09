@@ -741,6 +741,29 @@ def cmd_volumes(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_support(qr: Sandboxes, a: argparse.Namespace) -> int:
+    """Support requests: ask a person at Quiet Robot for help, and read our answers."""
+    if a.action == "new":
+        message = a.message if a.message != "-" else sys.stdin.read()
+        r = qr.contact_support(message, subject=a.subject, topic=a.topic, sandbox_id=a.sandbox)
+        _print(a, r, f"#{r['number']} {r['id']}: {r['message']}")
+    elif a.action == "show":
+        r = qr.support_request(a.id)
+        lines = [f"#{r['number']} {r['subject']} ({r['status']})", ""]
+        for m in r["messages"]:
+            who = "You" if m["from"] == "you" else "Quiet Robot" + (f" ({m['authorName']})" if m.get("authorName") else "")
+            lines += [f"{m['createdAt']}  {who}", m["body"], ""]
+        _print(a, r, "\n".join(lines).rstrip())
+    elif a.action == "reply":
+        message = a.message if a.message != "-" else sys.stdin.read()
+        _print(a, qr.reply_to_support(a.id, message), "sent")
+    else:
+        rows = qr.support_requests()
+        text = "\n".join(f"#{r['number']:<5} {r['status']:<8} {r['lastMessageAt'][:16].replace('T', ' ')}  {r['id']}  {r['subject']}" for r in rows)
+        _print(a, rows, text or "No support requests. Ask with: qr support new \"what you need\"")
+    return 0
+
+
 def cmd_logins(qr: Sandboxes, a: argparse.Namespace) -> int:
     """Saved logins for the Quiet Robot Agent Browser. People sign in on the dashboard's Saved logins page."""
     if a.action == "add":
@@ -1469,6 +1492,18 @@ def parser() -> argparse.ArgumentParser:
     pxadd.add_argument("--country", help="where its traffic leaves, like de: sets the browser's time zone and language")
     pxrm = pxa.add_parser("rm", help="delete a proxy", parents=[common])
     pxrm.add_argument("name")
+
+    sp = add("support", cmd_support, "ask Quiet Robot for help and read our answers: list, new, show, reply")
+    spa = sp.add_subparsers(dest="action")
+    spn = spa.add_parser("new", help="open a support request; we answer by email", parents=[common])
+    spn.add_argument("message", help="what you need help with (or - for stdin)")
+    spn.add_argument("--subject", help="a short title (default: the topic or the message's first line)")
+    spn.add_argument("--topic", help="what it's about", choices=["Something isn't working", "Billing", "Account access", "My account is frozen", "Feature request", "Other"])
+    spn.add_argument("--sandbox", help="the sandbox it's about")
+    spa.add_parser("show", help="a request and its conversation", parents=[common]).add_argument("id", help="the request's id, from qr support")
+    spr = spa.add_parser("reply", help="add to a request (a closed one opens again)", parents=[common])
+    spr.add_argument("id", help="the request's id, from qr support")
+    spr.add_argument("message", help="your reply (or - for stdin)")
 
     fl = add("fill", cmd_fill, "type a saved login's password and two-step code into a sandbox's browser")
     fl.add_argument("id", help="the sandbox")
