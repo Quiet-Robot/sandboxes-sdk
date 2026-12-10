@@ -4,6 +4,11 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Backup models for Playground AI steps
+- Flow types have `backupModel` on a step and on the graph: another Claude model that answers when the step's
+  model is busy, down, not found or doesn't answer in time, at its own prices. A run's `steps[].backup` says
+  when it answered (`{ model, from, why }`). The MCP server's flow help describes it.
+
 ### Ubuntu 24.04 template
 - `template: "ubuntu"` (or `"ubuntu:24.04"`) starts Ubuntu 24.04 LTS with Python, Node.js, git, curl and jq,
   for code and tests that expect Ubuntu. `OfficialTemplate` includes it; the MCP server's `create_sandbox` and
