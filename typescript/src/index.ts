@@ -761,6 +761,14 @@ export interface GraphNode {
    * there (Gmail: gmail_find_emails and gmail_read_email). Each must also be in `apps`.
    */
   appsReadOnly?: string[];
+  /**
+   * agent: up to 4 helper agents it hands a self-contained piece of work to with its Task tool. Each works in the
+   * same sandbox under the same rules and approvals, one task at a time; its report comes back as the Task result.
+   * What helpers spend counts toward this step's maxUsd.
+   */
+  subagents?: Subagent[];
+  /** agent: names from the flow's `skills` it may load with its Skill tool. */
+  skills?: string[];
   /** agent: the most model calls (12 by default, at most 40) and the most model spend in dollars (0.50 by default) before it fails. */
   maxTurns?: number;
   maxUsd?: number;
@@ -917,6 +925,36 @@ export interface NamedSandbox extends GraphSandbox {
   y?: number;
 }
 
+/** A helper agent on an agent step (GraphNode.subagents). */
+export interface Subagent {
+  /** What the lead calls it by: lowercase letters, digits and -, like "researcher". */
+  name: string;
+  /** When the lead should use it, in a sentence. */
+  description: string;
+  /** How it works: its own instructions, before the task the lead hands it. Takes {{references}}. */
+  instructions: string;
+  /** Its tools (the lead's without AskUser and Notify by default) and model (the lead's by default). */
+  tools?: string[];
+  model?: string;
+  /** Its turns (8 by default) and spend in dollars (0.25 by default) per task; never more than the lead has left. */
+  maxTurns?: number;
+  maxUsd?: number;
+  /** Skills it may load (names from the flow's `skills`). */
+  skills?: string[];
+}
+
+/** A reusable skill the flow's agents may load (Graph.skills). */
+export interface Skill {
+  /** Lowercase letters, digits and -, like "release-notes". */
+  name: string;
+  /** When to use it: an agent sees only this until it loads the skill. */
+  description: string;
+  /** What the agent reads when it loads the skill, like a SKILL.md. */
+  instructions: string;
+  /** Files that come with it (path to text, up to 64 KB in all), written to .skills/<name>/ when it is loaded. */
+  files?: Record<string, string>;
+}
+
 export interface Graph {
   name?: string;
   /** The sandbox template the run starts from ("base" by default). */
@@ -932,6 +970,8 @@ export interface Graph {
   rewindTo?: string;
   /** Saved secrets the run's sandboxes may use (a model step's key goes here). */
   secrets?: string[];
+  /** Reusable skills the flow's agents may load with their Skill tool. */
+  skills?: Skill[];
   policy?: FlowPolicy;
   /** Instructions for every agent and model step in the flow, like a CLAUDE.md (up to 10,000 characters). */
   instructions?: string;
