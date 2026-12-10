@@ -112,6 +112,23 @@ Jobs with a size (`quietrobot-performance-4cpu`) and matrix entries keep the
 plain label, because one variable can't carry several sizes; the report says
 which.
 
+## Keep a way back
+
+Write the label through a variable, and one setting moves the jobs back to
+GitHub's runners with no pull request:
+
+```yaml
+jobs:
+  test:
+    runs-on: ${{ vars.CI_RUNS_ON || 'quietrobot' }}
+```
+
+With no variable set, the job runs on `quietrobot`. Set the repository or
+organization variable `CI_RUNS_ON` to `ubuntu-latest` (**Settings → Secrets
+and variables → Actions → Variables**) and every job written this way runs on
+GitHub's runners from its next run. Delete the variable to come back.
+`qr runners migrate --fallback` writes this form for you.
+
 ## See what it cost
 
 ```bash
@@ -121,6 +138,10 @@ qr runners jobs --limit 20
 
 Or `qr.githubRunners.summary()` / `qr.github_runners.summary()` in the SDKs,
 and the `github_runners_report` tool in the MCP server.
+
+A row with the status `idle` is not a job: it is a runner that was started and
+got no job, because its job ran on another runner or was withdrawn. It has no
+error and isn't counted as a job; the summary counts these in `idleRunners`.
 
 ## Sizes
 

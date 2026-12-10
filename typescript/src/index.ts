@@ -1226,7 +1226,11 @@ export interface GitHubRunnerJob {
   cpuClass: string;
   cpus: number;
   memoryMb: number | null;
-  /** queued, starting, waiting, running, done, failed, cancelled, or skipped (a pull request from a fork). */
+  /**
+   * queued, starting, waiting, running, done, failed, cancelled, skipped (a pull request from a fork), or
+   * idle: not a job but a runner that was started and got no job (its job ran on another runner or was
+   * withdrawn). An idle row has no error and isn't counted as a job.
+   */
   status: string;
   conclusion: string | null;
   sandboxId: string | null;
@@ -1248,7 +1252,10 @@ export interface GitHubRunnerJob {
 export interface GitHubRunnerSummary {
   days: number;
   running: number;
+  /** Jobs in the period. Idle runners aren't counted. */
   jobs: number;
+  /** Runners that were started and got no job. Absent from an API that doesn't report it yet. */
+  idleRunners?: number;
   done: number;
   failed: number;
   minutes: number;

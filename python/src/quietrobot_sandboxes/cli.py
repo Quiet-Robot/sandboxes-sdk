@@ -719,6 +719,13 @@ def cmd_runners_migrate(a: argparse.Namespace) -> int:
     return 0
 
 
+def _runner_job_name(j: Any) -> str:
+    """A job's name for the list. An idle row is a runner that got no job, not a job."""
+    if j.get("status") == "idle":
+        return "idle runner"
+    return j.get("jobName") or str(j.get("githubJobId") or "-")
+
+
 def cmd_runners(qr: Sandboxes, a: argparse.Namespace) -> int:
     """GitHub Actions runners: connections, recent jobs with their cost, savings, and the app install link."""
     gr = qr.github_runners
@@ -733,7 +740,7 @@ def cmd_runners(qr: Sandboxes, a: argparse.Namespace) -> int:
     elif a.action == "jobs":
         rows = gr.jobs(limit=a.limit, repo=a.repo, status=a.status)
         text = "\n".join(
-            f"{j['repo']:<28} {(j.get('jobName') or str(j['githubJobId']))[:28]:<28} {j['status']:<9} {j['cpus']} vCPU "
+            f"{j['repo']:<28} {_runner_job_name(j)[:28]:<28} {j['status']:<9} {j['cpus']} vCPU "
             f"cost {_usd(j.get('costUsd')):<9} github {_usd(j.get('githubUsd'))}"
             for j in rows
         )
@@ -742,12 +749,14 @@ def cmd_runners(qr: Sandboxes, a: argparse.Namespace) -> int:
         s = gr.summary(days=a.days)
         pct = f" ({s['savedPct']}% less)" if s.get("savedPct") is not None else ""
         wait = f"{s['medianStartSec']} s" if s.get("medianStartSec") is not None else "-"
+        idle = s.get("idleRunners")
+        idle_line = f"\n{idle} runner{'s' if idle != 1 else ''} started and got no job (not counted as jobs)." if idle else ""
         _print(
             a,
             s,
             f"Last {s['days']} days: {s['jobs']} jobs, {s['minutes']} sandbox minutes, {_usd(s['costUsd'])}.\n"
             f"GitHub-hosted runners would have charged {_usd(s['githubUsd'])} for the same jobs: saved {_usd(s['savedUsd'])}{pct}.\n"
-            f"Median wait to start: {wait}.",
+            f"Median wait to start: {wait}.{idle_line}",
         )
     elif a.action == "app":
         r = gr.app()
@@ -1542,7 +1551,7 @@ def parser() -> argparse.ArgumentParser:
     rj = rua.add_parser("jobs", parents=[common], help="recent jobs, newest first, with cost and GitHub's price for the same")
     rj.add_argument("--limit", type=int, help="how many jobs (up to 200)")
     rj.add_argument("--repo", help="only one repository, owner/name")
-    rj.add_argument("--status", help="only one status, such as done, failed or skipped")
+    rj.add_argument("--status", help="only one status, such as done, failed, skipped or idle (a runner that got no job)")
     rua.add_parser("savings", parents=[common], help="spend, GitHub-hosted price for the same jobs, and the median wait").add_argument("--days", type=int)
     rua.add_parser("app", parents=[common], help="the link that installs the GitHub App, and what's connected")
     rm = rua.add_parser(

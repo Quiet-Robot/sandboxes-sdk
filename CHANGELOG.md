@@ -4,6 +4,16 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### GitHub runners: idle runners, and a way back
+- A runner job's `status` can be `idle`: not a job but a runner that was started and got no job (its job ran on
+  another runner or was withdrawn). It has no error and isn't counted as a job. The summary has `idleRunners`,
+  and its `jobs` no longer counts them. `qr runners jobs` shows such a row as `idle runner`, and
+  `qr runners savings` says how many there were. TypeScript's `GitHubRunnerJob` and `GitHubRunnerSummary` and
+  the Python docstrings say the same.
+- The [runners guide](runners/README.md) documents `runs-on: ${{ vars.CI_RUNS_ON || 'quietrobot' }}`: setting
+  the repository or organization variable `CI_RUNS_ON` to `ubuntu-latest` moves every such job back to GitHub's
+  runners at once.
+
 ### Move a repository's workflows to our runners
 - `qr runners migrate [PATH]` reads a repository's `.github/workflows` files and changes `runs-on: ubuntu-latest`
   and `ubuntu-24.04` to `quietrobot`, and larger-runner labels such as `ubuntu-latest-4-cores` to
