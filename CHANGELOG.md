@@ -4,6 +4,14 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Ask a person: approve, edit or answer
+- A flow's `approval` step takes `reply`: `"approve"` (the default), `"edit"` with a `draft` the person changes
+  before approving, or `"answer"`, optionally with `choices`, each its own `choice:<label>` arrow. What they
+  approved or answered is the step's output. `GraphNode` has `reply` and `draft`; the MCP server's flow help
+  describes them.
+- `qr approvals` shows a held question (an agent's AskUser, or an Ask a person step) as its question, its
+  answers and the draft to check, instead of the raw command.
+
 ### Ubuntu 24.04 template
 - `template: "ubuntu"` (or `"ubuntu:24.04"`) starts Ubuntu 24.04 LTS with Python, Node.js, git, curl and jq,
   for code and tests that expect Ubuntu. `OfficialTemplate` includes it; the MCP server's `create_sandbox` and
