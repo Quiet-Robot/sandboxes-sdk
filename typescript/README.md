@@ -302,8 +302,9 @@ if (job) {
 - Templates: start from one of ours with `template: "code-interpreter"` (or
   `browser`, `desktop`, `coding-agent`, `fullstack-js`, `go`, `rust`,
   `postgres`, `github-runner`, `agent-frameworks`, `documents`,
-  `browser-agent`, `mcp-toolbox`, `reverse-engineering`), or build your own
-  from a Dockerfile. `reverse-engineering` has REA and Ghidra for taking apart
+  `browser-agent`, `mcp-toolbox`, `reverse-engineering`, `ubuntu`), or build your own
+  from a Dockerfile. `ubuntu` is Ubuntu 24.04 LTS with what `base` has
+  (`ubuntu:24.04` also works); the rest are Debian. `reverse-engineering` has REA and Ghidra for taking apart
   a program you don't trust, and starts with only the AI providers' APIs
   allowed unless you pass `egress`. Build your own:
   `await qr.createTemplate({ name: "my-agent", dockerfile })` waits for the

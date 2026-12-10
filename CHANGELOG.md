@@ -4,6 +4,11 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Ubuntu 24.04 template
+- `template: "ubuntu"` (or `"ubuntu:24.04"`) starts Ubuntu 24.04 LTS with Python, Node.js, git, curl and jq,
+  for code and tests that expect Ubuntu. `OfficialTemplate` includes it; the MCP server's `create_sandbox` and
+  `list_templates` name it.
+
 ### Sessions with no time limit
 - `timeoutSec: 0` (Python `timeout_sec=0`, `qr create --timeout 0`, `qr timeout <id> 0`) asks for a sandbox
   with no time limit: it runs until you destroy or pause it. Pay as you go with a card has no limit on session
