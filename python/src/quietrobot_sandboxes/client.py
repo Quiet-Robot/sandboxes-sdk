@@ -229,6 +229,12 @@ class Graphs:
     "title", "to"), "flow" (runs another saved flow as one step: "flow",
     "version", "input", "maxUsd") and "end" ("result", "status": "done" or
     "failed").
+    "title", "to") and "end" ("result", "status": "done" or "failed").
+    An "agent" step may have "subagents" (up to 4 helpers, each {"name",
+    "description", "instructions", "tools", "model", "maxTurns", "maxUsd",
+    "skills"}, that it hands work to with its Task tool) and "skills" (names
+    from the graph's "skills", each {"name", "description", "instructions",
+    "files"}, that it loads with its Skill tool).
     Commands may use {{steps.<id>.output}} and the like, read as environment
     variables such as $QR_STEP_<ID>_OUTPUT. A finished run has "result", its
     Output step's. "values" on a graph ({name: starting text}) are flow values:
