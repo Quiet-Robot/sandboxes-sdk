@@ -1353,6 +1353,20 @@ export interface GitHubRunnerJob {
 }
 
 /** Runner totals over the last days. */
+export interface GitHubRunnerCache {
+  /** False while the cache is off: jobs use GitHub's own cache. */
+  enabled: boolean;
+  /** What one repository may hold before the least recently used entries go. */
+  limitBytes: number;
+  /** What the organization may hold across all repositories. */
+  orgLimitBytes: number;
+  /** An entry nobody restored for this many days is removed. */
+  unusedDays: number;
+  totalBytes: number;
+  repositories: { repository: string; sizeBytes: number; entries: number; lastUsedAt: string }[];
+  entries: { id: number; repository: string; scope: string; key: string; version: string; sizeBytes: number; createdAt: string | null; lastUsedAt: string }[];
+}
+
 export interface GitHubRunnerSummary {
   days: number;
   running: number;
@@ -2056,6 +2070,12 @@ export class Sandboxes {
     /** An app pool's repositories and which ones run jobs. Change them with update(id, { repositories }). */
     repos: (id: string): Promise<{ all: boolean; more: boolean; repos: { fullName: string; private: boolean; archived: boolean; chosen: boolean }[] }> =>
       this.request("GET", `/github-runners/${enc(id)}/repos`),
+    /** What the connection's Actions cache holds (actions/cache, setup-node cache:, Buildx type=gha): size per repository, the newest entries and the limits. */
+    cache: (id: string, opts: { repository?: string; limit?: number } = {}): Promise<GitHubRunnerCache> =>
+      this.request<GitHubRunnerCache>("GET", `/github-runners/${enc(id)}/cache${query({ repository: opts.repository, limit: opts.limit })}`),
+    /** Removes every cache of one repository (owner/name). The next job starts without one. */
+    purgeCache: (id: string, repository: string): Promise<{ repository: string; deleted: number; freedBytes: number }> =>
+      this.request("DELETE", `/github-runners/${enc(id)}/cache${query({ repository })}`),
   };
 
   /**
