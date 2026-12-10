@@ -593,6 +593,16 @@ class GitHubRunners:
         """An app pool's repositories and which run jobs. Change with update(pool_id, repositories=[...] or "all")."""
         return self._c.request("GET", f"/github-runners/{_q(pool_id)}/repos")
 
+    def cache(self, pool_id: str, *, repository: Optional[str] = None, limit: Optional[int] = None) -> Json:
+        """What the connection's Actions cache holds (actions/cache, setup-node cache:, Buildx type=gha):
+        enabled, limitBytes, orgLimitBytes, unusedDays, totalBytes, repositories and the newest entries."""
+        q = {k: v for k, v in {"repository": repository, "limit": limit}.items() if v is not None}
+        return self._c.request("GET", f"/github-runners/{_q(pool_id)}/cache" + (f"?{urllib.parse.urlencode(q)}" if q else ""))
+
+    def purge_cache(self, pool_id: str, repository: str) -> Json:
+        """Removes every cache of one repository (owner/name). The next job starts without one."""
+        return self._c.request("DELETE", f"/github-runners/{_q(pool_id)}/cache?{urllib.parse.urlencode({'repository': repository})}")
+
 
 class Runs:
     """Runs play a graph on real sandboxes and stop themselves at a guard (loops,

@@ -726,6 +726,16 @@ def cmd_runners(qr: Sandboxes, a: argparse.Namespace) -> int:
             f"GitHub-hosted runners would have charged {_usd(s['githubUsd'])} for the same jobs: saved {_usd(s['savedUsd'])}{pct}.\n"
             f"Median wait to start: {wait}.",
         )
+    elif a.action == "cache":
+        if a.purge:
+            if not a.repo:
+                raise SystemExit("--purge needs --repo owner/name")
+            _print(a, (r := gr.purge_cache(a.connection, a.repo)), f"Removed {r['deleted']} caches of {r['repository']} ({r['freedBytes'] / 1e6:.1f} MB).")
+        else:
+            c = gr.cache(a.connection, repository=a.repo)
+            text = "\n".join(f"{r['repository']:<36} {r['sizeBytes'] / 1e6:>9.1f} MB  {r['entries']} entries" for r in c["repositories"])
+            head = f"{'on' if c['enabled'] else 'off'}: {c['totalBytes'] / 1e6:.1f} MB; limit {c['limitBytes'] / 1e9:.0f} GB per repository, {c['orgLimitBytes'] / 1e9:.0f} GB in all; unused {c['unusedDays']} days are removed"
+            _print(a, c, head + ("\n" + text if text else ""))
     elif a.action == "app":
         r = gr.app()
         if not r.get("available"):
@@ -1605,6 +1615,10 @@ def parser() -> argparse.ArgumentParser:
     rj.add_argument("--repo", help="only one repository, owner/name")
     rj.add_argument("--status", help="only one status, such as done, failed or skipped")
     rua.add_parser("savings", parents=[common], help="spend, GitHub-hosted price for the same jobs, and the median wait").add_argument("--days", type=int)
+    rc = rua.add_parser("cache", parents=[common], help="what a connection's Actions cache holds; --purge --repo clears one repository")
+    rc.add_argument("connection", help="the connection's id (qr runners list)")
+    rc.add_argument("--repo", help="one repository, owner/name")
+    rc.add_argument("--purge", action="store_true", help="remove every cache of --repo (cannot be undone)")
     rua.add_parser("app", parents=[common], help="the link that installs the GitHub App, and what's connected")
 
     def limits_args(sl: argparse.ArgumentParser) -> None:

@@ -315,6 +315,48 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "github_runners_cache",
+    {
+      title: "See what the runners' Actions cache holds",
+      description:
+        "What the Actions cache of a GitHub runner connection holds (actions/cache, setup-node cache:, Buildx type=gha on runs-on: quietrobot jobs): bytes and entries per repository, the newest entries, the per-repository and per-organization limits and how many days an unused entry is kept. Get the connection id from github_runners_report.",
+      inputSchema: {
+        connection: z.string().describe("The runner connection's id"),
+        repo: z.string().optional().describe("Only one repository, owner/name"),
+        limit: z.number().int().min(1).max(500).optional().describe("How many entries (default 100)"),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        return json(await qr().githubRunners.cache(a.connection, { repository: a.repo, limit: a.limit }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "github_runners_cache_purge",
+    {
+      title: "Clear one repository's runner cache",
+      description: "Removes every Actions cache of one repository on a runner connection, uploads in progress included. The next job of that repository starts without a cache and builds a new one. Cannot be undone.",
+      inputSchema: {
+        connection: z.string().describe("The runner connection's id"),
+        repo: z.string().describe("The repository, owner/name"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true },
+    },
+    async (a) => {
+      try {
+        return json(await qr().githubRunners.purgeCache(a.connection, a.repo));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "ai_key_usage",
     {
       title: "Report on your own AI keys",
