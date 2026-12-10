@@ -4,6 +4,11 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Flow values
+- `Graph.values` ({name: starting text}) are named text the whole flow shares. A step's `set` ({name: text})
+  sets them when it passes; any later step reads them as `{{values.<name>}}`, or `$QR_VALUE_<NAME>` in a
+  command. A run's `values` shows them as its steps left them, in the SDK and the MCP server's run view.
+
 ### Ubuntu 24.04 template
 - `template: "ubuntu"` (or `"ubuntu:24.04"`) starts Ubuntu 24.04 LTS with Python, Node.js, git, curl and jq,
   for code and tests that expect Ubuntu. `OfficialTemplate` includes it; the MCP server's `create_sandbox` and
