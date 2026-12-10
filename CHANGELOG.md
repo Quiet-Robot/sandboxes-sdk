@@ -15,6 +15,14 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
   is its whole life, and a saved sandbox is only paused at its time limit and woken by the next call, so it
   never ended. Ask for a saved one with `durable: true` (or `ephemeral: false`) on the create or in
   `quietrobot({ create })`; a create's own choice wins over the provider's.
+- `compute.snapshot.create(sandboxId)`, `list` and `delete`, and `compute.sandbox.create({ snapshotId })`
+  to start from one. `compute.snapshot.capabilities` says what a snapshot keeps: the files under
+  `/home/sandbox`, not memory or running programs, and the sandbox it was taken from keeps running.
+- `compute.volume.create({ name })`, `get`, `list` and `delete`, and `volumes: [{ volume, mountPath }]` on a
+  create. A volume goes in a folder of `/home/sandbox` and one sandbox holds it at a time; a create that
+  asks for one a running sandbox holds fails at once, with `volumeHeld` set on the error.
+- `image: "ubuntu:24.04"` on a create starts the Ubuntu 24.04 template. Any other image is left alone: the
+  provider starts templates, not any image.
 
 ### Large files
 - `files.write` (Python `files.write`) sends a file over 8 MiB in parts of that size. A request body of

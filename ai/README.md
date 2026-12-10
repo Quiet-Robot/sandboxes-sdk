@@ -83,6 +83,21 @@ with `durable: true` on the create or in `quietrobot({ create })`.
 const provider = quietrobot({ create: { cpuClass: "performance", cpus: 2, memoryMb: 4096 } });
 ```
 
+Snapshots and volumes are there too. A snapshot keeps the files under `/home/sandbox` (not memory or running
+programs), the sandbox it was taken from keeps running, and any number of sandboxes can start from it. A
+volume is a folder of `/home/sandbox` kept between sandboxes; one sandbox holds it at a time.
+
+```ts
+const snap = await provider.snapshot.create(sbx.sandboxId, { name: "before-upgrade" });
+const copy = await provider.instances.create({ snapshotId: snap.id });
+
+const cache = await provider.volume.create({ name: "pip-cache" });
+const job = await provider.instances.create({ volumes: [{ volume: cache, mountPath: "/home/sandbox/.cache/pip" }] });
+```
+
+`image: "ubuntu:24.04"` on a create starts our Ubuntu 24.04 template. Any other `image` is ignored: the
+provider starts templates, not any image.
+
 ## Options
 
 ```ts

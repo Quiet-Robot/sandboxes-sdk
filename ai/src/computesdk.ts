@@ -9,7 +9,7 @@
  *   const r = await sbx.runCommand("echo hi");
  */
 import { defineProvider } from "computesdk";
-import { type CreateOptions, type OfficialTemplate, Sandbox, Sandboxes } from "@quietrobot/sandboxes";
+import { type CreateOptions, type OfficialTemplate, Sandbox, Sandboxes, type SnapshotInfo, type VolumeInfo } from "@quietrobot/sandboxes";
 
 export interface QuietRobotConfig {
   apiKey?: string;
@@ -17,7 +17,7 @@ export interface QuietRobotConfig {
   /**
    * Defaults for every sandbox: CPU class, size, template, egress, region, secrets...
    * `compute.sandbox.create()` options of the same name win over these: `cpuClass`,
-   * `region`, `cpus`, `memoryMb`, `diskGb`, `durable` and `ephemeral`. A sandbox is
+   * `region`, `cpus`, `memoryMb`, `diskGb`, `volumes`, `durable` and `ephemeral`. A sandbox is
    * ephemeral unless `durable: true` (or `ephemeral: false`) asks for a saved one.
    */
   create?: CreateOptions;
@@ -38,6 +38,61 @@ const OURS: ReadonlySet<unknown> = new Set<OfficialTemplate | "docker">([
   "base", "minimal", "code-interpreter", "browser", "desktop", "coding-agent", "fullstack-js", "go", "rust", "postgres",
   "github-runner", "agent-frameworks", "documents", "browser-agent", "mcp-toolbox", "reverse-engineering", "ubuntu", "docker",
 ]);
+
+/**
+ * Images we have as a template, by their name on Docker Hub. `image` is used only when it names one of
+ * these: we start templates, not any image, and a create that got another base than it asked for would
+ * be worse than one that says so.
+ */
+const IMAGES: ReadonlyMap<unknown, OfficialTemplate> = new Map([["ubuntu:24.04", "ubuntu"]]);
+
+/** The home folder: what a snapshot keeps, and where a volume goes. */
+const HOME = "/home/sandbox";
+
+type Mount = { volume?: string | { id?: string; name?: string }; mountPath?: string; readOnly?: boolean };
+
+/**
+ * ComputeSDK's volume mounts as ours. A volume is named by its id (vol_...) or its name, and goes in a
+ * folder of the home folder: the API refuses a path outside it, in words that say so.
+ */
+function mounts(v: unknown): CreateOptions["volumes"] {
+  if (!Array.isArray(v) || !v.length) return undefined;
+  return (v as Mount[]).map((m) => {
+    // In words ComputeSDK doesn't read as "the volume is still settling", which it would retry for minutes.
+    if (m.readOnly) throw new Error("A Quiet Robot volume can't be read-only");
+    const ref = typeof m.volume === "string" ? m.volume : (m.volume?.id ?? m.volume?.name);
+    if (!ref || !m.mountPath) throw new Error("Each volume needs an id or a name, and a mountPath in /home/sandbox");
+    return ref.startsWith("vol_") ? { id: ref, path: m.mountPath } : { name: ref, path: m.mountPath };
+  });
+}
+
+/** A sandbox in one of these states holds its volumes; one that is stopping lets go once they are saved. */
+const HOLDS: ReadonlySet<string> = new Set(["starting", "running", "pausing", "paused", "archived"]);
+
+/** Whether a sandbox that is staying holds one of these volumes, as opposed to one being saved as its sandbox stops. */
+async function held(c: Sandboxes, volumes: NonNullable<CreateOptions["volumes"]>) {
+  for (const v of volumes) {
+    try {
+      const by = (await c.volumes.get((v.id ?? v.name)!)).attachedTo;
+      if (typeof by === "string" && HOLDS.has((await c.get(by)).info.status)) return true;
+    } catch {
+      // The volume or its sandbox is gone by now: nothing holds it.
+    }
+  }
+  return false;
+}
+
+const snapshotOf = (s: SnapshotInfo) => ({
+  id: s.id,
+  provider: "quietrobot",
+  createdAt: new Date(s.createdAt),
+  metadata: { name: s.name, sizeBytes: s.sizeBytes, sourceSandboxId: s.sourceSandboxId },
+});
+
+const volumeOf = (v: VolumeInfo) => ({ id: v.id, name: v.name, sizeBytes: v.sizeBytes, createdAt: v.createdAt });
+
+/** Whether an error is the API saying the thing isn't there. */
+const notFound = (e: unknown) => (e as { status?: number })?.status === 404;
 
 /** Whether these options ask for a saved sandbox: `durable` says so, else `ephemeral` says the opposite. */
 const wantsSaved = (c?: { durable?: unknown; ephemeral?: unknown }) =>
@@ -68,6 +123,7 @@ export const quietrobot = defineProvider<Sandbox, QuietRobotConfig>({
         // here is ephemeral unless it is asked to be saved (`durable: true` or `ephemeral: false`), by this create
         // first and by the provider's defaults otherwise. One of the two is sent, never both.
         const saved = wantsSaved(o) ?? wantsSaved(config.create) ?? false;
+        const volumes = mounts(o.volumes) ?? config.create?.volumes;
         const s = await client(config).create({
           ...config.create,
           durable: saved ? true : undefined,
@@ -75,7 +131,7 @@ export const quietrobot = defineProvider<Sandbox, QuietRobotConfig>({
           name: o.name,
           timeoutSec: o.timeout ? Math.max(10, Math.round(o.timeout / 1000)) : config.create?.timeoutSec,
           snapshotId: o.snapshotId ?? config.create?.snapshotId,
-          template: OURS.has(o.templateId) ? o.templateId : config.create?.template,
+          template: OURS.has(o.templateId) ? o.templateId : (IMAGES.get(o.image) ?? config.create?.template),
           env: { ...config.create?.env, ...o.envs },
           metadata: { ...config.create?.metadata, ...o.metadata },
           cpuClass: o.cpuClass ?? config.create?.cpuClass,
@@ -83,6 +139,12 @@ export const quietrobot = defineProvider<Sandbox, QuietRobotConfig>({
           cpus: o.cpus ?? o.cpu ?? o.vcpus ?? config.create?.cpus,
           memoryMb: o.memoryMb ?? o.memoryMiB ?? o.memory ?? config.create?.memoryMb,
           diskGb: o.diskGb ?? o.diskSizeGb ?? config.create?.diskGb,
+          volumes,
+        }).catch(async (e) => {
+          // One sandbox holds a volume at a time. ComputeSDK tries a create again for a few minutes while a
+          // volume is let go by a sandbox that is stopping; told that one that is staying holds it, it stops at once.
+          if (volumes && e?.code === "volume_in_use" && (await held(client(config), volumes))) e.volumeHeld = true;
+          throw e;
         });
         return { instance: s, instanceId: s.id };
       },
@@ -149,6 +211,40 @@ export const quietrobot = defineProvider<Sandbox, QuietRobotConfig>({
         remove: async (s, path) => {
           await s.files.remove(path);
         },
+      },
+    },
+    snapshot: {
+      // A copy of the home folder. The sandbox keeps running, and the snapshot can be started from as soon
+      // as this returns. One call: the sandbox isn't looked up first.
+      create: async (config, id, options) =>
+        snapshotOf(await client(config).request<SnapshotInfo>("POST", `/sandboxes/${encodeURIComponent(id)}/snapshots`, { name: options?.name })),
+      list: async (config, options) => {
+        const of = options?.instanceId ?? options?.sandboxId;
+        const rows = (await client(config).snapshots()).filter((s) => !of || s.sourceSandboxId === of);
+        return (options?.limit ? rows.slice(0, options.limit) : rows).map(snapshotOf);
+      },
+      delete: async (config, id) => {
+        await client(config).deleteSnapshot(id);
+      },
+      // What a snapshot keeps: the files under the home folder, and nothing outside it; no memory and no
+      // running programs. Any number of sandboxes can start from one.
+      capabilities: { scope: "volume", path: HOME, memory: false, destroysSource: false, source: "kept", fork: true, readiness: "immediate" },
+    },
+    // A volume is a folder kept between sandboxes: its files are put in a folder of the home folder when a
+    // sandbox starts and saved when it stops, is paused or is destroyed. One running sandbox holds it at a time.
+    volume: {
+      create: async (config, options) => volumeOf(await client(config).volumes.create(options.name)),
+      get: async (config, idOrName) => {
+        try {
+          return volumeOf(await client(config).volumes.get(idOrName));
+        } catch (e) {
+          if (notFound(e)) return null;
+          throw e;
+        }
+      },
+      list: async (config) => (await client(config).volumes.list()).map(volumeOf),
+      delete: async (config, idOrName) => {
+        await client(config).volumes.delete(idOrName);
       },
     },
   },
