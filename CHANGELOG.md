@@ -16,6 +16,12 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
   never ended. Ask for a saved one with `durable: true` (or `ephemeral: false`) on the create or in
   `quietrobot({ create })`; a create's own choice wins over the provider's.
 
+### Large files
+- `files.write` (Python `files.write`) sends a file over 8 MiB in parts of that size. A request body of
+  10 MB or more waited about three seconds at the proxy in front of the API, and a very large one could
+  fail; a part never does. Nothing changes for the caller, and a sandbox on an image from before parts
+  still gets the file whole.
+
 ### A bigger disk
 - `diskGb: 16` or `32` on create (Python `disk_gb=`, `qr create --disk-gb`) asks for a bigger root disk than
   the default 8 GB, up to what your plan allows: for CI jobs, container images or big datasets. A bigger disk

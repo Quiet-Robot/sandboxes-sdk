@@ -1635,6 +1635,12 @@ export interface ClientOptions {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const enc = encodeURIComponent;
 
+/**
+ * A file larger than this is written in parts this size. The proxy in front of the API holds a request
+ * body of 10 MB or more for about three seconds before passing it on; a part stays well under that.
+ */
+const FILE_PART_BYTES = 8 * 1024 * 1024;
+
 function query(params: Record<string, unknown>): string {
   const q = new URLSearchParams(
     Object.entries(params)
@@ -2472,8 +2478,27 @@ export class Sandbox {
   readonly files = {
     read: (path: string) => this.client.request<Uint8Array>("GET", this.path(`/files${query({ path })}`), undefined, true),
     readText: async (path: string) => new TextDecoder().decode(await this.files.read(path)),
-    write: (path: string, data: string | Uint8Array | ArrayBuffer) =>
-      this.client.request<{ path: string; bytes: number }>("PUT", this.path(`/files${query({ path })}`), data),
+    /**
+     * Writes a file. One over 8 MiB is sent in parts of that size, one after the other, so no part waits
+     * at the proxy in front of the API; a sandbox whose image is from before parts gets it whole.
+     */
+    write: async (path: string, data: string | Uint8Array | ArrayBuffer): Promise<{ path: string; bytes: number }> => {
+      const whole = () => this.client.request<{ path: string; bytes: number }>("PUT", this.path(`/files${query({ path })}`), data);
+      // A character is three bytes at most, so a short string is never encoded just to be measured.
+      if (typeof data === "string" ? data.length * 3 <= FILE_PART_BYTES : data.byteLength <= FILE_PART_BYTES) return whole();
+      const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data instanceof Uint8Array ? data : new Uint8Array(data);
+      if (bytes.byteLength <= FILE_PART_BYTES) return whole();
+      let at: { path: string } = { path };
+      try {
+        // Each part ends the file where it ends, so they go in order and the last one leaves the file whole.
+        for (let start = 0; start < bytes.byteLength; start += FILE_PART_BYTES)
+          at = await this.client.request<{ path: string }>("PUT", this.path(`/files${query({ path, offset: start })}`), bytes.subarray(start, start + FILE_PART_BYTES));
+      } catch (e) {
+        if (e instanceof SandboxesError && e.code === "offset_unsupported") return whole();
+        throw e;
+      }
+      return { path: at.path, bytes: bytes.byteLength };
+    },
     remove: (path: string) => this.client.request<{ path: string }>("DELETE", this.path(`/files${query({ path })}`)),
     list: (path?: string) =>
       this.client.request<{ path: string; entries: { name: string; path: string; type: string; size: number; modified: string }[] }>(

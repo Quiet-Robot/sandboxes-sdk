@@ -67,6 +67,12 @@ def _home_path(p: Optional[str]) -> Optional[str]:
         return HOME + "/" + p[2:]
     return p if p.startswith("/") else HOME + "/" + p
 
+
+#: A file larger than this is written in parts this size. The proxy in front of the API holds a
+#: request body of 10 MB or more for about three seconds before passing it on.
+_FILE_PART_BYTES = 8 * 1024 * 1024
+
+
 class SandboxesError(Exception):
     """An error response from the API. `status` is the HTTP status and `code` the error code."""
 
@@ -1529,8 +1535,27 @@ class Files:
         return self.read(path).decode(encoding)
 
     def write(self, path: str, data: Union[str, bytes]) -> Json:
+        """Writes a file. One over 8 MiB is sent in parts of that size, one after the other, so no
+        part waits at the proxy in front of the API; a sandbox whose image is from before parts
+        gets it whole."""
         payload = data.encode() if isinstance(data, str) else data
-        return json.loads(self._s._client.request("PUT", self._p("", path), payload, raw=True))
+
+        def whole() -> Json:
+            return json.loads(self._s._client.request("PUT", self._p("", path), payload, raw=True))
+
+        if len(payload) <= _FILE_PART_BYTES:
+            return whole()
+        at: Json = {"path": path}
+        try:
+            # Each part ends the file where it ends, so they go in order and the last one leaves the file whole.
+            for start in range(0, len(payload), _FILE_PART_BYTES):
+                part = payload[start : start + _FILE_PART_BYTES]
+                at = json.loads(self._s._client.request("PUT", f"{self._p('', path)}&offset={start}", part, raw=True))
+        except SandboxesError as e:
+            if e.code == "offset_unsupported":
+                return whole()
+            raise
+        return {"path": at.get("path", path), "bytes": len(payload)}
 
     def remove(self, path: str) -> Json:
         return self._s._client.request("DELETE", self._p("", path))
