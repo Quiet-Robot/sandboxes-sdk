@@ -4,6 +4,14 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Move a repository's workflows to our runners
+- `qr runners migrate [PATH]` reads a repository's `.github/workflows` files and changes `runs-on: ubuntu-latest`
+  and `ubuntu-24.04` to `quietrobot`, and larger-runner labels such as `ubuntu-latest-4-cores` to
+  `quietrobot-performance-4cpu`. It shows what would change and writes nothing unless you pass `--write`, or
+  `--pr` to open a pull request with your own `git` and `gh`. Only the labels change: comments, quotes and line
+  endings stay. macOS, Windows, Arm, older Ubuntu, self-hosted and expression jobs are listed and left alone.
+  `--fallback` writes `runs-on: ${{ vars.CI_RUNS_ON || 'quietrobot' }}`. It needs no API key.
+
 ### Ubuntu 24.04 template
 - `template: "ubuntu"` (or `"ubuntu:24.04"`) starts Ubuntu 24.04 LTS with Python, Node.js, git, curl and jq,
   for code and tests that expect Ubuntu. `OfficialTemplate` includes it; the MCP server's `create_sandbox` and

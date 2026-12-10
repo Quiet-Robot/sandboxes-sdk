@@ -33,10 +33,11 @@ import shlex
 import sys
 import tarfile
 import threading
+from pathlib import Path
 from typing import Any, List, Optional
 
 from . import __version__
-from . import _cli_account
+from . import _cli_account, migrate
 from .client import Channels, CommandDeniedError, Sandbox, Sandboxes, SandboxesError
 
 
@@ -692,6 +693,30 @@ def cmd_channels(qr: Optional[Sandboxes], a: argparse.Namespace) -> int:
 
 def _usd(n: Any) -> str:
     return "-" if n is None else f"${n:.4f}" if n < 1 else f"${n:.2f}"
+
+
+def cmd_runners_migrate(a: argparse.Namespace) -> int:
+    """Points a repository's workflows at our runners. Reads and edits local files; no API key, no API call."""
+    root = Path(a.path)
+    if not root.is_dir():
+        print(f"qr runners migrate: {a.path} isn't a folder", file=sys.stderr)
+        return 2
+    try:
+        if a.pr:
+            migrate.check_pull_request(root)
+        results = migrate.scan(root, fallback=a.fallback)
+        changed = any("text" in r for r in results)
+        url = None
+        if a.pr and changed:
+            url = migrate.open_pull_request(root, results)
+        elif a.write and changed:
+            migrate.write(root, results)
+    except migrate.MigrateError as err:
+        print(f"qr runners migrate: {err}", file=sys.stderr)
+        return 1
+    report = migrate.summary(root, results, wrote=bool(changed and (a.write or a.pr)), pull_request=url)
+    _print(a, report, migrate.render(report))
+    return 0
 
 
 def cmd_runners(qr: Sandboxes, a: argparse.Namespace) -> int:
@@ -1510,7 +1535,7 @@ def parser() -> argparse.ArgumentParser:
     ck.add_argument("seq", type=int)
     cha.add_parser("delete", parents=[common], help="delete a channel and its messages").add_argument("name")
 
-    rup = sub.add_parser("runners", aliases=["runner"], help="GitHub Actions runners: list connections, jobs with cost, savings vs GitHub-hosted, app (the install link)")
+    rup = sub.add_parser("runners", aliases=["runner"], help="GitHub Actions runners: list connections, jobs with cost, savings vs GitHub-hosted, app (the install link), migrate (move a repository's workflows to them)")
     rup.set_defaults(fn=cmd_runners)
     rua = rup.add_subparsers(dest="action", required=True)
     rua.add_parser("list", aliases=["ls"], parents=[common], help="connected GitHub accounts and repositories")
@@ -1520,6 +1545,20 @@ def parser() -> argparse.ArgumentParser:
     rj.add_argument("--status", help="only one status, such as done, failed or skipped")
     rua.add_parser("savings", parents=[common], help="spend, GitHub-hosted price for the same jobs, and the median wait").add_argument("--days", type=int)
     rua.add_parser("app", parents=[common], help="the link that installs the GitHub App, and what's connected")
+    rm = rua.add_parser(
+        "migrate",
+        parents=[common],
+        help="change a repository's workflows from ubuntu-latest to quietrobot; shows what would change unless --write or --pr (needs no API key)",
+    )
+    rm.add_argument("path", nargs="?", default=".", help="the repository's folder (default: the current one); its .github/workflows files are read")
+    rm.add_argument("--write", action="store_true", help="edit the workflow files in place (without it, nothing is written)")
+    rm.add_argument("--pr", action="store_true", help="edit the files, then open a pull request from the branch chore/quietrobot-runners with your own git and gh")
+    rm.add_argument(
+        "--fallback",
+        action="store_true",
+        help="write runs-on: ${{ vars.CI_RUNS_ON || 'quietrobot' }}, so setting the variable CI_RUNS_ON to ubuntu-latest moves the jobs back",
+    )
+    rm.set_defaults(account=cmd_runners_migrate)
 
     def limits_args(sl: argparse.ArgumentParser) -> None:
         sl.add_argument("name")
