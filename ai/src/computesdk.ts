@@ -9,7 +9,7 @@
  *   const r = await sbx.runCommand("echo hi");
  */
 import { defineProvider } from "computesdk";
-import { type CreateOptions, type OfficialTemplate, Sandbox, Sandboxes, type SnapshotInfo, type VolumeInfo } from "@quietrobot/sandboxes";
+import { type CreateOptions, type Execution, type OfficialTemplate, Sandbox, Sandboxes, type SnapshotInfo, type VolumeInfo } from "@quietrobot/sandboxes";
 
 export interface QuietRobotConfig {
   apiKey?: string;
@@ -21,6 +21,13 @@ export interface QuietRobotConfig {
    * ephemeral unless `durable: true` (or `ephemeral: false`) asks for a saved one.
    */
   create?: CreateOptions;
+  /**
+   * What happens to a command one of the organization's approval rules holds for a person (a new
+   * organization's rules hold `sudo` and `rm -rf`, among others). By default it fails at once and says which
+   * rule held it, because code written for ComputeSDK expects a command to run or fail within its timeout.
+   * `true` waits for the person instead, up to 30 minutes.
+   */
+  waitForApproval?: boolean;
 }
 
 const clients = new WeakMap<object, Sandboxes>();
@@ -100,15 +107,32 @@ const wantsSaved = (c?: { durable?: unknown; ephemeral?: unknown }) =>
 
 const STATUS: Record<string, "running" | "stopped" | "error"> = { running: "running", starting: "running", error: "error" };
 
+/** Whether a sandbox's commands wait for a person when a rule holds them: its provider's `waitForApproval`. */
+const waits = new WeakMap<Sandbox, boolean>();
+const known = (config: QuietRobotConfig, s: Sandbox) => {
+  waits.set(s, config.waitForApproval === true);
+  return { instance: s, instanceId: s.id };
+};
+
+/** A command that was held and not waited for didn't run: say so, and say what to do, where exit code 1 would say nothing. */
+function ran(e: Execution): Execution {
+  if (e.status !== "pending_approval") return e;
+  throw new Error(
+    `The command didn't run: the organization's approval rule "${e.approval?.reason ?? "unknown"}" holds it for a person (${e.id}). ` +
+      "Approve it on the dashboard, turn the rule off on the Policies page, or set waitForApproval: true on the provider to wait.",
+  );
+}
+
 type RunOpts = { cwd?: string; env?: Record<string, string>; timeout?: number; background?: boolean; onStdout?: (d: string) => void; onStderr?: (d: string) => void };
 
 async function runCommand(s: Sandbox, command: string, o: RunOpts = {}) {
   const t = Date.now();
+  const waitForApproval = waits.get(s) ?? false;
   if (o.background) {
-    await s.spawn(command, { cwd: o.cwd, env: o.env, timeoutMs: o.timeout ?? 0 });
+    ran((await s.spawn(command, { cwd: o.cwd, env: o.env, timeoutMs: o.timeout ?? 0, waitForApproval })).execution);
     return { stdout: "", stderr: "", exitCode: 0, durationMs: Date.now() - t };
   }
-  const e = await s.exec(command, { cwd: o.cwd, env: o.env, timeoutMs: o.timeout, onStdout: o.onStdout, onStderr: o.onStderr });
+  const e = ran(await s.exec(command, { cwd: o.cwd, env: o.env, timeoutMs: o.timeout, onStdout: o.onStdout, onStderr: o.onStderr, waitForApproval }));
   return { stdout: e.stdout ?? "", stderr: e.stderr ?? "", exitCode: e.exitCode ?? (e.status === "completed" ? 0 : 1), durationMs: e.durationMs ?? Date.now() - t };
 }
 
@@ -146,19 +170,18 @@ export const quietrobot = defineProvider<Sandbox, QuietRobotConfig>({
           if (volumes && e?.code === "volume_in_use" && (await held(client(config), volumes))) e.volumeHeld = true;
           throw e;
         });
-        return { instance: s, instanceId: s.id };
+        return known(config, s);
       },
       getById: async (config, id) => {
         try {
-          const s = await client(config).get(id);
-          return { instance: s, instanceId: s.id };
+          return known(config, await client(config).get(id));
         } catch {
           return null;
         }
       },
       list: async (config) => {
         const rows = await client(config).list("running");
-        return Promise.all(rows.map(async (r) => ({ instance: await client(config).get(r.id), instanceId: r.id })));
+        return Promise.all(rows.map(async (r) => known(config, await client(config).get(r.id))));
       },
       // One call, where looking the sandbox up first made two. A sandbox that is already gone is not an error.
       destroy: async (config, id) => {
@@ -198,7 +221,7 @@ export const quietrobot = defineProvider<Sandbox, QuietRobotConfig>({
           await s.files.write(path, content);
         },
         mkdir: async (s, path) => {
-          await s.exec(`mkdir -p '${path.replace(/'/g, `'\\''`)}'`);
+          await runCommand(s, `mkdir -p '${path.replace(/'/g, `'\\''`)}'`);
         },
         readdir: async (s, path) =>
           (await s.files.list(path)).entries.map((e) => ({
@@ -207,7 +230,7 @@ export const quietrobot = defineProvider<Sandbox, QuietRobotConfig>({
             size: e.size,
             modified: e.modified ? new Date(e.modified) : undefined,
           })),
-        exists: async (s, path) => (await s.exec(`test -e '${path.replace(/'/g, `'\\''`)}'`)).exitCode === 0,
+        exists: async (s, path) => (await runCommand(s, `test -e '${path.replace(/'/g, `'\\''`)}'`)).exitCode === 0,
         remove: async (s, path) => {
           await s.files.remove(path);
         },

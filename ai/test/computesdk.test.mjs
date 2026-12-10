@@ -42,6 +42,11 @@ const server = createServer((req, res) => {
     if (req.method === "POST" && path === "/volumes") return res.end(JSON.stringify(vol));
     if (req.method === "GET" && path === "/volumes") return res.end(JSON.stringify({ volumes: [vol] }));
     if (path === "/volumes/cache" || path === "/volumes/vol_1") return res.end(JSON.stringify(vol));
+    // A command with sudo is held by a rule; asked about again, it has been approved and has run.
+    const heldExec = { id: "ex_held", status: "pending_approval", exitCode: null, stdout: null, stderr: null, durationMs: null, approval: { reason: "Privilege escalation" } };
+    if (req.method === "POST" && path.endsWith("/exec") && /\bsudo\b/.test(body.cmd)) return res.end(JSON.stringify(heldExec));
+    if (req.method === "GET" && path === "/executions/ex_held")
+      return res.end(JSON.stringify({ ...heldExec, status: "completed", exitCode: 0, stdout: "root\n", stderr: "", durationMs: 5 }));
     if (req.method === "POST" && path.endsWith("/exec"))
       return res.end(JSON.stringify({ id: "ex_1", status: "completed", exitCode: 0, stdout: "v24\n", stderr: "", durationMs: 3 }));
     res.statusCode = 404;
@@ -182,4 +187,16 @@ test("a volume a running sandbox holds is refused at once; one being let go is l
   calls.length = 0;
   await assert.rejects(compute.sandbox.create({ ...taken, signal: AbortSignal.timeout(500) }), (e) => e.name === "AbortError" || e.name === "TimeoutError");
   assert.ok(calls.filter((c) => c.method === "POST" && c.path === "/sandboxes").length >= 1);
+});
+
+test("a command an approval rule holds fails at once and names the rule, unless the provider is told to wait", async () => {
+  const sandbox = await quietrobot({ apiKey: "qr_test", baseUrl }).sandbox.create();
+  const t = Date.now();
+  await assert.rejects(sandbox.runCommand("sudo id -un"), /didn't run: the organization's approval rule "Privilege escalation" holds it for a person \(ex_held\)/);
+  await assert.rejects(sandbox.runCommand("sudo id -un", { timeout: 600_000 }), /approval rule "Privilege escalation"/);
+  await assert.rejects(sandbox.runCommand("sudo id -un", { background: true }), /approval rule "Privilege escalation"/);
+  assert.ok(Date.now() - t < 2000, "none of the three waited");
+  const waiting = await quietrobot({ apiKey: "qr_test", baseUrl, waitForApproval: true }).sandbox.create();
+  const r = await waiting.runCommand("sudo id -un");
+  assert.deepEqual([r.exitCode, r.stdout], [0, "root\n"]);
 });

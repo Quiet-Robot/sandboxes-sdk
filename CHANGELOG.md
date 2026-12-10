@@ -23,6 +23,10 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
   asks for one a running sandbox holds fails at once, with `volumeHeld` set on the error.
 - `image: "ubuntu:24.04"` on a create starts the Ubuntu 24.04 template. Any other image is left alone: the
   provider starts templates, not any image.
+- **A command one of your approval rules holds now fails at once**, saying which rule held it, where it waited
+  up to 30 minutes for a person (or, with a timeout over five minutes, came back as exit code 1 with no
+  output). Code written for ComputeSDK expects a command to run or fail within its timeout, and a new
+  organization's rules hold `sudo` and `rm -rf`. `quietrobot({ waitForApproval: true })` waits as before.
 
 ### Large files
 - `files.write` (Python `files.write`) sends a file over 8 MiB in parts of that size. A request body of

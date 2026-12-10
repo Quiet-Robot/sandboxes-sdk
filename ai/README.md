@@ -95,6 +95,10 @@ const cache = await provider.volume.create({ name: "pip-cache" });
 const job = await provider.instances.create({ volumes: [{ volume: cache, mountPath: "/home/sandbox/.cache/pip" }] });
 ```
 
+A command one of your organization's approval rules holds for a person fails at once and names the rule (a
+new organization's rules hold `sudo` and `rm -rf`, among others). Turn the rule off on the Policies page for
+code that runs unattended, or pass `quietrobot({ waitForApproval: true })` to wait for the person instead.
+
 `image: "ubuntu:24.04"` on a create starts our Ubuntu 24.04 template. Any other `image` is ignored: the
 provider starts templates, not any image.
 
