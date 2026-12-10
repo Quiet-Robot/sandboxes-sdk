@@ -114,6 +114,7 @@ and run the tests".
 | `run_flow` / `get_run` / `cancel_run` | Runs a saved flow on real sandboxes (it stops at its guards: loops, time, spend), follows it step by step, or stops it |
 | `get_run_file` | Reads a file a finished run kept |
 | `get_run_activity` | Everything a run did, in order: steps, agent turns, commands, files, checks, holds for a person |
+| `rerun_from_step` | Rerun a finished run from one of its steps: the earlier steps don't run again (their checkpoint and results carry over) |
 | `run_link` / `open_run_preview` | A shareable result link for a run's files, or starts what a run built and shares its port for an hour |
 | `pin_run` | Keeps a run's step outputs past your plan's run history (or unpins it) |
 

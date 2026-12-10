@@ -220,15 +220,26 @@ class Graphs:
     Step kinds: "run" (a shell command, "cmd"), "code" (a script, "code" and
     "lang"), "model" (asks a model with your own key: "prompt", "output",
     "choices"), "branch" (a yes or no check, "cmd" or "question"; "cmd" with
-    "choices" is a Switch), "approval" (waits for a person, "ask"), "wait"
+    "choices" is a Switch), "approval" (Ask a person: "ask", and "reply": "approve", "edit"
+    with a "draft" they change, or "answer", optionally with "choices"), "wait"
     ("seconds" up to 7 days, or "until"), "fanout" ("count" sandboxes, or
     "items": a file listing one item each), "fork" ("lanes": 2 to 10 names),
     "judge" ("metric", "best"), "merge" (waits for every branch into it),
     "http" ("url", "method", "headers", "body", "key"), "notify" ("message",
-    "title", "to") and "end" ("result", "status": "done" or "failed").
+    "title", "to"), "flow" (runs another saved flow as one step: "flow",
+    "version", "input", "maxUsd") and "end" ("result", "status": "done" or
+    "failed").
+    An "agent" step may have "subagents" (up to 4 helpers, each {"name",
+    "description", "instructions", "tools", "model", "maxTurns", "maxUsd",
+    "skills"}, that it hands work to with its Task tool) and "skills" (names
+    from the graph's "skills", each {"name", "description", "instructions",
+    "files"}, that it loads with its Skill tool).
     Commands may use {{steps.<id>.output}} and the like, read as environment
     variables such as $QR_STEP_<ID>_OUTPUT. A finished run has "result", its
-    Output step's."""
+    Output step's. "values" on a graph ({name: starting text}) are flow values:
+    a step's "set" ({name: text}) sets them when it passes, any step reads them
+    as {{values.<name>}} ($QR_VALUE_<NAME> in a command), and a run has
+    "values", as its steps left them."""
 
     def __init__(self, client: "Sandboxes"):
         self._c = client
@@ -377,6 +388,27 @@ class Flows:
         another organization."""
         return self._c.request("GET", f"/flows/{_q(flow_id)}/export")
 
+    # Flows as YAML: the same document as the flow JSON, for flows kept in YAML
+    # files. The API reads YAML strictly (YAML 1.2, so `no` stays text; quote
+    # text like 1.10 that would read as a number; no anchors or aliases) into
+    # the same JSON, so every check and answer is the same.
+
+    def export_yaml(self, flow_id: str) -> str:
+        """The flow as YAML text. Its first line points YAML editors at the flow schema."""
+        return self._c.request("GET", f"/flows/{_q(flow_id)}/export?format=yaml", raw=True).decode()
+
+    def validate_yaml(self, text: str) -> Json:
+        """Like validate() with a flow document, from YAML text."""
+        return self._c.request("POST", "/flows/validate", text, content_type="application/yaml")
+
+    def create_from_yaml(self, text: str) -> Json:
+        """Like create(), from YAML text: a new flow."""
+        return self._c.request("POST", "/flows", text, content_type="application/yaml")
+
+    def update_from_yaml(self, flow_id: str, text: str) -> Json:
+        """Like update(), from YAML text: keys left out keep their value."""
+        return self._c.request("PUT", f"/flows/{_q(flow_id)}", text, content_type="application/yaml")
+
     def import_flow(self, document: Json, *, name: Optional[str] = None) -> Json:
         """Saves a flow JSON document (from export() or the playground's JSON
         editor) as a new flow. Returns the flow."""
@@ -482,6 +514,27 @@ class Flows:
 
     def delete_trigger(self, flow_id: str, trigger_id: str) -> Json:
         return self._c.request("DELETE", f"/flows/{_q(flow_id)}/triggers/{_q(trigger_id)}")
+
+    def memory(self, flow_id: str) -> Json:
+        """The flow's memory: notes its agents keep between runs (on when graph.memory is
+        true), whether their updates are approved on their own, and how many wait."""
+        return self._c.request("GET", f"/flows/{_q(flow_id)}/memory")
+
+    def update_memory(self, flow_id: str, content: Optional[str] = None, auto_approve: Optional[bool] = None) -> Json:
+        """Writes the memory yourself (saved at once, kept in its history), or turns
+        auto_approve on or off (on needs a signed-in person who may approve)."""
+        return self._c.request("PUT", f"/flows/{_q(flow_id)}/memory", {"content": content, "autoApprove": auto_approve})
+
+    def memory_changes(self, flow_id: str, status: Optional[str] = None) -> List[Json]:
+        """Changes to the memory, newest first: agents' proposals and people's edits,
+        each with its diff. status: pending, approved or rejected."""
+        q = f"?status={_q(status)}" if status else ""
+        return self._c.request("GET", f"/flows/{_q(flow_id)}/memory-changes{q}")["changes"]
+
+    def decide_memory_change(self, flow_id: str, change_id: str, decision: str, force: Optional[bool] = None) -> Json:
+        """Approves or rejects a waiting change ("approve" or "reject"). Only a person
+        signed in to the dashboard may: an API key gets 403."""
+        return self._c.request("POST", f"/flows/{_q(flow_id)}/memory-changes/{_q(change_id)}", {"decision": decision, "force": force})
 
 
 class GitHubRunners:
@@ -617,6 +670,19 @@ class Runs:
         if port:
             body["port"] = port
         return self._c.request("POST", f"/runs/{_q(run_id)}/preview", body)
+
+    def rerun(self, run_id: str, step: str, version: Optional[str] = None, guards: Optional[Json] = None) -> Json:
+        """Reruns a finished run from one of its steps, as a new run. The steps before it don't run again: the
+        main sandbox starts from the checkpoint the last of them saved (kept 24 hours) and their results are
+        carried over. step: a step's id from runs.get (steps[].id), or a step's id in the flow. version
+        "latest" plays the saved flow as it is now. The answer is the new run, with "warnings" (what it
+        won't have) and "checkpointOf"."""
+        body: Json = {"step": step}
+        if version:
+            body["version"] = version
+        if guards:
+            body["guards"] = guards
+        return self._c.request("POST", f"/runs/{_q(run_id)}/rerun", body)
 
     def wait(
         self,
@@ -840,14 +906,18 @@ class Sandboxes:
             c.sock.settimeout(timeout)
 
     def request(
-        self, method: str, path: str, body: Any = None, raw: bool = False, keep_none: bool = False, timeout: Optional[float] = None
+        self, method: str, path: str, body: Any = None, raw: bool = False, keep_none: bool = False, timeout: Optional[float] = None, content_type: Optional[str] = None
     ) -> Any:
-        """One API call. timeout (seconds) replaces the client's for this call only."""
+        """One API call. timeout (seconds) replaces the client's for this call only.
+        content_type sends a str body as is, with that type (flows as YAML)."""
         from . import __version__
 
         headers = {"Authorization": f"Bearer {self.api_key}", "User-Agent": f"quietrobot-sandboxes-python/{__version__}"}
         data: Optional[bytes] = None
-        if isinstance(body, (bytes, bytearray)):
+        if content_type is not None and isinstance(body, str):
+            data = body.encode()
+            headers["Content-Type"] = content_type
+        elif isinstance(body, (bytes, bytearray)):
             data = bytes(body)
             headers["Content-Type"] = "application/octet-stream"
         elif isinstance(body, str) and raw:

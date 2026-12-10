@@ -273,3 +273,27 @@ test("flows.draft: plain words to a checked flow", async () => {
   assert.equal(saved.flowId, "flw_draft");
   assert.equal(saved.key, "CLAUDE_WORK");
 });
+
+test("flows.yaml: YAML text goes as it is with Content-Type application/yaml, and export asks for YAML", async () => {
+  const sent = [];
+  const y = "name: Mine\ngraph:\n  start: test\n";
+  const fetch = async (url, init = {}) => {
+    const u = new URL(url);
+    sent.push({ method: init.method ?? "GET", path: u.pathname.replace(/^\/api\/v1/, "") + u.search, type: init.headers?.["Content-Type"] ?? null, body: init.body ?? null });
+    if (u.searchParams.get("format") === "yaml") return new Response(y, { headers: { "content-type": "application/yaml" } });
+    if (u.pathname.endsWith("/flows/validate")) return new Response(JSON.stringify({ valid: true, problems: [] }), { headers: { "content-type": "application/json" } });
+    if (init.method === "POST" && u.pathname.endsWith("/flows")) return new Response(JSON.stringify({ error: { code: "invalid_yaml", message: "1.10 reads as the number 1.1 (line 2, column 10)" } }), { status: 400 });
+    return new Response(JSON.stringify({ id: "flw_1", name: "Mine" }), { headers: { "content-type": "application/json" } });
+  };
+  const qr = new Sandboxes({ apiKey: "qr_test", baseUrl: "http://fake", fetch });
+  assert.equal((await qr.flows.yaml.validate(y)).valid, true);
+  assert.equal((await qr.flows.yaml.update("flw_1", y)).id, "flw_1");
+  assert.equal(await qr.flows.yaml.export("flw_1"), y);
+  await assert.rejects(qr.flows.yaml.create("a: 1.10\n"), (e) => e instanceof SandboxesError && e.code === "invalid_yaml");
+  assert.deepEqual(sent.map((s) => [s.method, s.path, s.type, s.body]), [
+    ["POST", "/flows/validate", "application/yaml", y],
+    ["PUT", "/flows/flw_1", "application/yaml", y],
+    ["GET", "/flows/flw_1/export?format=yaml", null, null],
+    ["POST", "/flows", "application/yaml", "a: 1.10\n"],
+  ]);
+});
