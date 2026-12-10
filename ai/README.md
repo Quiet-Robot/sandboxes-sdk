@@ -70,6 +70,13 @@ await sbx.filesystem.writeFile("notes.txt", "hello");
 await sbx.destroy();
 ```
 
+`quietrobot({ create })` takes any create option as the default for every sandbox, such as its CPU class and
+size; `cpuClass`, `region`, `cpus` and `memoryMb` given to a create win over it.
+
+```ts
+const provider = quietrobot({ create: { cpuClass: "performance", cpus: 2, memoryMb: 4096 } });
+```
+
 ## Options
 
 ```ts

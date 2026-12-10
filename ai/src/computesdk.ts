@@ -14,7 +14,11 @@ import { type CreateOptions, Sandbox, Sandboxes } from "@quietrobot/sandboxes";
 export interface QuietRobotConfig {
   apiKey?: string;
   baseUrl?: string;
-  /** Defaults for every sandbox: egress, region, secrets... */
+  /**
+   * Defaults for every sandbox: CPU class, size, template, egress, region, secrets...
+   * `compute.sandbox.create()` options of the same name win over these: `cpuClass`,
+   * `region`, `cpus` and `memoryMb`.
+   */
   create?: CreateOptions;
 }
 
@@ -53,6 +57,8 @@ export const quietrobot = defineProvider<Sandbox, QuietRobotConfig>({
           template: o.templateId === "minimal" || o.templateId === "base" ? o.templateId : config.create?.template,
           env: { ...config.create?.env, ...o.envs },
           metadata: { ...config.create?.metadata, ...o.metadata },
+          cpuClass: o.cpuClass ?? config.create?.cpuClass,
+          region: o.region ?? config.create?.region,
           cpus: o.cpus ?? o.cpu ?? o.vcpus ?? config.create?.cpus,
           memoryMb: o.memoryMb ?? o.memoryMiB ?? o.memory ?? config.create?.memoryMb,
         });
@@ -70,8 +76,11 @@ export const quietrobot = defineProvider<Sandbox, QuietRobotConfig>({
         const rows = await client(config).list("running");
         return Promise.all(rows.map(async (r) => ({ instance: await client(config).get(r.id), instanceId: r.id })));
       },
+      // One call, where looking the sandbox up first made two. A sandbox that is already gone is not an error.
       destroy: async (config, id) => {
-        await (await client(config).get(id)).destroy();
+        const r = await client(config).destroyMany({ ids: [id] });
+        const f = r.failed[0];
+        if (f) throw new Error(`Sandbox ${id} couldn't be destroyed: ${f.message}`);
       },
       runCommand: (s, command, options) => runCommand(s, command, options),
       streamCommand: (s, command, options) => runCommand(s, command, options),
