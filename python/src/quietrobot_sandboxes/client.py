@@ -661,6 +661,19 @@ class Runs:
             body["port"] = port
         return self._c.request("POST", f"/runs/{_q(run_id)}/preview", body)
 
+    def rerun(self, run_id: str, step: str, version: Optional[str] = None, guards: Optional[Json] = None) -> Json:
+        """Reruns a finished run from one of its steps, as a new run. The steps before it don't run again: the
+        main sandbox starts from the checkpoint the last of them saved (kept 24 hours) and their results are
+        carried over. step: a step's id from runs.get (steps[].id), or a step's id in the flow. version
+        "latest" plays the saved flow as it is now. The answer is the new run, with "warnings" (what it
+        won't have) and "checkpointOf"."""
+        body: Json = {"step": step}
+        if version:
+            body["version"] = version
+        if guards:
+            body["guards"] = guards
+        return self._c.request("POST", f"/runs/{_q(run_id)}/rerun", body)
+
     def wait(
         self,
         run_id: str,

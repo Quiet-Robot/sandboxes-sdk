@@ -33,6 +33,12 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
   `update_memory`, `memory_changes`, `decide_memory_change`; deciding needs a signed-in person, so an API key
   gets 403). `qr flows memory <id>` prints it with the changes waiting (`--set FILE`, `--auto-approve on|off`).
   The MCP server's `get_flow_memory` reads it.
+### Rerun a Playground run from a step
+- `qr.runs.rerun(id, { step, version?, guards? })` (Python `qr.runs.rerun(run_id, step, version=, guards=)`),
+  `qr run rerun ID --step STEP [--latest] [--wait]` and the `rerun_from_step` MCP tool start a new run at one step
+  of a finished run. The steps before it don't run again: the sandbox starts from the checkpoint they left (kept
+  24 hours) and their results carry over. `version: "latest"` plays the saved flow as it is now, after a fix.
+  The answer adds `warnings` and `checkpointOf`; a run started this way has `rerunOf`.
 
 ### Ubuntu 24.04 template
 - `template: "ubuntu"` (or `"ubuntu:24.04"`) starts Ubuntu 24.04 LTS with Python, Node.js, git, curl and jq,
