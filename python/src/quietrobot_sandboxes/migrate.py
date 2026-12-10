@@ -21,7 +21,7 @@ BRANCH = "chore/quietrobot-runners"
 PR_TITLE = "ci: run jobs on Quiet Robot runners"
 SIZES = (1, 2, 4, 8, 16)
 
-PINNED = "pinned to an older Ubuntu; our image is Ubuntu 24.04"
+PINNED = "pinned to an older Ubuntu release"
 EXPRESSION = "set by an expression"
 GROUP = "runner group"
 UNREAD = "written in a form this command does not read"

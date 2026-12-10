@@ -726,6 +726,27 @@ def _runner_job_name(j: Any) -> str:
     return j.get("jobName") or str(j.get("githubJobId") or "-")
 
 
+def _runner_job_note(j: Any) -> str:
+    """What else a job's line says: where its wait went, or why it is still queued."""
+    q = j.get("queue")
+    if q:
+        return f"\n    {q.get('message') or q.get('reason')}"
+    w = j.get("wait") or {}
+    if w.get("totalSec") is None:
+        return ""
+    parts = [("warm" if w.get("warm") else "boot", w.get("bootSec")), ("register", w.get("registerSec")), ("pickup", w.get("pickupSec"))]
+    split = ", ".join(f"{n} {v} s" for n, v in parts if v is not None)
+    return f"  wait {w['totalSec']} s" + (f" ({split})" if split else "")
+
+
+def _runner_spend(s: Any) -> str:
+    """The summary's spend by workflow, largest first; empty when the API doesn't report it."""
+    rows = (s.get("byWorkflow") or [])[:10]
+    if not rows:
+        return ""
+    return "\nBy workflow:\n" + "\n".join(f"  {r['repo']:<28} {(r.get('workflow') or '-')[:28]:<28} {r['jobs']:>5} jobs  {_usd(r['costUsd'])}" for r in rows)
+
+
 def cmd_runners(qr: Sandboxes, a: argparse.Namespace) -> int:
     """GitHub Actions runners: connections, recent jobs with their cost, savings, and the app install link."""
     gr = qr.github_runners
@@ -741,7 +762,7 @@ def cmd_runners(qr: Sandboxes, a: argparse.Namespace) -> int:
         rows = gr.jobs(limit=a.limit, repo=a.repo, status=a.status)
         text = "\n".join(
             f"{j['repo']:<28} {_runner_job_name(j)[:28]:<28} {j['status']:<9} {j['cpus']} vCPU "
-            f"cost {_usd(j.get('costUsd')):<9} github {_usd(j.get('githubUsd'))}"
+            f"cost {_usd(j.get('costUsd')):<9} github {_usd(j.get('githubUsd'))}{_runner_job_note(j)}"
             for j in rows
         )
         _print(a, rows, text or "No jobs yet. Put runs-on: quietrobot in a workflow.")
@@ -749,6 +770,11 @@ def cmd_runners(qr: Sandboxes, a: argparse.Namespace) -> int:
         s = gr.summary(days=a.days)
         pct = f" ({s['savedPct']}% less)" if s.get("savedPct") is not None else ""
         wait = f"{s['medianStartSec']} s" if s.get("medianStartSec") is not None else "-"
+        if s.get("p95StartSec") is not None:
+            wait += f", 95th percentile {s['p95StartSec']} s"
+        split = s.get("startSplit") or {}
+        if split.get("bootSec") is not None:
+            wait += f" (boot {split['bootSec']} s, pickup {split.get('pickupSec', '-')} s)"
         idle = s.get("idleRunners")
         idle_line = f"\n{idle} runner{'s' if idle != 1 else ''} started and got no job (not counted as jobs)." if idle else ""
         _print(
@@ -756,7 +782,7 @@ def cmd_runners(qr: Sandboxes, a: argparse.Namespace) -> int:
             s,
             f"Last {s['days']} days: {s['jobs']} jobs, {s['minutes']} sandbox minutes, {_usd(s['costUsd'])}.\n"
             f"GitHub-hosted runners would have charged {_usd(s['githubUsd'])} for the same jobs: saved {_usd(s['savedUsd'])}{pct}.\n"
-            f"Median wait to start: {wait}.{idle_line}",
+            f"Median wait to start: {wait}.{idle_line}{_runner_spend(s)}",
         )
     elif a.action == "app":
         r = gr.app()

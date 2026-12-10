@@ -172,8 +172,8 @@ MATRIX_CHANGES = [
 
 UNTOUCHED = [
     ("thirty-two", "ubuntu-latest-32-cores", "no runner with 32 vCPUs"),
-    ("old", "ubuntu-22.04", "pinned to an older Ubuntu; our image is Ubuntu 24.04"),
-    ("older", "ubuntu-20.04", "pinned to an older Ubuntu; our image is Ubuntu 24.04"),
+    ("old", "ubuntu-22.04", "pinned to an older Ubuntu release"),
+    ("older", "ubuntu-20.04", "pinned to an older Ubuntu release"),
     ("mac", "macos-latest", "macOS runners are not supported yet"),
     ("mac-pinned", "macos-14", "macOS runners are not supported yet"),
     ("win", "windows-latest", "Windows runners are not supported yet"),
@@ -189,7 +189,7 @@ UNTOUCHED = [
     ("custom", "big-box", "not a label this command knows"),
     ("matrix-inline (matrix os)", "macos-latest", "macOS runners are not supported yet"),
     ("matrix-inline (matrix os)", "windows-latest", "Windows runners are not supported yet"),
-    ("matrix-inline (matrix os)", "ubuntu-22.04", "pinned to an older Ubuntu; our image is Ubuntu 24.04"),
+    ("matrix-inline (matrix os)", "ubuntu-22.04", "pinned to an older Ubuntu release"),
     ("matrix-block (matrix os)", "macos-latest", "macOS runners are not supported yet"),
     ("matrix-block (matrix os)", "windows-latest", "Windows runners are not supported yet"),
     ("matrix-flush (matrix runner)", "ubuntu-24.04-arm", "Arm runners are not supported yet"),

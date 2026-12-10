@@ -14,6 +14,13 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
   the repository or organization variable `CI_RUNS_ON` to `ubuntu-latest` moves every such job back to GitHub's
   runners at once.
 
+### GitHub runners: where the wait went, and why a job is queued
+- A runner job has `wait` (seconds queued, booting, registering and waiting for GitHub to hand over the job),
+  `queue` (why a queued job has no runner yet), `steps`, `peaks`, `rightSize` and `kept`. The summary has
+  `p95StartSec`, `startSplit`, and spend `byRepo` and `byWorkflow`. `qr runners jobs` prints the wait's parts or
+  the queue reason under each job; `qr runners savings` adds the 95th percentile and the spend by workflow.
+  All are optional in TypeScript: an API that doesn't report them yet leaves them out.
+
 ### Move a repository's workflows to our runners
 - `qr runners migrate [PATH]` reads a repository's `.github/workflows` files and changes `runs-on: ubuntu-latest`
   and `ubuntu-24.04` to `quietrobot`, and larger-runner labels such as `ubuntu-latest-4-cores` to

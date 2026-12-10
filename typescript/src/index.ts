@@ -1238,6 +1238,18 @@ export interface GitHubRunnerJob {
   createdAt: string;
   /** Seconds from queued to running. */
   waitSec: number | null;
+  /** Where the wait went, in seconds; a part is null until it has happened. `warm`: the VM was booted before the job was queued. Absent from an API that doesn't report it yet. */
+  wait?: { queuedSec: number | null; bootSec: number | null; registerSec: number | null; pickupSec: number | null; firstStepSec: number | null; totalSec: number | null; warm: boolean };
+  /** Why a queued job has no runner yet. */
+  queue?: { reason: string; message: string | null } | null;
+  /** The job's steps as GitHub reported them when it ended. */
+  steps?: { name: string; conclusion: string | null; startedAt: string | null; seconds: number | null }[];
+  /** The most the runner's VM used. */
+  peaks?: { cpuPct: number | null; memoryMb: number | null; memoryPct: number | null; diskMb: number | null; diskPct: number | null } | null;
+  /** Whether the runner was the right size; null for a job under three minutes. */
+  rightSize?: { hint: "over" | "under" | "ok"; why: string } | null;
+  /** A failed job's VM kept for a look (the connection's keepFailedSec). */
+  kept?: { until: string; sandboxId: string; url: string } | null;
   /** Sandbox seconds billed. */
   billedSec: number | null;
   /** At list price for the size. */
@@ -1265,6 +1277,14 @@ export interface GitHubRunnerSummary {
   savedUsd: number;
   savedPct: number | null;
   medianStartSec: number | null;
+  /** The 95th percentile of the wait, and the median of each of its parts. Absent from an API that doesn't report them yet. */
+  p95StartSec?: number | null;
+  startSplit?: { queuedSec: number | null; bootSec: number | null; registerSec: number | null; pickupSec: number | null; firstStepSec: number | null };
+  warmStarts?: number;
+  rightSize?: { over: number; under: number };
+  /** Spend by repository and by workflow, largest first. */
+  byRepo?: { repo: string; jobs: number; minutes: number; costUsd: number; githubUsd: number }[];
+  byWorkflow?: { repo: string; workflow: string | null; jobs: number; minutes: number; costUsd: number; githubUsd: number }[];
 }
 
 /** The organization's rules, read-only: owners and admins change them on the dashboard's Policies page. */
