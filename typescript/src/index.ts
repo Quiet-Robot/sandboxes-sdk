@@ -734,6 +734,11 @@ export interface GraphNode {
   model?: string;
   key?: string;
   /** model: where the reply is written in the sandbox. */
+  /**
+   * Flow values this step sets when it passes, {name: text} (up to 10, each up to 4,000 characters), with
+   * references like {{steps.<id>.output}} filled in. Names must be in graph.values. Not on end (Output) steps.
+   */
+  set?: Record<string, string>;
   out?: string;
   /** model, output "text": a regular expression the reply must match to pass. */
   expect?: string;
@@ -932,6 +937,11 @@ export interface Graph {
   name?: string;
   /** The sandbox template the run starts from ("base" by default). */
   template?: string;
+  /**
+   * Flow values: named text the whole flow shares, {name: starting text} (up to 20; names are 1 to 32 lowercase
+   * letters, digits and _, starting with a letter). Steps set them with `set` and read them as {{values.<name>}}.
+   */
+  values?: Record<string, string>;
   /** The size, region, variables, volumes and snapshot of the run's sandboxes, and whether the main one is kept. */
   sandbox?: GraphSandbox;
   /** Up to 10 more sandboxes in the same run, by name, each with its own settings. */
@@ -1432,6 +1442,8 @@ export interface Run {
   error: string | null;
   /** What its Output step handed back (Output's result), once the run has ended there. */
   result?: string | null;
+  /** The flow values (graph.values) as its steps have set them; null for a flow without any, or once the run is trimmed. */
+  values?: Record<string, string> | null;
   sandboxes: Record<string, string>;
   graph: Graph;
   forecast: Forecast | null;
