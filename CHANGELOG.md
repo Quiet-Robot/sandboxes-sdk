@@ -4,6 +4,17 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Flows as YAML
+- Agent Playground flows can be kept in YAML files: the same document as the flow JSON. TypeScript
+  `flows.yaml.validate(text)`, `.create(text)`, `.update(id, text)` and `.export(id)`; Python
+  `flows.validate_yaml`, `create_from_yaml`, `update_from_yaml` and `export_yaml`. The YAML goes to the API as
+  it is (`Content-Type: application/yaml`), which reads it strictly: YAML 1.2, so `no` stays text; text like
+  `1.10` that would read as a number must be quoted; no anchors or aliases.
+- `qr flows create`, `update` and `validate` take `.yaml` and `.yml` files (and YAML on stdin);
+  `qr flows export ID --yaml`, or `-o flow.yaml`, writes YAML.
+- The MCP server's `validate_flow` and `save_flow` take `yaml` in place of `flow`, and `get_flow` takes
+  `format: "yaml"`.
+
 ### Ubuntu 24.04 template
 - `template: "ubuntu"` (or `"ubuntu:24.04"`) starts Ubuntu 24.04 LTS with Python, Node.js, git, curl and jq,
   for code and tests that expect Ubuntu. `OfficialTemplate` includes it; the MCP server's `create_sandbox` and

@@ -109,3 +109,28 @@ test("run a flow, follow it and cancel it", async () => {
   assert.equal(done.steps[1].status, "ok");
   assert.equal((await call(c, "cancel_run", { runId: "run_1" })).data.status, "cancelled");
 });
+
+test("validate_flow, save_flow and get_flow take and give YAML, sent to the API as YAML", async () => {
+  const sent = [];
+  const y = "name: Fix\ngraph:\n  start: test\n";
+  const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const fetch = async (url, init = {}) => {
+    const u = new URL(url);
+    const path = u.pathname.replace(/^\/api\/v1/, "");
+    sent.push({ method: init.method ?? "GET", path: path + u.search, type: init.headers?.["Content-Type"] ?? null, body: init.body ?? null });
+    if (u.searchParams.get("format") === "yaml") return new Response(y, { headers: { "content-type": "application/yaml" } });
+    if (path === "/flows/validate") return json(200, { valid: true, problems: [], policy: {} });
+    if (path === "/flows") return json(201, { id: "flw_2", name: "Fix", graph, guards, layout: {}, runnable: true, problem: null, updatedAt: "now" });
+    if (path === "/flows/flw_2") return json(200, { id: "flw_2", name: "Renamed", graph, guards, layout: {}, runnable: true, problem: null, updatedAt: "later" });
+    return json(404, { error: { code: "not_found", message: "no" } });
+  };
+  const c = await connect({ calls: [], fetch });
+  const text = (r) => r.content[0].text;
+  assert.equal(JSON.parse(text(await c.callTool({ name: "validate_flow", arguments: { yaml: y } }))).valid, true);
+  assert.deepEqual(sent.at(-1), { method: "POST", path: "/flows/validate", type: "application/yaml", body: y });
+  const saved = JSON.parse(text(await c.callTool({ name: "save_flow", arguments: { yaml: y, name: "Renamed" } })));
+  assert.equal(saved.name, "Renamed");
+  assert.equal(sent.at(-2).type, "application/yaml");
+  assert.equal(text(await c.callTool({ name: "get_flow", arguments: { flowId: "flw_1", format: "yaml" } })), y);
+  assert.ok((await c.callTool({ name: "save_flow", arguments: { yaml: y, flow: { graph } } })).isError);
+});

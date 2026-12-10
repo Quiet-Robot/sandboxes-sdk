@@ -1653,14 +1653,14 @@ export class Sandboxes {
   }
 
   /** @internal */
-  async request<T>(method: string, path: string, body?: unknown, raw = false): Promise<T> {
+  async request<T>(method: string, path: string, body?: unknown, raw = false, contentType?: string): Promise<T> {
     const isBytes = body instanceof Uint8Array || body instanceof ArrayBuffer || typeof body === "string";
     const res = await this.f(this.base + path, {
       method,
       headers: {
         Authorization: `Bearer ${this.apiKey}`,
         ...USER_AGENT,
-        ...(body !== undefined && !isBytes ? { "Content-Type": "application/json" } : {}),
+        ...(contentType ? { "Content-Type": contentType } : body !== undefined && !isBytes ? { "Content-Type": "application/json" } : {}),
       },
       body: body === undefined ? undefined : isBytes ? (body as BodyInit) : JSON.stringify(body),
     });
@@ -1848,6 +1848,22 @@ export class Sandboxes {
     draft: (opts: { description: string; key?: string; save?: boolean }): Promise<DraftedFlow> => this.request<DraftedFlow>("POST", "/flows/draft", opts),
     /** The flow JSON, without ids or timestamps. Pass it to create() to make a copy, here or in another organization. */
     export: (id: string): Promise<FlowDocument> => this.request<FlowDocument>("GET", `/flows/${enc(id)}/export`),
+    /**
+     * Flows as YAML: the same document as the flow JSON, for flows kept in
+     * YAML files. The API reads YAML strictly (YAML 1.2, so `no` stays text;
+     * quote text like 1.10 that would read as a number; no anchors or
+     * aliases) into the same JSON, so every check and answer is the same.
+     */
+    yaml: {
+      /** The flow as YAML text. Its first line points YAML editors at the flow schema. */
+      export: async (id: string): Promise<string> => new TextDecoder().decode(await this.request<Uint8Array>("GET", `/flows/${enc(id)}/export?format=yaml`, undefined, true)),
+      /** Like validate() with a flow, from YAML text. */
+      validate: (text: string): Promise<FlowValidation> => this.request<FlowValidation>("POST", "/flows/validate", text, false, "application/yaml"),
+      /** Like create(), from YAML text: a new flow. */
+      create: (text: string): Promise<Flow> => this.request<Flow>("POST", "/flows", text, false, "application/yaml"),
+      /** Like update(), from YAML text: fields left out keep their value. */
+      update: (id: string, text: string): Promise<Flow> => this.request<Flow>("PUT", `/flows/${enc(id)}`, text, false, "application/yaml"),
+    },
     /** The flow JSON's schema (JSON Schema 2020-12), for editors. */
     schema: (): Promise<Record<string, unknown>> => this.request<Record<string, unknown>>("GET", "/flows/schema"),
     /** The flow's versions, newest first. The newest 50 are kept. */

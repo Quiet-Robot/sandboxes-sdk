@@ -377,6 +377,27 @@ class Flows:
         another organization."""
         return self._c.request("GET", f"/flows/{_q(flow_id)}/export")
 
+    # Flows as YAML: the same document as the flow JSON, for flows kept in YAML
+    # files. The API reads YAML strictly (YAML 1.2, so `no` stays text; quote
+    # text like 1.10 that would read as a number; no anchors or aliases) into
+    # the same JSON, so every check and answer is the same.
+
+    def export_yaml(self, flow_id: str) -> str:
+        """The flow as YAML text. Its first line points YAML editors at the flow schema."""
+        return self._c.request("GET", f"/flows/{_q(flow_id)}/export?format=yaml", raw=True).decode()
+
+    def validate_yaml(self, text: str) -> Json:
+        """Like validate() with a flow document, from YAML text."""
+        return self._c.request("POST", "/flows/validate", text, content_type="application/yaml")
+
+    def create_from_yaml(self, text: str) -> Json:
+        """Like create(), from YAML text: a new flow."""
+        return self._c.request("POST", "/flows", text, content_type="application/yaml")
+
+    def update_from_yaml(self, flow_id: str, text: str) -> Json:
+        """Like update(), from YAML text: keys left out keep their value."""
+        return self._c.request("PUT", f"/flows/{_q(flow_id)}", text, content_type="application/yaml")
+
     def import_flow(self, document: Json, *, name: Optional[str] = None) -> Json:
         """Saves a flow JSON document (from export() or the playground's JSON
         editor) as a new flow. Returns the flow."""
@@ -837,14 +858,18 @@ class Sandboxes:
             c.sock.settimeout(timeout)
 
     def request(
-        self, method: str, path: str, body: Any = None, raw: bool = False, keep_none: bool = False, timeout: Optional[float] = None
+        self, method: str, path: str, body: Any = None, raw: bool = False, keep_none: bool = False, timeout: Optional[float] = None, content_type: Optional[str] = None
     ) -> Any:
-        """One API call. timeout (seconds) replaces the client's for this call only."""
+        """One API call. timeout (seconds) replaces the client's for this call only.
+        content_type sends a str body as is, with that type (flows as YAML)."""
         from . import __version__
 
         headers = {"Authorization": f"Bearer {self.api_key}", "User-Agent": f"quietrobot-sandboxes-python/{__version__}"}
         data: Optional[bytes] = None
-        if isinstance(body, (bytes, bytearray)):
+        if content_type is not None and isinstance(body, str):
+            data = body.encode()
+            headers["Content-Type"] = content_type
+        elif isinstance(body, (bytes, bytearray)):
             data = bytes(body)
             headers["Content-Type"] = "application/octet-stream"
         elif isinstance(body, str) and raw:

@@ -18,6 +18,8 @@ export const VERSION = "0.4.1";
 const MAX = 30_000;
 
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
+const yamlDoc = z.string().max(1_000_000).optional().describe("The flow as YAML text, in place of flow: the same keys. Quote text like 1.10 that would read as a number; no anchors or aliases");
+
 const text = (t: string, isError = false): Text => ({ content: [{ type: "text", text: t }], ...(isError ? { isError } : {}) });
 const json = (v: unknown): Text => text(JSON.stringify(v, null, 2));
 const clip = (s: string | null | undefined) => {
@@ -1155,12 +1157,13 @@ export function createServer(opts: ServerOptions = {}) {
     "get_flow",
     {
       title: "Get a Playground flow",
-      description: "A saved flow as flow JSON ({name, graph, guards, layout}), the same document the playground's JSON editor shows. Change it and pass it to save_flow.",
-      inputSchema: { flowId: z.string().describe("The flow's id (flw_...)") },
+      description: "A saved flow as flow JSON ({name, graph, guards, layout}), the same document the playground's JSON editor shows. Change it and pass it to save_flow. format yaml gives the same document as YAML, for a person who keeps flows in YAML files (save_flow and validate_flow take it back as yaml).",
+      inputSchema: { flowId: z.string().describe("The flow's id (flw_...)"), format: z.enum(["json", "yaml"]).optional().describe("json (default) or yaml") },
       annotations: { readOnlyHint: true },
     },
     async (a) => {
       try {
+        if (a.format === "yaml") return text(await qr().flows.yaml.export(a.flowId));
         return json({ id: a.flowId, ...(await qr().flows.export(a.flowId)) });
       } catch (e) {
         return failure(e);
@@ -1198,17 +1201,17 @@ export function createServer(opts: ServerOptions = {}) {
       title: "Check a Playground flow",
       description:
         "Checks a flow without saving or running it: the same checks as a run, the plan's sandboxes at once (Free runs 3), model keys, and which steps the organization's Policies will likely hold for a person. " +
-        "Give flow (flow JSON), flowId or recipe. Each problem says where it is (a step and a JSON path). " +
+        "Give flow (flow JSON), yaml (the same document as YAML text), flowId or recipe. Each problem says where it is (a step and a JSON path). " +
         "It refuses Merge steps that wait on each other in a circle (none could ever start) and names the arrows to remove; warnings include a loop with no way to finish. " +
         flowHelp,
-      inputSchema: { flow: flowDoc.optional(), flowId: z.string().optional(), recipe: z.string().optional() },
+      inputSchema: { flow: flowDoc.optional(), yaml: yamlDoc, flowId: z.string().optional(), recipe: z.string().optional() },
       annotations: { readOnlyHint: true },
     },
     async (a) => {
       try {
-        const given = [a.flow, a.flowId, a.recipe].filter((x) => x !== undefined).length;
-        if (given !== 1) return text("Give one of flow, flowId or recipe.", true);
-        const v = a.flow ? await qr().flows.validate(a.flow as unknown as FlowDocument) : a.flowId ? await qr().flows.validate({ flow: a.flowId }) : await qr().flows.validate({ recipe: a.recipe! });
+        const given = [a.flow, a.yaml, a.flowId, a.recipe].filter((x) => x !== undefined).length;
+        if (given !== 1) return text("Give one of flow, yaml, flowId or recipe.", true);
+        const v = a.yaml !== undefined ? await qr().flows.yaml.validate(a.yaml) : a.flow ? await qr().flows.validate(a.flow as unknown as FlowDocument) : a.flowId ? await qr().flows.validate({ flow: a.flowId }) : await qr().flows.validate({ recipe: a.recipe! });
         return json(v);
       } catch (e) {
         return failure(e);
@@ -1247,11 +1250,12 @@ export function createServer(opts: ServerOptions = {}) {
     {
       title: "Save a Playground flow",
       description:
-        "Saves flow JSON as a new flow, or over flowId (fields left out keep their value), or a new flow from a recipe. A flow may be saved as a draft that can't run yet: problem says why. " +
+        "Saves flow JSON (flow, or yaml for the same document as YAML text) as a new flow, or over flowId (fields left out keep their value), or a new flow from a recipe. A flow may be saved as a draft that can't run yet: problem says why. " +
         "Run validate_flow first to see problems with their place. " +
         flowHelp,
       inputSchema: {
         flow: flowDoc.optional().describe("The flow JSON"),
+        yaml: yamlDoc,
         flowId: z.string().optional().describe("Save over this flow instead of making a new one"),
         recipe: z.string().optional().describe("A recipe id (list_recipes), for a new flow"),
         name: z.string().optional(),
@@ -1261,7 +1265,13 @@ export function createServer(opts: ServerOptions = {}) {
     async (a) => {
       try {
         const c = qr();
-        if (a.recipe && (a.flow || a.flowId)) return text("Give a recipe for a new flow, or flow JSON: not both.", true);
+        if (a.recipe && (a.flow || a.yaml || a.flowId)) return text("Give a recipe for a new flow, or flow JSON: not both.", true);
+        if (a.flow && a.yaml !== undefined) return text("Give flow or yaml: not both.", true);
+        if (a.yaml !== undefined) {
+          let f = a.flowId ? await c.flows.yaml.update(a.flowId, a.yaml) : await c.flows.yaml.create(a.yaml);
+          if (a.name) f = await c.flows.update(f.id, { name: a.name });
+          return json({ id: f.id, name: f.name, runnable: f.runnable, problem: f.problem, steps: f.graph.nodes.length, updatedAt: f.updatedAt });
+        }
         const doc = a.flow as unknown as FlowDocument | undefined;
         const f = a.recipe
           ? await c.flows.create({ recipe: a.recipe, name: a.name })
