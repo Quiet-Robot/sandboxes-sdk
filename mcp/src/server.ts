@@ -1124,6 +1124,47 @@ export function createServer(opts: ServerOptions = {}) {
   });
 
   server.registerTool(
+    "list_agents",
+    {
+      title: "List Playground agents",
+      description:
+        "The organization's agents: its saved Agent Playground flows with at least one agent step, newest change first. " +
+        "Each has its purpose (its main agent's goal), the skills, helper agents and apps it uses, how many places it waits for a person, " +
+        "whether memory is on, how many memory changes wait for a person (send the person to the flow's Memory panel; get_flow_memory shows them), and its last run. " +
+        "An agent is a flow: read it with get_flow, change it with save_flow, run it with run_flow.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      try {
+        return json(await qr().agents.list());
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "list_agent_library",
+    {
+      title: "List the Agents Library",
+      description:
+        "Ready-made agents to copy into the organization's flows, each with its purpose and what it uses (memory, skills, helper agents, apps, approvals). " +
+        "Copy one with save_flow's agent; one with a recipe can also be saved as that recipe. Give id for one agent with its graph and guards.",
+      inputSchema: { id: z.string().optional().describe("One Library agent's id, for its graph and guards") },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ id }) => {
+      try {
+        const c = qr();
+        return json(id ? await c.agents.libraryAgent(id) : await c.agents.library());
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "list_recipes",
     {
       title: "List Playground recipes",
@@ -1276,7 +1317,7 @@ export function createServer(opts: ServerOptions = {}) {
     {
       title: "Save a Playground flow",
       description:
-        "Saves flow JSON (flow, or yaml for the same document as YAML text) as a new flow, or over flowId (fields left out keep their value), or a new flow from a recipe. A flow may be saved as a draft that can't run yet: problem says why. " +
+        "Saves flow JSON (flow, or yaml for the same document as YAML text) as a new flow, or over flowId (fields left out keep their value), or a new flow from a recipe or from a Library agent (list_agent_library). A flow may be saved as a draft that can't run yet: problem says why. " +
         "Run validate_flow first to see problems with their place. " +
         flowHelp,
       inputSchema: {
@@ -1284,6 +1325,7 @@ export function createServer(opts: ServerOptions = {}) {
         yaml: yamlDoc,
         flowId: z.string().optional().describe("Save over this flow instead of making a new one"),
         recipe: z.string().optional().describe("A recipe id (list_recipes), for a new flow"),
+        agent: z.string().optional().describe("A Library agent's id (list_agent_library), for a new flow: a copy of it"),
         name: z.string().optional(),
       },
       annotations: { readOnlyHint: false, destructiveHint: false },
@@ -1292,6 +1334,11 @@ export function createServer(opts: ServerOptions = {}) {
       try {
         const c = qr();
         if (a.recipe && (a.flow || a.yaml || a.flowId)) return text("Give a recipe for a new flow, or flow JSON: not both.", true);
+        if (a.agent && (a.recipe || a.flow || a.yaml || a.flowId)) return text("Give a Library agent for a new flow on its own: not with a recipe or flow JSON.", true);
+        if (a.agent) {
+          const f = await c.agents.use(a.agent, { name: a.name });
+          return json({ id: f.id, name: f.name, recipe: f.recipe ?? null, runnable: f.runnable, problem: f.problem, steps: f.graph.nodes.length, updatedAt: f.updatedAt });
+        }
         if (a.flow && a.yaml !== undefined) return text("Give flow or yaml: not both.", true);
         if (a.yaml !== undefined) {
           let f = a.flowId ? await c.flows.yaml.update(a.flowId, a.yaml) : await c.flows.yaml.create(a.yaml);

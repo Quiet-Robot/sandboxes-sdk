@@ -18,6 +18,8 @@
     qr flows export flw_123 -o flow.yaml  # the same flow as YAML; create, update and validate take it back
     qr flows draft "every Monday, summarize last week's issues and ask me before posting"
     qr flows memory flw_123               # what its agents remember between runs, and changes waiting
+    qr agents                             # your flows with an agent step; qr agents library: ready-made ones
+    qr agents use research-assistant      # copy one from the Library into your flows
     qr secrets roll OPENAI_API_KEY        # paste the new key; it's tested, then swapped in
     qr approvals                          # commands waiting for a person
     qr rm sbx_123
@@ -1191,6 +1193,57 @@ def cmd_recipes(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def _uses_text(x: dict) -> str:
+    """What an agent uses, in a few words: memory, approvals, skills, helpers and apps."""
+    parts = []
+    if x.get("memory"):
+        waiting = x.get("memoryWaiting") or 0
+        parts.append(f"memory, {waiting} to approve" if waiting else "memory")
+    if x.get("approvals"):
+        n = x["approvals"]
+        parts.append(f"{n} approval{'' if n == 1 else 's'}")
+    parts += [f"skill {k}" for k in x.get("skills") or []]
+    parts += [f"helper {h}" for h in x.get("helpers") or []]
+    parts += list(x.get("apps") or [])
+    return ", ".join(parts)
+
+
+def cmd_agents(qr: Sandboxes, a: argparse.Namespace) -> int:
+    action = getattr(a, "action", None) or "list"
+    if action in ("list", "ls"):
+        rows = qr.agents.list()
+        lines = []
+        for x in rows:
+            last = (x.get("lastRun") or {}).get("status") or "never run"
+            lines.append(f"{x['id']:<22} {'ready' if x.get('runnable') else 'draft':<6} {last:<10} {x.get('name') or ''}")
+            if x.get("purpose"):
+                lines.append(f"  {x['purpose']}")
+            if _uses_text(x):
+                lines.append(f"  uses: {_uses_text(x)}")
+            if x.get("problem"):
+                lines.append(f"  can't run yet: {x['problem']}")
+        _print(a, rows, "\n".join(lines) or "no agents yet (qr agents library, then qr agents use ID)")
+        return 0
+    if action == "library":
+        rows = qr.agents.library()
+        lines = []
+        for x in rows:
+            key = "  (needs a Claude key)" if x.get("needsKey") else ""
+            lines.append(f"{x['id']:<22} {x.get('category') or '':<9} {x.get('name') or ''}{key}")
+            lines.append(f"  {x.get('purpose') or ''}")
+            if _uses_text(x):
+                lines.append(f"  uses: {_uses_text(x)}")
+        _print(a, rows, "\n".join(lines) or "none")
+        return 0
+    if action == "use":
+        f = qr.agents.use(a.id, name=a.name)
+        if not f.get("runnable") and f.get("problem"):
+            print(f"qr: saved as a draft: {f['problem']}", file=sys.stderr)
+        _print(a, f, f["id"])
+        return 0
+    raise SystemExit(f"qr: unknown agents action {action}")
+
+
 def cmd_flows(qr: Sandboxes, a: argparse.Namespace) -> int:
     if a.action in ("list", "ls"):
         rows = qr.flows.list()
@@ -1468,6 +1521,15 @@ def parser() -> argparse.ArgumentParser:
     fl_logs = fa.add_parser("logs", parents=[common], help="a run's steps and what each printed (-f follows it until it ends)")
     fl_logs.add_argument("id", help="a run id (run_…), as qr flows run prints it")
     fl_logs.add_argument("-f", "--follow", action="store_true")
+
+    ag = sub.add_parser("agents", aliases=["agent"], parents=[common], help="agents: your flows with an agent step, and ready-made ones to copy")
+    ag.set_defaults(fn=cmd_agents, action=None)
+    aa = ag.add_subparsers(dest="action")
+    aa.add_parser("list", aliases=["ls"], parents=[common], help="your flows with an agent step: what each uses, its last run, memory changes waiting")
+    aa.add_parser("library", parents=[common], help="ready-made agents to copy")
+    au = aa.add_parser("use", parents=[common], help="copy a Library agent into your flows; prints the new flow's id")
+    au.add_argument("id", help="a Library agent's id (qr agents library)")
+    au.add_argument("--name", help="the flow's name (default the agent's)")
 
     rc = sub.add_parser("recipes", aliases=["recipe"], help="recipes: ready-made flows to start from")
     rc.set_defaults(fn=cmd_recipes)

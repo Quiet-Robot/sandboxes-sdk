@@ -27,7 +27,7 @@ GROUPS = [
     ("Approvals", ["approvals"]),
     ("Channels", ["channels"]),
     ("GitHub runners", ["runners"]),
-    ("Flows and runs", ["flows", "recipes", "graph"]),
+    ("Flows and runs", ["flows", "agents", "recipes", "graph"]),
     ("Templates", ["templates", "template-build", "template", "template-rm"]),
     ("Network and spending", ["learn", "spend-cap"]),
     ("Looking around", ["metrics", "audit", "report", "usage", "ai-usage", "policy"]),

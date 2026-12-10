@@ -1183,6 +1183,55 @@ export interface Recipe {
   [k: string]: unknown;
 }
 
+/** What an agent uses, worked out from its graph (agents.list(), agents.library()). */
+export interface AgentUses {
+  /** How many agent steps it has. */
+  agents: number;
+  /** The flow's skills, by name. */
+  skills: string[];
+  /** Its agents' helper agents, by name. */
+  helpers: string[];
+  /** The outside apps its agents may use. */
+  apps: string[];
+  /** Where it waits for a person: Ask a person steps, agents in ask mode and the flow's hold rules. */
+  approvals: number;
+  /** Memory between runs is on (graph.memory). */
+  memory: boolean;
+}
+
+/** An agent: a saved flow with at least one agent step (agents.list()). Open, run and change it as a flow. */
+export interface Agent extends AgentUses {
+  /** The flow's id. */
+  id: string;
+  name: string;
+  recipe: string | null;
+  /** Its main agent's goal on one line. */
+  purpose: string;
+  runnable: boolean;
+  problem: string | null;
+  /** Memory changes waiting for a person (0 when memory is off). A signed-in person approves them in the flow's Memory panel. */
+  memoryWaiting: number;
+  lastRun: { id: string; status: string; createdAt: string } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A ready-made agent in the Library (agents.library()). graph and guards come with agents.libraryAgent(id). */
+export interface LibraryAgent extends AgentUses {
+  id: string;
+  name: string;
+  /** What it does, in one plain line. */
+  purpose: string;
+  category: string;
+  level: "everyday" | "advanced";
+  /** The recipe it is, when it is one: agents.use() saves the flow from it. */
+  recipe: string | null;
+  /** It asks Claude, so the organization needs its ANTHROPIC_API_KEY secret. */
+  needsKey: boolean;
+  graph?: Graph;
+  guards?: Guards;
+}
+
 export interface RecipeLinks {
   /** Opens it. */
   open?: string;
@@ -1919,6 +1968,25 @@ export class Sandboxes {
     list: async (opts: { level?: RecipeLevel } = {}): Promise<Recipe[]> =>
       (await this.request<{ recipes: Recipe[] }>("GET", opts.level ? `/recipes?level=${enc(opts.level)}` : "/recipes")).recipes,
     get: (id: string): Promise<Recipe> => this.request<Recipe>("GET", `/recipes/${enc(id)}`),
+  };
+
+  /**
+   * Agents: your flows with an agent step, and the Library of ready-made
+   * agents to copy. An agent is a flow: open, run and change it with flows.
+   */
+  readonly agents = {
+    /** Your flows with an agent step, newest change first: what each uses, its last run and the memory changes waiting. */
+    list: async (): Promise<Agent[]> => (await this.request<{ agents: Agent[] }>("GET", "/agents")).agents,
+    /** The Library's ready-made agents, without their graphs. */
+    library: async (): Promise<LibraryAgent[]> => (await this.request<{ agents: LibraryAgent[] }>("GET", "/agents/library")).agents,
+    /** One Library agent, with its graph and guards. */
+    libraryAgent: (id: string): Promise<LibraryAgent> => this.request<LibraryAgent>("GET", `/agents/library/${enc(id)}`),
+    /** Copies a Library agent into your flows (from its recipe when it is one, so the flow keeps the recipe's id) and returns the new flow. */
+    use: async (id: string, opts: { name?: string } = {}): Promise<Flow> => {
+      const a = await this.request<LibraryAgent>("GET", `/agents/library/${enc(id)}`);
+      const name = opts.name ?? a.name;
+      return this.request<Flow>("POST", "/flows", a.recipe ? { recipe: a.recipe, name } : { name, graph: a.graph, guards: a.guards });
+    },
   };
 
   /**
