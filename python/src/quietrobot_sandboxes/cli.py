@@ -17,6 +17,7 @@
     qr flows validate flow.json           # check it (plan limits, Policies) without running
     qr flows export flw_123 -o flow.yaml  # the same flow as YAML; create, update and validate take it back
     qr flows draft "every Monday, summarize last week's issues and ask me before posting"
+    qr flows memory flw_123               # what its agents remember between runs, and changes waiting
     qr secrets roll OPENAI_API_KEY        # paste the new key; it's tested, then swapped in
     qr approvals                          # commands waiting for a person
     qr rm sbx_123
@@ -1276,6 +1277,25 @@ def cmd_flows(qr: Sandboxes, a: argparse.Namespace) -> int:
     if a.action == "schema":
         print(json.dumps(qr.flows.schema(), indent=2))
         return 0
+    if a.action == "memory":
+        if a.set or a.auto_approve:
+            content = None
+            if a.set:
+                content = (sys.stdin if a.set == "-" else open(a.set)).read()
+            qr.flows.update_memory(a.id, content=content, auto_approve=None if not a.auto_approve else a.auto_approve == "on")
+        m = qr.flows.memory(a.id)
+        waiting = qr.flows.memory_changes(a.id, status="pending") if m.get("pending") else []
+        state = "on" if m.get("on") else "off (turn on with graph.memory: true)"
+        who = "agents' updates saved on their own" if m.get("autoApprove") else "agents' updates wait for a person"
+        lines = [f"memory {state}, {who}"]
+        lines.append(m.get("content") or "(empty)")
+        for w in waiting:
+            lines.append(f"\nwaiting {w['id']}: {w.get('step') or 'an agent'}: {w.get('reason') or ''}".rstrip())
+            lines += [f"  {l['op']} {l['text']}" for l in w.get("diff") or [] if l["op"] != " "]
+        if waiting:
+            lines.append("\napprove or reject these in the dashboard: the flow's Flow settings > Memory")
+        _print(a, {**m, "waiting": waiting}, "\n".join(lines))
+        return 0
     f = qr.flows.get(a.id)
     g = f.get("graph") or {}
     lines = [_flow_line(f)]
@@ -1427,6 +1447,10 @@ def parser() -> argparse.ArgumentParser:
     fu.add_argument("file", help="a flow file, JSON or YAML (.yaml/.yml; - for stdin)")
     fu.add_argument("--name")
     fa.add_parser("schema", parents=[common], help="the flow JSON schema, for editors")
+    fm = fa.add_parser("memory", parents=[common], help="a flow's memory between runs and the agents' changes waiting for a person")
+    fm.add_argument("id")
+    fm.add_argument("--set", metavar="FILE", help="write the memory from a Markdown file (or - for stdin)")
+    fm.add_argument("--auto-approve", choices=["on", "off"], help="save agents' updates without a person (on needs the dashboard)")
     fl_logs = fa.add_parser("logs", parents=[common], help="a run's steps and what each printed (-f follows it until it ends)")
     fl_logs.add_argument("id", help="a run id (run_…), as qr flows run prints it")
     fl_logs.add_argument("-f", "--follow", action="store_true")

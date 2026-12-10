@@ -1174,6 +1174,28 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "get_flow_memory",
+    {
+      title: "Read a Playground flow's memory",
+      description:
+        "A saved flow's memory: notes its agents keep between runs, like an AGENTS.md that grows (on when graph.memory is true). " +
+        "Returns the memory, whether agents' updates are approved on their own, and the changes waiting for a person, each with its line diff (+ added, - removed). " +
+        "Approving or rejecting a change is the person's: send them to the flow's Memory panel in the dashboard.",
+      inputSchema: { flowId: z.string().describe("The flow's id (flw_...)") },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        const c = qr();
+        const [memory, waiting] = await Promise.all([c.flows.memory(a.flowId), c.flows.memoryChanges(a.flowId, { status: "pending" })]);
+        return json({ ...memory, waiting: waiting.map((w: { id: string; step: string | null; reason: string | null; runId: string | null; createdAt: string; diff: { op: string; text: string }[] }) => ({ id: w.id, step: w.step, reason: w.reason, runId: w.runId, createdAt: w.createdAt, diff: w.diff.filter((l) => l.op !== " ").map((l) => `${l.op} ${l.text}`).join("\n") })) });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "draft_flow",
     {
       title: "Draft a Playground flow from plain words",

@@ -25,6 +25,14 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 - `Graph.values` ({name: starting text}) are named text the whole flow shares. A step's `set` ({name: text})
   sets them when it passes; any later step reads them as `{{values.<name>}}`, or `$QR_VALUE_<NAME>` in a
   command. A run's `values` shows them as its steps left them, in the SDK and the MCP server's run view.
+### Agent memory between runs
+- A saved flow with `graph.memory: true` gives its agents a memory that carries over to the next run. Agents
+  propose changes; a person approves each one as a diff in the dashboard, unless the flow approves them on its
+  own. `flows.memory(id)`, `flows.updateMemory(id, {content?, autoApprove?})`, `flows.memoryChanges(id,
+  {status?})` and `flows.decideMemoryChange(id, changeId, {decision, force?})` (Python `memory`,
+  `update_memory`, `memory_changes`, `decide_memory_change`; deciding needs a signed-in person, so an API key
+  gets 403). `qr flows memory <id>` prints it with the changes waiting (`--set FILE`, `--auto-approve on|off`).
+  The MCP server's `get_flow_memory` reads it.
 
 ### Ubuntu 24.04 template
 - `template: "ubuntu"` (or `"ubuntu:24.04"`) starts Ubuntu 24.04 LTS with Python, Node.js, git, curl and jq,

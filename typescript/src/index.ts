@@ -958,6 +958,8 @@ export interface Graph {
   instructions?: string;
   /** false: agents don't read CLAUDE.md, .claude/CLAUDE.md and AGENTS.md from the sandbox (they do by default). */
   projectInstructions?: boolean;
+  /** A saved flow's agents keep memory between runs (flows.memory); changes wait for a person unless autoApprove. */
+  memory?: boolean;
   /**
    * Another saved flow's id (flw_...): it starts when a run of this one fails
    * or a limit stops it, with {failedRun: {id, name, status, error, step,
@@ -1016,6 +1018,38 @@ export interface FlowProblem {
   code: string;
   step?: string;
   path?: string;
+}
+
+/** A flow's memory (flows.memory): notes its agents keep between runs. */
+export interface FlowMemory {
+  flowId: string;
+  /** graph.memory: agents start with it and may propose changes. */
+  on: boolean;
+  content: string;
+  /** Agents' proposals are saved at once, without a person. */
+  autoApprove: boolean;
+  /** Proposed changes waiting for a person. */
+  pending: number;
+  updatedBy: string | null;
+  updatedAt: string;
+}
+
+/** A change to a flow's memory: an agent's proposal or a person's edit. */
+export interface FlowMemoryChange {
+  id: string;
+  status: "pending" | "approved" | "rejected";
+  proposedBy: "agent" | "person";
+  reason: string | null;
+  runId: string | null;
+  step: string | null;
+  before: string;
+  after: string;
+  diff: { op: " " | "+" | "-"; text: string }[];
+  added: number;
+  removed: number;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  createdAt: string;
 }
 
 /** A flow drafted from plain words (flows.draft). */
@@ -1922,6 +1956,16 @@ export class Sandboxes {
       this.request<FlowTrigger>("PATCH", `/flows/${enc(id)}/triggers/${enc(triggerId)}`, opts),
     deleteTrigger: (id: string, triggerId: string): Promise<{ id: string; deleted: boolean }> =>
       this.request("DELETE", `/flows/${enc(id)}/triggers/${enc(triggerId)}`),
+    /** The flow's memory: notes its agents keep between runs (on when graph.memory is true), and how many proposed changes wait for a person. */
+    memory: (id: string): Promise<FlowMemory> => this.request<FlowMemory>("GET", `/flows/${enc(id)}/memory`),
+    /** Writes the memory yourself (saved at once, kept in its history), or turns autoApprove on or off (on needs a signed-in person who may approve). */
+    updateMemory: (id: string, opts: { content?: string; autoApprove?: boolean }): Promise<FlowMemory> => this.request<FlowMemory>("PUT", `/flows/${enc(id)}/memory`, opts),
+    /** Changes to the memory, newest first: agents' proposals and people's edits, each with its diff. */
+    memoryChanges: async (id: string, opts: { status?: "pending" | "approved" | "rejected" } = {}): Promise<FlowMemoryChange[]> =>
+      (await this.request<{ changes: FlowMemoryChange[] }>("GET", `/flows/${enc(id)}/memory-changes${query({ status: opts.status })}`)).changes,
+    /** Approves or rejects a waiting change. Only a person signed in to the dashboard may (an API key gets 403). force saves over memory that changed since. */
+    decideMemoryChange: (id: string, changeId: string, opts: { decision: "approve" | "reject"; force?: boolean }): Promise<{ change: FlowMemoryChange; memory: FlowMemory }> =>
+      this.request("POST", `/flows/${enc(id)}/memory-changes/${enc(changeId)}`, opts),
     /** What a run of the flow will do and cost, like graphs.simulate({ flow: id }). */
     simulate: (id: string, opts: { guards?: Guards; size?: RunSize } = {}): Promise<Simulation> =>
       this.request<Simulation>("POST", "/graphs/simulate", { flow: id, ...opts }),
