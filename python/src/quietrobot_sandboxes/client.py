@@ -229,7 +229,6 @@ class Graphs:
     "title", "to"), "flow" (runs another saved flow as one step: "flow",
     "version", "input", "maxUsd") and "end" ("result", "status": "done" or
     "failed").
-    "title", "to") and "end" ("result", "status": "done" or "failed").
     An "agent" step may have "subagents" (up to 4 helpers, each {"name",
     "description", "instructions", "tools", "model", "maxTurns", "maxUsd",
     "skills"}, that it hands work to with its Task tool) and "skills" (names

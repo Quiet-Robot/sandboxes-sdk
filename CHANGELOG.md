@@ -44,6 +44,21 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
   model is busy, down, not found or doesn't answer in time, at its own prices. A run's `steps[].backup` says
   when it answered (`{ model, from, why }`). The MCP server's flow help describes it.
 
+### Wait for all of them
+- Any flow step that two or more arrows reach takes `waitForAll: true`: it waits until every branch leading to it
+  has finished, then runs once, like a merge step. `GraphNode` has `waitForAll`; the MCP server's flow help
+  describes it.
+
+### Use another flow as a step
+- A flow step of kind `"flow"` runs another saved flow inside this run: `{flow, version?, input?, maxUsd?}`. Its
+  Output's result is the step's output. `GraphNode` has the fields, the Python client's docstring names them and
+  the MCP server's flow help describes the kind.
+
+### Helper agents and skills
+- An `agent` step takes `subagents` (up to 4 helpers it hands work to with its Task tool) and `skills` (names from
+  the flow's `skills`, which it loads with its Skill tool). `Subagent` and `Skill` types are exported; the Python
+  client's docstring and the MCP server's flow help describe both.
+
 ### Ubuntu 24.04 template
 - `template: "ubuntu"` (or `"ubuntu:24.04"`) starts Ubuntu 24.04 LTS with Python, Node.js, git, curl and jq,
   for code and tests that expect Ubuntu. `OfficialTemplate` includes it; the MCP server's `create_sandbox` and

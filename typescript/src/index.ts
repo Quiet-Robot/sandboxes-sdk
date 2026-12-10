@@ -784,7 +784,6 @@ export interface GraphNode {
    * there (Gmail: gmail_find_emails and gmail_read_email). Each must also be in `apps`.
    */
   appsReadOnly?: string[];
-  /** agent: the most model calls (12 by default, at most 40) and the most model spend in dollars (0.50 by default) before it fails. flow: maxUsd caps what the step may spend (up to 5). */
   /**
    * agent: up to 4 helper agents it hands a self-contained piece of work to with its Task tool. Each works in the
    * same sandbox under the same rules and approvals, one task at a time; its report comes back as the Task result.
@@ -793,7 +792,7 @@ export interface GraphNode {
   subagents?: Subagent[];
   /** agent: names from the flow's `skills` it may load with its Skill tool. */
   skills?: string[];
-  /** agent: the most model calls (12 by default, at most 40) and the most model spend in dollars (0.50 by default) before it fails. */
+  /** agent: the most model calls (12 by default, at most 40) and the most model spend in dollars (0.50 by default) before it fails. flow: maxUsd caps what the step may spend (up to 5). */
   maxTurns?: number;
   maxUsd?: number;
   /** agent: a shell check that must exit 0 for the step to pass, like "pytest -q". */
