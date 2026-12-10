@@ -483,6 +483,27 @@ class Flows:
     def delete_trigger(self, flow_id: str, trigger_id: str) -> Json:
         return self._c.request("DELETE", f"/flows/{_q(flow_id)}/triggers/{_q(trigger_id)}")
 
+    def memory(self, flow_id: str) -> Json:
+        """The flow's memory: notes its agents keep between runs (on when graph.memory is
+        true), whether their updates are approved on their own, and how many wait."""
+        return self._c.request("GET", f"/flows/{_q(flow_id)}/memory")
+
+    def update_memory(self, flow_id: str, content: Optional[str] = None, auto_approve: Optional[bool] = None) -> Json:
+        """Writes the memory yourself (saved at once, kept in its history), or turns
+        auto_approve on or off (on needs a signed-in person who may approve)."""
+        return self._c.request("PUT", f"/flows/{_q(flow_id)}/memory", {"content": content, "autoApprove": auto_approve})
+
+    def memory_changes(self, flow_id: str, status: Optional[str] = None) -> List[Json]:
+        """Changes to the memory, newest first: agents' proposals and people's edits,
+        each with its diff. status: pending, approved or rejected."""
+        q = f"?status={_q(status)}" if status else ""
+        return self._c.request("GET", f"/flows/{_q(flow_id)}/memory-changes{q}")["changes"]
+
+    def decide_memory_change(self, flow_id: str, change_id: str, decision: str, force: Optional[bool] = None) -> Json:
+        """Approves or rejects a waiting change ("approve" or "reject"). Only a person
+        signed in to the dashboard may: an API key gets 403."""
+        return self._c.request("POST", f"/flows/{_q(flow_id)}/memory-changes/{_q(change_id)}", {"decision": decision, "force": force})
+
 
 class GitHubRunners:
     """GitHub Actions runner pools: each queued job in the repository or organization
