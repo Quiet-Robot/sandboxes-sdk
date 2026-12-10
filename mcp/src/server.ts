@@ -18,6 +18,8 @@ export const VERSION = "0.4.1";
 const MAX = 30_000;
 
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
+const yamlDoc = z.string().max(1_000_000).optional().describe("The flow as YAML text, in place of flow: the same keys. Quote text like 1.10 that would read as a number; no anchors or aliases");
+
 const text = (t: string, isError = false): Text => ({ content: [{ type: "text", text: t }], ...(isError ? { isError } : {}) });
 const json = (v: unknown): Text => text(JSON.stringify(v, null, 2));
 const clip = (s: string | null | undefined) => {
@@ -1087,7 +1089,10 @@ export function createServer(opts: ServerOptions = {}) {
   const flowHelp =
     "Step kinds: run {cmd}, code {code, lang: python|node|bash}, model {prompt, output: text|json|decision, choices?}, agent {goal, done?, maxTurns?, maxUsd?, tools?: Bash|Read|Write|Edit|Grep|Glob|TodoWrite by default; opt in to AskUser|WebFetch|WebSearch|Browser|Notify, permissionMode?: auto|acceptEdits|ask, apps?: ids from graph.apps (outside apps: remote MCP servers called with a saved key), appsReadOnly?: of those apps, the ones it may only look in (read-only tools only; one connection per account)}, " +
     "branch {question: the condition in plain words, like \"the tests passed\" (add from: <step id> to answer it by that step's result, no AI; otherwise Claude answers Yes or No with key), or cmd: a check whose exit code picks the pass or fail arrow; cmd with choices (2-6) is a Switch: its last line picks the arrow choice:<label>}, " +
-    "agent doneIf: a plain-words check instead of done; retries (1-5) and retryDelaySec on run, code, model and agent steps; graph.instructions: a brief for every agent and model step, like a CLAUDE.md; approval {ask}, wait {seconds (up to 604800) or until: an ISO date}, team {members}, fanout {count or items: a file listing items, cmd (QR_INDEX/QR_ITEM), template?, parallel?, collect?}, fork {lanes}, judge {metric, best: min|max}, merge {} (waits for every branch into it, then runs once), http {url, method?, headers?, body?, key?, keyHeader?, out?}, notify {message, title?, to?: admins|everyone}, end {result?, status?: done|failed} (reaching an end finishes the run). Commands, scripts, http, notify and end may use {{steps.<id>.output|status|choice}}, {{run.loop}}, {{trigger}} (in commands they become env vars like $QR_STEP_<ID>_OUTPUT). " +
+    "agent doneIf: a plain-words check instead of done; retries (1-5) and retryDelaySec on run, code, model and agent steps; backupModel on Claude model and agent steps (or graph.backupModel for all): another Claude model that answers when the step's model is busy, down, not found or slow, at its own prices (none turns the flow's off for a step; get_run's steps[].backup says when it answered); graph.instructions: a brief for every agent and model step, like a CLAUDE.md; approval (Ask a person) {ask, reply?: approve (default) | edit (draft: text the person changes, may use references) | answer (choices?: buttons, each its own choice:<label> arrow); what they approved or answered is the output}, wait {seconds (up to 604800) or until: an ISO date}, team {members}, fanout {count or items: a file listing items, cmd (QR_INDEX/QR_ITEM), template?, parallel?, collect?}, fork {lanes}, judge {metric, best: min|max}, merge {} (waits for every branch into it, then runs once; new flows set waitForAll: true on the joining step instead), any step: waitForAll: true (runs once, after every branch with an arrow into it has finished), http {url, method?, headers?, body?, key?, keyHeader?, out?}, notify {message, title?, to?: admins|everyone}, end {result?, status?: done|failed} (reaching an end finishes the run). Commands, scripts, http, notify and end may use {{steps.<id>.output|status|choice}}, {{run.loop}}, {{trigger}} (in commands they become env vars like $QR_STEP_<ID>_OUTPUT). " +
+    "graph.values {<name>: starting text} (up to 20): flow values any step sets with set {<name>: text, references filled in} when it passes and any step reads as {{values.<name>}} ($QR_VALUE_<NAME> in a command). " +
+    "flow {flow: a saved flow's id, version?, input?: what it reads as {{trigger}}, maxUsd?} (Use another flow: runs it as one step in this run's sandbox; its Output's result is this step's output; a flow can't use itself, nesting stops at 3 deep), " +
+    "agent subagents?: [{name, description, instructions, tools?, model?, maxTurns?, maxUsd?, skills?}] (helpers it hands work to with its Task tool, same sandbox, one at a time; their spend counts toward its maxUsd), agent skills?: names from graph.skills: [{name, description, instructions, files?}] (it loads one with its Skill tool; files land in .skills/<name>/), " +
     "Arrows: {from, to, when: pass (default) | fail | always | choice:<label>}; an arrow back to an earlier step makes a loop. " +
     "graph.sandbox {cpuClass?: standard|performance, cpus?, memoryMb?, region?, env?: plain variables (never keys), volumes?: [{name, path}] kept between runs, snapshotId?, keep?: true to leave the main sandbox paused with its files after the run instead of deleting it}: the size, region and env of every sandbox the run makes (volumes, snapshotId and keep go to the main one); left out, Standard with 1 vCPU and 2 GB. A fanout may set size {cpuClass, cpus, memoryMb} for each new sandbox; a fork with lanesFrom: new may set laneTemplates {<lane>: template} and laneSizes {<lane>: {cpus, memoryMb}}. Sizes are within the plan's. " +
     "graph.sandboxes {<Name>: {template?, cpuClass?, cpus?, memoryMb?, region?, env?, volumes?, snapshotId?, keep?, start?: step|run, service?: {cmd, port?, ready?}, ports?: [port]}}: up to 10 more named sandboxes in the same run, each with its own size and settings; a step works in one with sandbox: <Name>, and steps in different sandboxes run side by side. A sandbox with ports starts with the run, and the other sandboxes' commands get QR_<NAME>_URL and QR_<NAME>_TOKEN (send it as the X-QR-Preview-Token header) to reach it. " +
@@ -1107,6 +1112,7 @@ export function createServer(opts: ServerOptions = {}) {
     waitedSec: r.waitedSec || undefined,
     // What its Output step handed back.
     result: r.result ?? undefined,
+    values: r.values ?? undefined,
     stopReason: r.stopReason,
     error: r.error,
     guards: r.guards,
@@ -1155,13 +1161,36 @@ export function createServer(opts: ServerOptions = {}) {
     "get_flow",
     {
       title: "Get a Playground flow",
-      description: "A saved flow as flow JSON ({name, graph, guards, layout}), the same document the playground's JSON editor shows. Change it and pass it to save_flow.",
+      description: "A saved flow as flow JSON ({name, graph, guards, layout}), the same document the playground's JSON editor shows. Change it and pass it to save_flow. format yaml gives the same document as YAML, for a person who keeps flows in YAML files (save_flow and validate_flow take it back as yaml).",
+      inputSchema: { flowId: z.string().describe("The flow's id (flw_...)"), format: z.enum(["json", "yaml"]).optional().describe("json (default) or yaml") },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        if (a.format === "yaml") return text(await qr().flows.yaml.export(a.flowId));
+        return json({ id: a.flowId, ...(await qr().flows.export(a.flowId)) });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_flow_memory",
+    {
+      title: "Read a Playground flow's memory",
+      description:
+        "A saved flow's memory: notes its agents keep between runs, like an AGENTS.md that grows (on when graph.memory is true). " +
+        "Returns the memory, whether agents' updates are approved on their own, and the changes waiting for a person, each with its line diff (+ added, - removed). " +
+        "Approving or rejecting a change is the person's: send them to the flow's Memory panel in the dashboard.",
       inputSchema: { flowId: z.string().describe("The flow's id (flw_...)") },
       annotations: { readOnlyHint: true },
     },
     async (a) => {
       try {
-        return json({ id: a.flowId, ...(await qr().flows.export(a.flowId)) });
+        const c = qr();
+        const [memory, waiting] = await Promise.all([c.flows.memory(a.flowId), c.flows.memoryChanges(a.flowId, { status: "pending" })]);
+        return json({ ...memory, waiting: waiting.map((w: { id: string; step: string | null; reason: string | null; runId: string | null; createdAt: string; diff: { op: string; text: string }[] }) => ({ id: w.id, step: w.step, reason: w.reason, runId: w.runId, createdAt: w.createdAt, diff: w.diff.filter((l) => l.op !== " ").map((l) => `${l.op} ${l.text}`).join("\n") })) });
       } catch (e) {
         return failure(e);
       }
@@ -1198,17 +1227,17 @@ export function createServer(opts: ServerOptions = {}) {
       title: "Check a Playground flow",
       description:
         "Checks a flow without saving or running it: the same checks as a run, the plan's sandboxes at once (Free runs 3), model keys, and which steps the organization's Policies will likely hold for a person. " +
-        "Give flow (flow JSON), flowId or recipe. Each problem says where it is (a step and a JSON path). " +
+        "Give flow (flow JSON), yaml (the same document as YAML text), flowId or recipe. Each problem says where it is (a step and a JSON path). " +
         "It refuses Merge steps that wait on each other in a circle (none could ever start) and names the arrows to remove; warnings include a loop with no way to finish. " +
         flowHelp,
-      inputSchema: { flow: flowDoc.optional(), flowId: z.string().optional(), recipe: z.string().optional() },
+      inputSchema: { flow: flowDoc.optional(), yaml: yamlDoc, flowId: z.string().optional(), recipe: z.string().optional() },
       annotations: { readOnlyHint: true },
     },
     async (a) => {
       try {
-        const given = [a.flow, a.flowId, a.recipe].filter((x) => x !== undefined).length;
-        if (given !== 1) return text("Give one of flow, flowId or recipe.", true);
-        const v = a.flow ? await qr().flows.validate(a.flow as unknown as FlowDocument) : a.flowId ? await qr().flows.validate({ flow: a.flowId }) : await qr().flows.validate({ recipe: a.recipe! });
+        const given = [a.flow, a.yaml, a.flowId, a.recipe].filter((x) => x !== undefined).length;
+        if (given !== 1) return text("Give one of flow, yaml, flowId or recipe.", true);
+        const v = a.yaml !== undefined ? await qr().flows.yaml.validate(a.yaml) : a.flow ? await qr().flows.validate(a.flow as unknown as FlowDocument) : a.flowId ? await qr().flows.validate({ flow: a.flowId }) : await qr().flows.validate({ recipe: a.recipe! });
         return json(v);
       } catch (e) {
         return failure(e);
@@ -1247,11 +1276,12 @@ export function createServer(opts: ServerOptions = {}) {
     {
       title: "Save a Playground flow",
       description:
-        "Saves flow JSON as a new flow, or over flowId (fields left out keep their value), or a new flow from a recipe. A flow may be saved as a draft that can't run yet: problem says why. " +
+        "Saves flow JSON (flow, or yaml for the same document as YAML text) as a new flow, or over flowId (fields left out keep their value), or a new flow from a recipe. A flow may be saved as a draft that can't run yet: problem says why. " +
         "Run validate_flow first to see problems with their place. " +
         flowHelp,
       inputSchema: {
         flow: flowDoc.optional().describe("The flow JSON"),
+        yaml: yamlDoc,
         flowId: z.string().optional().describe("Save over this flow instead of making a new one"),
         recipe: z.string().optional().describe("A recipe id (list_recipes), for a new flow"),
         name: z.string().optional(),
@@ -1261,7 +1291,13 @@ export function createServer(opts: ServerOptions = {}) {
     async (a) => {
       try {
         const c = qr();
-        if (a.recipe && (a.flow || a.flowId)) return text("Give a recipe for a new flow, or flow JSON: not both.", true);
+        if (a.recipe && (a.flow || a.yaml || a.flowId)) return text("Give a recipe for a new flow, or flow JSON: not both.", true);
+        if (a.flow && a.yaml !== undefined) return text("Give flow or yaml: not both.", true);
+        if (a.yaml !== undefined) {
+          let f = a.flowId ? await c.flows.yaml.update(a.flowId, a.yaml) : await c.flows.yaml.create(a.yaml);
+          if (a.name) f = await c.flows.update(f.id, { name: a.name });
+          return json({ id: f.id, name: f.name, runnable: f.runnable, problem: f.problem, steps: f.graph.nodes.length, updatedAt: f.updatedAt });
+        }
         const doc = a.flow as unknown as FlowDocument | undefined;
         const f = a.recipe
           ? await c.flows.create({ recipe: a.recipe, name: a.name })
@@ -1416,6 +1452,31 @@ export function createServer(opts: ServerOptions = {}) {
     async (a) => {
       try {
         return json(await qr().runs.preview(a.runId, { ...(a.command ? { command: a.command } : {}), ...(a.port ? { port: a.port } : {}) }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "rerun_from_step",
+    {
+      title: "Rerun a finished Playground run from one of its steps",
+      description:
+        "Starts a NEW run at step, without running the steps before it again: the main sandbox starts from the checkpoint the last of them saved (kept 24 hours after a run ends), and their results are carried over, so {{steps.<id>.output}} and Decide steps read what the old run left. " +
+        "Use it after a step failed and you fixed what it needed (a key, a file, the flow): pass version: latest to play the saved flow as it is now. step: a step's id from get_run (steps[].id), or a step's id in the flow. " +
+        "The new run has its own budget and counts toward the plan's runs at once and per day. warnings says what it won't have. Refused for a step inside a lane, a team or a named sandbox, and when no checkpoint can stand in for the earlier steps.",
+      inputSchema: {
+        runId: z.string(),
+        step: z.string().describe("A step row id (steps[].id) or a step id in the flow"),
+        version: z.enum(["run", "latest"]).optional().describe("run (default): the graph the run played. latest: the saved flow now"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    async (a) => {
+      try {
+        const r = await qr().runs.rerun(a.runId, { step: a.step, ...(a.version ? { version: a.version } : {}) });
+        return json({ ...runView(r), warnings: r.warnings, checkpointOf: r.checkpointOf });
       } catch (e) {
         return failure(e);
       }

@@ -371,3 +371,15 @@ def test_dashboard_address_follows_the_api_address():
 
 def test_known_hosts_match_the_dashboard_prefill():
     assert _cli_account.KNOWN_HOSTS["ANTHROPIC_API_KEY"] == ["api.anthropic.com"]
+
+
+def test_a_held_question_reads_as_a_question():
+    ask = _cli_account._ASK_MARK + json.dumps({"question": "Which plan?", "options": [{"label": "Cheap"}, {"label": "Fast"}], "reply": "answer", "step": "pick"}) + "\ntrue"
+    text = _cli_account._held_text(ask)
+    assert text.startswith("? Which plan?")
+    assert "Answers: Cheap, Fast" in text
+    edit = _cli_account._ASK_MARK + json.dumps({"question": "Check the email", "options": [], "reply": "edit", "draft": "Hi Sam,\nThanks."}) + "\ntrue"
+    text = _cli_account._held_text(edit)
+    assert "Draft to check:" in text and "    Thanks." in text
+    assert _cli_account._held_text("git push") == "$ git push"
+    assert _cli_account._held_text(_cli_account._ASK_MARK + "{not json") .startswith("$ ")
