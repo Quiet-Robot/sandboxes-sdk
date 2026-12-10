@@ -1203,7 +1203,8 @@ export interface GitHubRunnerOptions {
   cpuClass?: "standard" | "performance";
   cpus?: 1 | 2 | 4 | 8 | 16;
   region?: string | null;
-  egress?: { mode: "allowlist" | "open"; allow?: string[] };
+  /** allow: hosts beyond the built-in ones (githubRunners.hosts()). preset "recommended" adds the recommended hosts to allow, or to the pool's own list. */
+  egress?: { mode?: "allowlist" | "open"; allow?: string[]; preset?: "recommended" };
   /** Root for job steps. Only a signed-in person can turn it on. */
   allowSudo?: boolean;
   maxRunners?: number;
@@ -1911,6 +1912,9 @@ export class Sandboxes {
       (await this.request<{ jobs: GitHubRunnerJob[] }>("GET", `/github-runners/jobs${query(opts)}`)).jobs,
     /** The last `days` (default 30) of jobs: count, minutes, cost, GitHub's price, the saving and the median wait to start. */
     summary: (opts: { days?: number } = {}): Promise<GitHubRunnerSummary> => this.request<GitHubRunnerSummary>("GET", `/github-runners/summary${query(opts)}`),
+    /** Hosts a runner reaches on an allowlist pool: built in, added with sudo, and the recommended preset (update(id, { egress: { preset: "recommended" } })). */
+    hosts: (): Promise<{ builtIn: string[]; withSudo: string[]; recommended: { hosts: string[]; groups: { name: string; why: string; hosts: string[] }[] } }> =>
+      this.request("GET", "/github-runners/hosts"),
     /** The GitHub App: whether it's offered, the browser link that installs it, and the connected installations. */
     app: (): Promise<{ available: boolean; installUrl: string | null; installations: Record<string, unknown>[] }> => this.request("GET", "/github-runners/app"),
     /** An app pool's repositories and which ones run jobs. Change them with update(id, { repositories }). */

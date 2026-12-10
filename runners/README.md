@@ -113,6 +113,21 @@ curl -X PATCH https://api.quietrobot.ai/api/v1/github-runners/ghr_... \
   -d '{"egress": {"mode": "allowlist", "allow": ["crates.io", "*.crates.io", "proxy.golang.org"]}}'
 ```
 
+Or add the recommended hosts in one go: Sigstore's trust root (attestations),
+Git LFS storage, where setup-node, setup-go, uv and mise fetch a version, and
+the Go, Yarn and Rust registries. They join the pool's own list, so each one
+shows on the Runners page and can be removed:
+
+```bash
+curl -X PATCH https://api.quietrobot.ai/api/v1/github-runners/ghr_... \
+  -H "Authorization: Bearer $QR_API_KEY" -H "Content-Type: application/json" \
+  -d '{"egress": {"preset": "recommended"}}'
+```
+
+`GET /api/v1/github-runners/hosts` lists the built-in hosts and the preset.
+Docker Hub, telemetry and deploy targets are not in it: add only the services
+your own jobs deploy to.
+
 Or `"mode": "open"` for the whole internet (Pay as you go).
 
 ## What's on the runner

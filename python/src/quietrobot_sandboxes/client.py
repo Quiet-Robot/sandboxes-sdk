@@ -532,6 +532,11 @@ class GitHubRunners:
         """The last days (default 30): jobs, minutes, costUsd, githubUsd, savedUsd, savedPct, medianStartSec."""
         return self._c.request("GET", "/github-runners/summary" + (f"?days={int(days)}" if days else ""))
 
+    def hosts(self) -> Json:
+        """Hosts a runner reaches on an allowlist pool: builtIn, withSudo, and recommended
+        (hosts and groups). Add the preset with update(pool_id, egress={"preset": "recommended"})."""
+        return self._c.request("GET", "/github-runners/hosts")
+
     def app(self) -> Json:
         """The GitHub App: available, installUrl (open it in a browser), installations."""
         return self._c.request("GET", "/github-runners/app")
