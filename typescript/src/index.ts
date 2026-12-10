@@ -1421,6 +1421,8 @@ export interface Run {
   error: string | null;
   /** What its Output step handed back (Output's result), once the run has ended there. */
   result?: string | null;
+  /** A rerun from a step (runs.rerun): the run and step it started from, and the checkpoint its main sandbox started with. */
+  rerunOf?: { runId: string; stepId: string; node: string; label: string; snapshotId: string | null } | null;
   sandboxes: Record<string, string>;
   graph: Graph;
   forecast: Forecast | null;
@@ -1944,6 +1946,14 @@ export class Sandboxes {
     link: (id: string): Promise<{ url: string | null; entry: string | null }> => this.request("POST", `/runs/${enc(id)}/page`),
     /** Turns a run's result link off at once. */
     unlink: (id: string): Promise<{ url: string | null; entry: string | null }> => this.request("DELETE", `/runs/${enc(id)}/page`),
+    /**
+     * Reruns a finished run from one of its steps, as a new run: the steps before it don't run again (the main
+     * sandbox starts from the checkpoint the last of them saved, kept 24 hours) and their results are carried
+     * over. step: a step's id from runs.get (steps[].id), or a step's id in the flow. version "latest" plays the
+     * saved flow as it is now. warnings says what the new run won't have.
+     */
+    rerun: (id: string, opts: { step: string; version?: "run" | "latest"; guards?: Partial<Guards> }): Promise<Run & { warnings: string[]; checkpointOf: { stepId: string; node: string; label: string } | null }> =>
+      this.request("POST", `/runs/${enc(id)}/rerun`, opts),
     /** Starts what a finished run built from its last checkpoint and shares its port for an hour. Left out: the flow's graph.serve, else a guess from its files. */
     preview: (id: string, opts: { command?: string; port?: number } = {}): Promise<RunPreview> => this.request<RunPreview>("POST", `/runs/${enc(id)}/preview`, opts),
     /** Polls the run every second until it is done, failed, stopped or cancelled, and returns it. */

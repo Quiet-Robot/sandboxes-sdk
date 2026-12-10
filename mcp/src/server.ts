@@ -1423,6 +1423,31 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "rerun_from_step",
+    {
+      title: "Rerun a finished Playground run from one of its steps",
+      description:
+        "Starts a NEW run at step, without running the steps before it again: the main sandbox starts from the checkpoint the last of them saved (kept 24 hours after a run ends), and their results are carried over, so {{steps.<id>.output}} and Decide steps read what the old run left. " +
+        "Use it after a step failed and you fixed what it needed (a key, a file, the flow): pass version: latest to play the saved flow as it is now. step: a step's id from get_run (steps[].id), or a step's id in the flow. " +
+        "The new run has its own budget and counts toward the plan's runs at once and per day. warnings says what it won't have. Refused for a step inside a lane, a team or a named sandbox, and when no checkpoint can stand in for the earlier steps.",
+      inputSchema: {
+        runId: z.string(),
+        step: z.string().describe("A step row id (steps[].id) or a step id in the flow"),
+        version: z.enum(["run", "latest"]).optional().describe("run (default): the graph the run played. latest: the saved flow now"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    async (a) => {
+      try {
+        const r = await qr().runs.rerun(a.runId, { step: a.step, ...(a.version ? { version: a.version } : {}) });
+        return json({ ...runView(r), warnings: r.warnings, checkpointOf: r.checkpointOf });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "cancel_run",
     {
       title: "Cancel a Playground run",

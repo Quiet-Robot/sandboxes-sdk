@@ -1080,6 +1080,11 @@ def run_parser() -> argparse.ArgumentParser:
     ac.add_argument("--tone", choices=["ok", "fail", "wait", "info"], help="only what went well, wrong or waited (fail: only problems)")
     ac.add_argument("--step", help="only this step's id")
     sub.add_parser("cancel", parents=[common], help="stop a run").add_argument("id")
+    rr = sub.add_parser("rerun", parents=[common], help="rerun a finished run from one of its steps (the steps before it don't run again)")
+    rr.add_argument("id")
+    rr.add_argument("--step", required=True, help="a step's id in the flow, or a step row id from qr run show --json")
+    rr.add_argument("--latest", action="store_true", help="play the saved flow as it is now (after a fix), not the version the run played")
+    rr.add_argument("--wait", action="store_true", help="print its steps as they happen until it ends")
     return p
 
 
@@ -1109,6 +1114,15 @@ def cmd_graph_run(qr: Sandboxes, a: argparse.Namespace) -> int:
         if r.get("note"):
             lines.append(r["note"])
         _print(a, r, "\n".join(lines) or "nothing yet")
+        return 0
+    if a.action == "rerun":
+        r = qr.runs.rerun(a.id, a.step, version="latest" if a.latest else None)
+        for w in r.get("warnings") or []:
+            print(f"qr: {w}", file=sys.stderr)
+        if a.wait:
+            print(f"qr: started {r['id']} from {r['rerunOf']['label']}", file=sys.stderr)
+            return _follow(qr, a, r["id"])
+        _print(a, r, r["id"])
         return 0
     if a.action == "cancel":
         r = qr.runs.cancel(a.id)
