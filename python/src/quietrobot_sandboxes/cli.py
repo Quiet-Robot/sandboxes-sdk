@@ -15,6 +15,7 @@
     qr flows run flw_123 --wait           # run a saved flow
     qr flows export flw_123 -o flow.json  # the flow as JSON; edit it, then:
     qr flows validate flow.json           # check it (plan limits, Policies) without running
+    qr flows export flw_123 -o flow.yaml  # the same flow as YAML; create, update and validate take it back
     qr flows draft "every Monday, summarize last week's issues and ask me before posting"
     qr secrets roll OPENAI_API_KEY        # paste the new key; it's tested, then swapped in
     qr approvals                          # commands waiting for a person
@@ -966,10 +967,37 @@ def _guard_args(c: argparse.ArgumentParser) -> None:
     c.add_argument("--memory-mb", type=int)
 
 
+_STDIN: Optional[str] = None
+
+
+def _text(path: str) -> str:
+    """A file's text, or stdin's for "-" (read once, so a check and a read can share it)."""
+    global _STDIN
+    if path == "-":
+        if _STDIN is None:
+            _STDIN = sys.stdin.read()
+        return _STDIN
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _flow_yaml(path: str) -> Optional[str]:
+    """The text when the file holds a flow as YAML (a .yaml or .yml file, or
+    stdin that doesn't start with { or [), else None. The API reads the YAML."""
+    if path != "-" and not path.lower().endswith((".yaml", ".yml")):
+        return None
+    text = _text(path)
+    if path == "-" and text.lstrip("\ufeff \t\r\n").startswith(("{", "[")):
+        return None
+    return text
+
+
 def _graph_file(path: str) -> dict:
     """A file holds a graph, or {"graph": ..., "guards": ..., ...}. Returns the
     second shape either way."""
-    data = json.load(sys.stdin if path == "-" else open(path))
+    if path != "-" and path.lower().endswith((".yaml", ".yml")):
+        raise SystemExit("qr: this command takes a JSON file. Save a YAML flow with `qr flows create FILE.yaml`, then use its id")
+    data = json.loads(_text(path))
     if isinstance(data, dict) and "graph" in data and "nodes" not in data:
         return data
     return {"graph": data}
@@ -1156,6 +1184,15 @@ def cmd_flows(qr: Sandboxes, a: argparse.Namespace) -> int:
     if a.action == "create":
         if a.file and a.recipe:
             raise SystemExit("qr: give a graph file or --recipe ID, not both")
+        y = _flow_yaml(a.file) if a.file else None
+        if y is not None:
+            f = qr.flows.create_from_yaml(y)
+            if a.name:
+                f = qr.flows.update(f["id"], name=a.name)
+            if not f.get("runnable") and f.get("problem"):
+                print(f"qr: saved as a draft: {f['problem']}", file=sys.stderr)
+            _print(a, f, f["id"])
+            return 0
         data = _graph_file(a.file) if a.file else {}
         f = qr.flows.create(data.get("graph"), recipe=a.recipe, name=a.name or data.get("name"), guards=data.get("guards"), layout=data.get("layout"))
         if not f.get("runnable") and f.get("problem"):
@@ -1180,8 +1217,9 @@ def cmd_flows(qr: Sandboxes, a: argparse.Namespace) -> int:
         return 0
     if a.action == "validate":
         if bool(a.file) == bool(a.flow):
-            raise SystemExit("qr: give a flow JSON file or --flow ID")
-        v = qr.flows.validate(_graph_file(a.file)) if a.file else qr.flows.validate(flow=a.flow)
+            raise SystemExit("qr: give a flow file or --flow ID")
+        y = _flow_yaml(a.file) if a.file else None
+        v = qr.flows.validate_yaml(y) if y is not None else qr.flows.validate(_graph_file(a.file)) if a.file else qr.flows.validate(flow=a.flow)
         lines = ["valid: it will run" if v.get("valid") else "not valid:"]
         for p in v.get("problems") or []:
             where = f" ({p['path']})" if p.get("path") else ""
@@ -1210,8 +1248,8 @@ def cmd_flows(qr: Sandboxes, a: argparse.Namespace) -> int:
         _print(a, d, "\n".join(lines))
         return 0
     if a.action == "export":
-        doc = qr.flows.export(a.id)
-        text = json.dumps(doc, indent=2)
+        as_yaml = a.yaml or bool(a.output and a.output.lower().endswith((".yaml", ".yml")))
+        text = qr.flows.export_yaml(a.id).rstrip("\n") if as_yaml else json.dumps(qr.flows.export(a.id), indent=2)
         if a.output:
             with open(a.output, "w") as fh:
                 fh.write(text + "\n")
@@ -1220,6 +1258,15 @@ def cmd_flows(qr: Sandboxes, a: argparse.Namespace) -> int:
             print(text)
         return 0
     if a.action == "update":
+        y = _flow_yaml(a.file)
+        if y is not None:
+            f = qr.flows.update_from_yaml(a.id, y)
+            if a.name:
+                f = qr.flows.update(a.id, name=a.name)
+            if not f.get("runnable") and f.get("problem"):
+                print(f"qr: saved as a draft: {f['problem']}", file=sys.stderr)
+            _print(a, f, f"{a.id} saved")
+            return 0
         data = _graph_file(a.file)
         f = qr.flows.update(a.id, name=a.name or data.get("name"), graph=data.get("graph"), guards=data.get("guards"), layout=data.get("layout"))
         if not f.get("runnable") and f.get("problem"):
@@ -1354,7 +1401,7 @@ def parser() -> argparse.ArgumentParser:
     fa.add_parser("list", aliases=["ls"], parents=[common], help="your flows, newest change first")
     fa.add_parser("get", parents=[common], help="a flow and its steps (--json for its whole graph)").add_argument("id")
     fc = fa.add_parser("create", parents=[common], help="save a new flow from a graph file or a recipe (blank with neither); prints its id")
-    fc.add_argument("file", nargs="?", help="a graph as JSON, or {graph, guards, layout, name} (or - for stdin)")
+    fc.add_argument("file", nargs="?", help="a graph as JSON, or {graph, guards, layout, name} as JSON or YAML (.yaml/.yml; - for stdin)")
     fc.add_argument("--recipe", metavar="ID", help="start from a recipe (qr recipes list)")
     fc.add_argument("--name")
     fr = fa.add_parser("run", parents=[common], help="run a flow; guards left out are the flow's")
@@ -1363,20 +1410,21 @@ def parser() -> argparse.ArgumentParser:
     fr.add_argument("--wait", action="store_true", help="print its steps as they happen until it ends")
     fr.add_argument("--meta", action="append", metavar="KEY=VALUE")
     fa.add_parser("delete", aliases=["rm"], parents=[common], help="delete a flow and its versions (its runs stay)").add_argument("id")
-    fv = fa.add_parser("validate", aliases=["check"], parents=[common], help="check a flow JSON file or a saved flow without running it; exits 1 when it wouldn't run")
-    fv.add_argument("file", nargs="?", help="a flow JSON file (or - for stdin)")
+    fv = fa.add_parser("validate", aliases=["check"], parents=[common], help="check a flow file (JSON or YAML) or a saved flow without running it; exits 1 when it wouldn't run")
+    fv.add_argument("file", nargs="?", help="a flow file, JSON or YAML (.yaml/.yml; - for stdin)")
     fv.add_argument("--flow", metavar="ID", help="a saved flow instead of a file")
     fd = fa.add_parser("draft", aliases=["describe"], parents=[common], help="draft a flow from plain words with your saved Claude key, and save it")
     fd.add_argument("description", nargs="+", help="what the flow should do, in plain words")
     fd.add_argument("--key", metavar="SECRET", help="the saved Claude key to draft with (default ANTHROPIC_API_KEY)")
     fd.add_argument("--no-save", action="store_true", help="only print it; don't save a flow")
     fd.add_argument("-o", "--output", metavar="FILE", help="also write the flow JSON to a file")
-    fe = fa.add_parser("export", parents=[common], help="a flow as JSON, to keep, edit or copy (qr flows create FILE)")
+    fe = fa.add_parser("export", parents=[common], help="a flow as JSON or YAML, to keep, edit or copy (qr flows create FILE)")
     fe.add_argument("id")
-    fe.add_argument("-o", "--output", metavar="FILE", help="write it to a file instead of printing it")
-    fu = fa.add_parser("update", parents=[common], help="save a flow JSON file over a flow (fields the file leaves out keep their value)")
+    fe.add_argument("-o", "--output", metavar="FILE", help="write it to a file instead of printing it (a .yaml or .yml file gets YAML)")
+    fe.add_argument("--yaml", action="store_true", help="YAML instead of JSON")
+    fu = fa.add_parser("update", parents=[common], help="save a flow file (JSON or YAML) over a flow (fields the file leaves out keep their value)")
     fu.add_argument("id")
-    fu.add_argument("file", help="a flow JSON file (or - for stdin)")
+    fu.add_argument("file", help="a flow file, JSON or YAML (.yaml/.yml; - for stdin)")
     fu.add_argument("--name")
     fa.add_parser("schema", parents=[common], help="the flow JSON schema, for editors")
     fl_logs = fa.add_parser("logs", parents=[common], help="a run's steps and what each printed (-f follows it until it ends)")
