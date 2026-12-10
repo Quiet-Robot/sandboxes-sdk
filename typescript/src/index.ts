@@ -783,6 +783,8 @@ export interface GraphNode {
   retries?: number;
   /** With retries: seconds before trying again (10 by default), doubling each time, at most 600. */
   retryDelaySec?: number;
+  /** Any step two or more arrows reach: true waits until every branch leading here has finished, then runs once ("Wait for all of them" in the builder, the same as a merge step). */
+  waitForAll?: boolean;
   /** fork: the lanes to make, 2 to 10 names like ["A", "B", "C"], one copy of the sandbox each. */
   lanes?: string[];
   /** fanout: how many sandboxes (2 to 100), each with QR_INDEX and QR_COUNT set. With items: the most items it takes (10 by default). */
