@@ -9,6 +9,11 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
   sandbox, as it already did `cpus` and `memoryMb`. A per-create option wins over the provider's default.
 - `destroy` makes one API call where it made two, and a sandbox that is already gone is no longer an error.
 
+### A bigger disk
+- `diskGb: 16` or `32` on create (Python `disk_gb=`, `qr create --disk-gb`) asks for a bigger root disk than
+  the default 8 GB, up to what your plan allows: for CI jobs, container images or big datasets. A bigger disk
+  always boots a fresh VM, so it starts slower. A sandbox's `diskGb` says what it has.
+
 ### Ubuntu 24.04 template
 - `template: "ubuntu"` (or `"ubuntu:24.04"`) starts Ubuntu 24.04 LTS with Python, Node.js, git, curl and jq,
   for code and tests that expect Ubuntu. `OfficialTemplate` includes it; the MCP server's `create_sandbox` and

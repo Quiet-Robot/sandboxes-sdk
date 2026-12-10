@@ -180,6 +180,7 @@ def _create_options(a: argparse.Namespace) -> dict:
         cpu_class=a.cpu_class,
         cpus=a.cpus,
         memory_mb=a.memory_mb,
+        disk_gb=getattr(a, "disk_gb", None),
         timeout_sec=a.timeout,
         region=a.region,
         snapshot_id=a.snapshot,
@@ -1261,6 +1262,7 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument("--cpu-class", choices=["standard", "performance"])
         c.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16])
         c.add_argument("--memory-mb", type=int, help="memory in MB, a multiple of 256 from 1024 (default 2048)")
+        c.add_argument("--disk-gb", type=int, choices=[8, 16, 32], help="root disk in GB (default 8); a bigger disk starts slower")
         c.add_argument("--timeout", type=int, help="session length in seconds; 0 for no time limit (plans with a card)")
         c.add_argument("--region")
         c.add_argument("--snapshot", help="start from this snapshot id")

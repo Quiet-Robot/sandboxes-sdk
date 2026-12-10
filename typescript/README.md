@@ -264,7 +264,7 @@ if (job) {
 - Sandboxes: `qr.get(id)` / `qr.connect(id)`, `qr.list(status)`, `sbx.refresh()`,
   `sbx.setTimeout(sec)`, `sbx.setEgress({...})`, `sbx.metrics(hours)`,
   `sbx.executions()`, `sbx.audit()`, `sbx.destroy()`.
-- Create options: `template`, `region`, `cpus`, `memoryMb`, `timeoutSec`,
+- Create options: `template`, `region`, `cpus`, `memoryMb`, `diskGb` (8, 16 or 32), `timeoutSec`,
   `cpuClass`, `autoPauseSec`, `egress`, `secrets`, `secretBudgets`, `channels`, `env`, `snapshotId`, `name`, `ephemeral`,
   `durable`, `ifExists`, `volumes`. `timeoutSec: 0` (or `sbx.setTimeout(0)`) is no time limit: it runs until
   you destroy or pause it. It needs a card on file; Free allows sessions up to an hour.

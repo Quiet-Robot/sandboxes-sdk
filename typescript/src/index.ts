@@ -113,6 +113,8 @@ export interface SandboxInfo {
   warmStart: boolean;
   cpus: number;
   memoryMb: number;
+  /** Root disk in GB. */
+  diskGb?: number;
   /** maxMode: the widest mode the rules can be switched to. locked: started with egress.lock, so it can never be widened. */
   egress: { mode: EgressMode; allow: string[]; deny: string[]; maxMode: EgressMode; locked?: boolean };
   /** Names of the secrets this sandbox may use through the gateway. */
@@ -474,8 +476,13 @@ export interface CreateOptions {
   cpuClass?: "standard" | "performance";
   /** Defaults to 1 (Performance: 2). */
   cpus?: 1 | 2 | 4 | 8 | 16;
-  /** Memory in MB, a multiple of 256 from 1024 (256 to 768 is raised to 1024). Defaults to 2048 (Performance: 4096 for 2 vCPU). Every sandbox has 8 GB of disk. */
+  /** Memory in MB, a multiple of 256 from 1024 (256 to 768 is raised to 1024). Defaults to 2048 (Performance: 4096 for 2 vCPU). */
   memoryMb?: number;
+  /**
+   * Root disk in GB: 8 (the default), 16 or 32, up to what your plan allows. Pick 16 or 32 for CI jobs,
+   * Docker images or big datasets. A bigger disk always boots a fresh VM, so it starts slower.
+   */
+  diskGb?: 8 | 16 | 32;
   /** Session length in seconds, at least 10. 0 is no time limit: it runs until you destroy or pause it (Pay as you go with a card; Free allows up to an hour, no card up to 24 hours). */
   timeoutSec?: number;
   /** Region code, e.g. "us-virginia" or "eu-frankfurt". Performance CPUs run in US and European regions only. */

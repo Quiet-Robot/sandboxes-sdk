@@ -683,6 +683,7 @@ def _create_body(o: Dict[str, Any]) -> Json:
         "cpuClass": o.get("cpu_class"),
         "cpus": o.get("cpus"),
         "memoryMb": o.get("memory_mb"),
+        "diskGb": o.get("disk_gb"),
         "timeoutSec": o.get("timeout_sec"),
         "region": o.get("region"),
         "reservationId": o.get("reservation_id"),
@@ -891,6 +892,7 @@ class Sandboxes:
         cpu_class: Optional[str] = None,
         cpus: Optional[int] = None,
         memory_mb: Optional[int] = None,
+        disk_gb: Optional[int] = None,
         timeout_sec: Optional[int] = None,
         region: Optional[str] = None,
         reservation_id: Optional[str] = None,
@@ -917,6 +919,9 @@ class Sandboxes:
         port. Anything left out (mode, allow, deny, lock) comes from your organization's default network,
         set on the dashboard's Policies page (open internet for new organizations). The rules can later be widened with set_egress to anything your plan allows,
         unless lock is true (copies keep the lock) or maxMode sets a narrower ceiling.
+
+        disk_gb is the root disk: 8 (the default), 16 or 32, up to what your plan allows. Pick 16 or 32
+        for CI jobs, Docker images or big datasets. A bigger disk always boots a fresh VM, so it starts slower.
 
         run is a first command (a string, or {"cmd", "cwd", "env", "timeoutMs"})
         run in the same request; its result is in sandbox.info["run"].
