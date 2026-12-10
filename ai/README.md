@@ -71,7 +71,13 @@ await sbx.destroy();
 ```
 
 `quietrobot({ create })` takes any create option as the default for every sandbox, such as its CPU class and
-size; `cpuClass`, `region`, `cpus` and `memoryMb` given to a create win over it.
+size; `cpuClass`, `region`, `cpus`, `memoryMb` and `diskGb` given to a create win over it. A create's
+`templateId` is used when it names one of our templates (`base`, `minimal`, `code-interpreter`, ...); any
+other id is left to `create.template`, which is also where a template you built goes.
+
+A sandbox made through the provider is ephemeral: it is deleted when it is destroyed or its `timeout` is up,
+as ComputeSDK expects. Ask for a saved one, which is paused at its time limit and woken by the next call,
+with `durable: true` on the create or in `quietrobot({ create })`.
 
 ```ts
 const provider = quietrobot({ create: { cpuClass: "performance", cpus: 2, memoryMb: 4096 } });

@@ -8,6 +8,13 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 - `compute.sandbox.create()` takes `cpuClass` and `region`, and `quietrobot({ create })` sets them for every
   sandbox, as it already did `cpus` and `memoryMb`. A per-create option wins over the provider's default.
 - `destroy` makes one API call where it made two, and a sandbox that is already gone is no longer an error.
+- `compute.sandbox.create()` takes `diskGb` (or `diskSizeGb`), and a `templateId` that names any of our
+  templates, where it took only `base` and `minimal`. Any other `templateId` is still left to
+  `quietrobot({ create: { template } })`.
+- **A sandbox made through the provider is now ephemeral by default.** In ComputeSDK a sandbox's `timeout`
+  is its whole life, and a saved sandbox is only paused at its time limit and woken by the next call, so it
+  never ended. Ask for a saved one with `durable: true` (or `ephemeral: false`) on the create or in
+  `quietrobot({ create })`; a create's own choice wins over the provider's.
 
 ### A bigger disk
 - `diskGb: 16` or `32` on create (Python `disk_gb=`, `qr create --disk-gb`) asks for a bigger root disk than
