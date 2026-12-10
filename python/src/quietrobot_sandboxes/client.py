@@ -226,7 +226,9 @@ class Graphs:
     "items": a file listing one item each), "fork" ("lanes": 2 to 10 names),
     "judge" ("metric", "best"), "merge" (waits for every branch into it),
     "http" ("url", "method", "headers", "body", "key"), "notify" ("message",
-    "title", "to") and "end" ("result", "status": "done" or "failed").
+    "title", "to"), "flow" (runs another saved flow as one step: "flow",
+    "version", "input", "maxUsd") and "end" ("result", "status": "done" or
+    "failed").
     Commands may use {{steps.<id>.output}} and the like, read as environment
     variables such as $QR_STEP_<ID>_OUTPUT. A finished run has "result", its
     Output step's. "values" on a graph ({name: starting text}) are flow values:

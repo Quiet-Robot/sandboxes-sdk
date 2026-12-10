@@ -669,7 +669,7 @@ export interface TerminalOptions extends ApprovalOptions {
  * the sandbox. notify: emails the organization. end: finishes the run, with a
  * result.
  */
-export type GraphNodeKind = "run" | "code" | "model" | "agent" | "branch" | "approval" | "wait" | "team" | "fanout" | "fork" | "judge" | "merge" | "http" | "notify" | "end";
+export type GraphNodeKind = "run" | "code" | "model" | "agent" | "branch" | "approval" | "wait" | "team" | "fanout" | "fork" | "judge" | "merge" | "http" | "notify" | "flow" | "end";
 
 /** A step of a graph. */
 export interface GraphNode {
@@ -756,6 +756,15 @@ export interface GraphNode {
   /** agent: what it should get done. Takes the same {{references}} as a prompt. */
   goal?: string;
   /**
+   * flow ("Use another flow"): a saved flow's id (flw_...) run as this one step, in this run's sandbox,
+   * under its limits and rules. Its Output's result is this step's output. A flow can't use itself; nesting stops at 3 deep.
+   */
+  flow?: string;
+  /** flow: the saved version to run (the newest when left out). */
+  version?: number;
+  /** flow: what the other flow reads as {{trigger}}. Takes {{references}}. */
+  input?: string;
+  /**
    * agent: the tools it may use, by Claude Code's names (Bash, Read, Write, Edit, Grep, Glob and TodoWrite by default). Read, Grep and Glob only read. Opt in to AskUser (asks a person and waits for their answer), WebFetch, WebSearch, Browser (needs the Agent Browser template) and Notify (emails the organization's owners and admins); the web ones run inside the sandbox, so its network rules apply.
    * The old names "shell" (Bash) and "files" (the other five) are still taken. Every command goes through your Policies.
    */
@@ -775,7 +784,7 @@ export interface GraphNode {
    * there (Gmail: gmail_find_emails and gmail_read_email). Each must also be in `apps`.
    */
   appsReadOnly?: string[];
-  /** agent: the most model calls (12 by default, at most 40) and the most model spend in dollars (0.50 by default) before it fails. */
+  /** agent: the most model calls (12 by default, at most 40) and the most model spend in dollars (0.50 by default) before it fails. flow: maxUsd caps what the step may spend (up to 5). */
   maxTurns?: number;
   maxUsd?: number;
   /** agent: a shell check that must exit 0 for the step to pass, like "pytest -q". */
