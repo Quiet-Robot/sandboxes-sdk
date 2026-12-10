@@ -31,6 +31,28 @@ SIZED_NOTE = "kept as a plain label: one variable can't carry several sizes"
 MATRIX_NOTE = "kept as a plain label: a matrix entry"
 LIST_NOTE = "kept as a plain label: one of several labels"
 
+# What a job can ask for that a Quiet Robot runner (the github-runner image: Docker in a rootless jail,
+# no KVM, no sudo unless the connection allows it, an allowlisted network) still can't give. Each row:
+# a code, a pattern for one line of the job, and the sentence shown. Docker itself, services:, container:
+# and Docker actions are not here: they run. Kept in step with docs/GITHUB-RUNNERS.md ("Docker in a job"
+# and the image's left-out list).
+_REGISTRY_HOSTS = r"(?:quay\.io|(?:[\w-]+\.)?gcr\.io|mcr\.microsoft\.com|public\.ecr\.aws|[\w.-]+\.dkr\.ecr\.[\w-]+\.amazonaws\.com|registry\.gitlab\.com|registry\.k8s\.io|[\w-]+\.pkg\.dev)"
+WARNINGS: List[Tuple[str, "re.Pattern[str]", str]] = [
+    ("kvm", re.compile(r"/dev/kvm|enable-kvm|reactivecircus/android-emulator-runner|\bqemu-system-|\bkvm-ok\b"),
+     "needs KVM (hardware virtualization), which runners don't have"),
+    ("privileged", re.compile(r"--privileged|--cap-add|--security-opt|--pid[= ]host|--ipc[= ]host|--userns[= ]host|--device[= ]"),
+     "asks Docker for extra privileges; Docker on a runner runs without them"),
+    ("emulation", re.compile(r"docker/setup-qemu-action|tonistiigi/binfmt|\bqemu-user-static|platforms:\s*.*linux/(?:arm|riscv|ppc|s390)|--platform[= ]linux/(?:arm|riscv|ppc|s390)"),
+     "builds for another CPU through emulation, which needs privileges Docker on a runner doesn't have"),
+    ("registry", re.compile(r"(?:image:|docker://|docker (?:pull|run|create)\b.*?|FROM\s+)\s*['\"]?" + _REGISTRY_HOSTS + r"/"),
+     "pulls an image from a registry that is not on the default allowlist: add its host in the connection's egress settings"),
+    ("service", re.compile(r"\b(?:sudo\s+)?(?:systemctl|service)\s+(?:start|restart|enable)\b|\bservice\s+\S+\s+(?:start|restart)\b"),
+     "starts a system service; nothing runs as a service on a runner. Run it as a services: container"),
+    ("not-installed", re.compile(r"android-actions/|swift-actions/|julia-actions/|haskell-actions/|conda-incubator/setup-miniconda|\bbrew\s+install\b|\bvcpkg\b|\bminikube\b|\bpodman\b|\bbuildah\b|\bskopeo\b|\bpacker\b|\bpulumi\b|\bansible(?:-playbook)?\b|\bbazel(?:isk)?\b|\bandroid\s+sdk\b|\bsdkmanager\b"),
+     "uses something the runner image leaves out (see docs/RUNNER-IMAGE.md): the job has to install it itself"),
+    ("sudo", re.compile(r"(?:^|[\s;&|(])sudo\s"),
+     "uses sudo, which works only when the connection allows it (Runners page, Allow sudo)"),
+]
 Report = Dict[str, List[Dict[str, Any]]]
 
 _LINE = re.compile(r"[^\n]*\n|[^\n]+")
@@ -271,6 +293,21 @@ class _Pass:
         self.edits: Dict[int, List[Tuple[int, int, str]]] = {}
         self.changes: List[Dict[str, Any]] = []
         self.untouched: List[Dict[str, Any]] = []
+        self.warnings: List[Dict[str, Any]] = []
+        self._ours = False
+
+    def warn(self, name: str, start: int, end: int) -> None:
+        """What this job's own lines ask for that a runner still can't give (WARNINGS)."""
+        seen = set()
+        for n in range(start, end):
+            text = self.lines[n]
+            if text.strip().startswith("#"):
+                continue
+            text = re.sub(r"\s#\s.*$", "", text)
+            for code, pattern, message in WARNINGS:
+                if pattern.search(text) and (code, n) not in seen:
+                    seen.add((code, n))
+                    self.warnings.append({"job": name, "line": n + 1, "code": code, "message": message})
 
     def skip(self, job: str, line: int, runs_on: str, reason: str) -> None:
         self.untouched.append({"job": job, "line": line + 1, "runsOn": runs_on, "reason": reason})
@@ -289,6 +326,12 @@ class _Pass:
         self.changes.append(row)
 
     def job(self, name: str, start: int, end: int) -> None:
+        before, self._ours = len(self.changes), False
+        self._job(name, start, end)
+        if len(self.changes) > before or self._ours:
+            self.warn(name, start, end)
+
+    def _job(self, name: str, start: int, end: int) -> None:
         lines = self.lines
         first = _next(lines, start + 1, end)
         if first >= end:
@@ -321,6 +364,8 @@ class _Pass:
             if m:
                 return self.matrix(name, m.group(1), t, strategy, end)
             what, arg = classify(t.value)
+            if what == "ours":
+                self._ours = True
             if what == "skip":
                 self.skip(name, t.line, _shown(tokens, is_list), arg)
             elif what == "rewrite":
@@ -330,6 +375,8 @@ class _Pass:
                     self.change(name, t, arg, False, SIZED_NOTE if self.fallback else None)
             return
         kinds = [classify(t.value) for t in tokens]
+        if any(k[0] == "ours" for k in kinds):
+            self._ours = True
         if any(t.value.strip().lower() == "self-hosted" for t in tokens):
             if not any(k[0] == "ours" for k in kinds):
                 self.skip(name, at, _shown(tokens, True), SELF_HOSTED)
@@ -349,6 +396,8 @@ class _Pass:
             return self.skip(name, expr.line, expr.value, f"{EXPRESSION} (matrix.{key} is not a list this command can read)")
         for t in tokens:
             what, arg = classify(t.value)
+            if what == "ours":
+                self._ours = True
             if what == "skip":
                 self.skip(label, t.line, t.value, arg)
             elif what == "rewrite":
@@ -459,7 +508,7 @@ def migrate_text(text: str, fallback: bool = False) -> Tuple[str, Report]:
         for start, stop, raw in sorted(edits, reverse=True):
             s = s[:start] + raw + s[stop:]
         lines[n] = s
-    return "".join(a + b for a, b in zip(lines, eols)), {"changes": run.changes, "untouched": run.untouched}
+    return "".join(a + b for a, b in zip(lines, eols)), {"changes": run.changes, "untouched": run.untouched, "warnings": run.warnings}
 
 
 def workflow_files(root: Path) -> List[Path]:
@@ -529,6 +578,11 @@ def pull_request_body(results: List[Dict[str, Any]]) -> str:
             out.append(f"`{r['file']}`")
             out.extend(f"- {c['job']}: `{c['old']}` to `{c['new']}`" for c in r["changes"])
             out.append("")
+    warned = [(r["file"], w) for r in results for w in r.get("warnings", [])]
+    if warned:
+        out.append("Still may not run on a Quiet Robot runner (check these jobs after merging):")
+        out.extend(f"- `{f}` {w['job']}, line {w['line']}: {w['message']}" for f, w in warned)
+        out.append("")
     left = [(r["file"], u) for r in results for u in r["untouched"]]
     if left:
         out.append("Not changed:")
@@ -566,6 +620,7 @@ def summary(root: Path, results: List[Dict[str, Any]], wrote: bool, pull_request
         "pullRequest": pull_request,
         "changed": sum(len(r["changes"]) for r in results),
         "untouched": sum(len(r["untouched"]) for r in results),
+        "warnings": sum(len(r.get("warnings", [])) for r in results),
         "files": files,
     }
 
@@ -576,7 +631,7 @@ def render(report: Dict[str, Any]) -> str:
         return f"No workflow files in {Path(report['path']) / '.github' / 'workflows'}."
     out: List[str] = []
     for f in report["files"]:
-        if not (f["changes"] or f["untouched"] or f.get("error")):
+        if not (f["changes"] or f["untouched"] or f.get("warnings") or f.get("error")):
             continue
         out.append(f["file"])
         if f.get("error"):
@@ -584,6 +639,9 @@ def render(report: Dict[str, Any]) -> str:
         for c in f["changes"]:
             note = f" ({c['note']})" if c.get("note") else ""
             out.append(f"  {c['job']}: {c['old']} -> {c['new']}{note}")
+        if f.get("warnings"):
+            out.append("  May not run on a Quiet Robot runner:")
+            out.extend(f"    {w['job']} line {w['line']}: {w['message']}" for w in f["warnings"])
         if f["untouched"]:
             out.append("  Not changed:")
             out.extend(f"    {u['job']}: {u['runsOn']} ({u['reason']})" for u in f["untouched"])

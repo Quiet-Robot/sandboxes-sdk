@@ -101,6 +101,24 @@ runners, `ubuntu-22.04` and `ubuntu-20.04` (pinned to an older Ubuntu),
 self-hosted runners that aren't ours, runner groups, and a `runs-on` set by an
 expression it can't follow.
 
+It also warns about jobs it moved (or found already on `quietrobot`) that ask
+for something a runner can't give, so you check them after the merge, not
+when they fail:
+
+| It sees | It says |
+| --- | --- |
+| `/dev/kvm`, `enable-kvm`, an Android emulator action | needs hardware virtualization, which runners don't have |
+| `--privileged`, `--cap-add`, `--security-opt`, `--device` | asks Docker for privileges; Docker on a runner runs without them |
+| QEMU setup, `--platform linux/arm64` builds | emulated builds need privileges Docker on a runner doesn't have |
+| an image from `quay.io`, `gcr.io`, `mcr.microsoft.com`, `public.ecr.aws` and similar | that registry isn't on the default allowlist: add it in the connection's egress settings |
+| `systemctl start`, `service x start` | nothing runs as a system service; use a `services:` container |
+| Android SDK, Swift, Julia, Haskell, Miniconda, Homebrew, vcpkg, minikube, Podman, Packer, Pulumi, Ansible, Bazel | not in the runner image; the job has to install it |
+| `sudo` | works only when the connection allows sudo |
+
+`services:`, `container:` and Docker actions are not in this list: they run.
+The warnings are in the text, in `--json` (`warnings`) and in the pull
+request's description, and never change a file.
+
 `--pr` makes the branch `chore/quietrobot-runners`, commits the edit, pushes
 it and opens the pull request. It stops before changing anything when `git` or
 `gh` is missing, the folder isn't a git repository, or there are uncommitted

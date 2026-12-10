@@ -304,7 +304,7 @@ def test_other_shapes() -> None:
     assert [(u["runsOn"], u["line"]) for u in report["untouched"]] == [("macos-15", 7)]
     # No jobs, an empty file, and text that isn't a workflow: nothing to do, no error.
     for odd in ("", "name: x\n", "jobs:\n", "- a\n- b\n", "jobs: {}\n", "\ufeffjobs:\n  a:\n    steps: []\n"):
-        assert migrate_text(odd) == (odd, {"changes": [], "untouched": []})
+        assert migrate_text(odd) == (odd, {"changes": [], "untouched": [], "warnings": []})
     # A runs-on under steps or with is not a job's runs-on.
     text = "jobs:\n  a:\n    uses: ./x.yml\n    with:\n      runs-on: ubuntu-latest\n"
     assert migrate_text(text)[0] == text
@@ -491,3 +491,75 @@ def test_pull_request_body_lists_both() -> None:
     assert body.splitlines()[0] == "Moves these jobs to Quiet Robot runners (`runs-on: quietrobot`)."
     assert "- a: `ubuntu-latest` to `quietrobot`" in body
     assert "- `.github/workflows/ci.yml` b: `macos-latest` (macOS runners are not supported yet)" in body
+
+
+WORKFLOW_WITH_LIMITS = """\
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:16
+    container: node:22
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+      - run: sudo apt-get install -y foo
+      - run: docker run --privileged quay.io/foo/bar   # sudo in a comment is not read
+      - run: sudo systemctl start mysql
+      - uses: reactivecircus/android-emulator-runner@v2
+  hosted:
+    runs-on: macos-latest
+    steps:
+      - run: sudo echo hi
+  already:
+    runs-on: quietrobot
+    steps:
+      - run: ls /dev/kvm
+"""
+
+
+def codes(report, job):
+    return sorted((w["line"], w["code"]) for w in report["warnings"] if w["job"] == job)
+
+
+def test_warns_about_what_a_moved_job_still_asks_for() -> None:
+    _, report = migrate_text(WORKFLOW_WITH_LIMITS)
+    assert codes(report, "test") == [
+        (11, "sudo"),
+        (12, "privileged"),
+        (12, "registry"),
+        (13, "service"),
+        (13, "sudo"),
+        (14, "kvm"),
+    ]
+    assert all(w["message"] for w in report["warnings"])
+
+
+def test_docker_services_and_containers_are_not_warned_about() -> None:
+    _, report = migrate_text("jobs:\n  a:\n    runs-on: ubuntu-latest\n    container: node:22\n    services:\n      db:\n        image: postgres:16\n    steps:\n      - run: docker compose up -d\n      - uses: docker/build-push-action@v6\n      - uses: ruby/setup-ruby@v1\n")
+    assert report["warnings"] == []
+
+
+def test_a_job_that_stays_on_githubs_runner_gets_no_warning() -> None:
+    _, report = migrate_text(WORKFLOW_WITH_LIMITS)
+    assert codes(report, "hosted") == []
+
+
+def test_a_job_already_on_our_label_is_still_checked() -> None:
+    _, report = migrate_text(WORKFLOW_WITH_LIMITS)
+    assert codes(report, "already") == [(22, "kvm")]
+
+
+def test_warnings_reach_the_text_the_json_and_the_pull_request(repo, capsys) -> None:
+    (repo / ".github" / "workflows" / "limits.yml").write_text(WORKFLOW_WITH_LIMITS)
+    assert main(["runners", "migrate", str(repo)]) == 0
+    out = capsys.readouterr().out
+    assert "May not run on a Quiet Robot runner:" in out
+    assert "test line 12: asks Docker for extra privileges" in out
+    assert main(["runners", "migrate", str(repo), "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["warnings"] >= 6
+    results = migrate.scan(repo)
+    body = migrate.pull_request_body(results)
+    assert "Still may not run on a Quiet Robot runner" in body and "line 11: uses sudo" in body
