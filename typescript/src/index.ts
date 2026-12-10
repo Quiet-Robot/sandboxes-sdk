@@ -707,8 +707,17 @@ export interface GraphNode {
   /** code: the script, and what runs it ("python" when left out). Exit 0 passes. */
   code?: string;
   lang?: "python" | "node" | "bash";
-  /** approval: what the person is asked, up to 300 characters. Approve follows pass, Deny follows fail. */
+  /** approval (Ask a person): what the person is asked, up to 300 characters. Approve follows pass, Deny follows fail. */
   ask?: string;
+  /**
+   * approval: how the person answers. "approve" (the default): Approve or Deny, and their note is the step's output.
+   * "edit": they see `draft`, may change it, then approve; what they approve is the output.
+   * "answer": their words are the output; with `choices`, each answer follows its own `choice:<label>` arrow.
+   * Deny always follows fail.
+   */
+  reply?: "approve" | "edit" | "answer";
+  /** approval with reply "edit": the text the person edits, up to 8,000 characters, with references like {{steps.<id>.output}}. */
+  draft?: string;
   /** wait: how long to pause, 1 to 604800 seconds (7 days). It waits on the server, and doesn't count toward timeSec. */
   seconds?: number;
   /** wait: instead of seconds, a date and time with its zone, like "2026-12-24T09:00:00-05:00". One already past goes straight on. */

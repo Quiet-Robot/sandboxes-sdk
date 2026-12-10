@@ -458,10 +458,34 @@ def add_secrets_parser(sub, common: argparse.ArgumentParser, fn, limits_args) ->
 # -- approvals --------------------------------------------------------------------
 
 
+_ASK_MARK = "# qr-question "
+
+
+def _held_text(cmd: Any) -> str:
+    """A held command as a person reads it: the command, or for a question (an
+    agent's AskUser, or a flow's Ask a person step) what it asks, its choices
+    and the draft to edit."""
+    cmd = cmd or ""
+    if not cmd.startswith(_ASK_MARK):
+        return f"$ {cmd}"
+    try:
+        j = json.loads(cmd[len(_ASK_MARK):].split("\n")[0])
+    except ValueError:
+        return f"$ {cmd}"
+    out = f"? {j.get('question', '')}"
+    labels = [o.get("label") for o in j.get("options") or [] if isinstance(o, dict) and o.get("label")]
+    if labels:
+        out += "\n  Answers: " + ", ".join(labels)
+    if j.get("reply") == "edit":
+        draft = str(j.get("draft") or "")
+        out += "\n  Draft to check:\n    " + (draft[:400] + ("…" if len(draft) > 400 else "")).replace("\n", "\n    ")
+    return out + "\n  (answer it in the dashboard: qr approvals open)"
+
+
 def _approval_line(e: Dict[str, Any]) -> str:
     who = (e.get("requestedBy") or {}).get("label") or "?"
     reason = (e.get("approval") or {}).get("reason") or ""
-    return f"{e['id']:<24} {e['sandboxId']:<26} {_ago(e.get('createdAt')):<9} {who}\n  {reason}\n  $ {e.get('cmd')}"
+    return f"{e['id']:<24} {e['sandboxId']:<26} {_ago(e.get('createdAt')):<9} {who}\n  {reason}\n  {_held_text(e.get('cmd'))}"
 
 
 def _open(url: str, no_browser: bool) -> None:
@@ -489,7 +513,7 @@ def cmd_approvals(qr: Sandboxes, a: argparse.Namespace) -> int:
     if e.get("status") != "pending_approval":
         _print(a, e, f"{a.id} isn't waiting for approval (it's {e.get('status')}).")
         return 1
-    print(f"$ {e.get('cmd')}\n  {(e.get('approval') or {}).get('reason') or ''}", file=sys.stderr)
+    print(f"{_held_text(e.get('cmd'))}\n  {(e.get('approval') or {}).get('reason') or ''}", file=sys.stderr)
     print(f"Approving and denying happen in the dashboard, signed in as a person. Opening {a.id} there ({action}):", file=sys.stderr)
     _open(qr.approval_url(a.id), a.no_browser)
     if not a.wait:

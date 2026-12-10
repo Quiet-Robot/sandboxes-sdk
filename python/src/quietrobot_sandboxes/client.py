@@ -220,7 +220,8 @@ class Graphs:
     Step kinds: "run" (a shell command, "cmd"), "code" (a script, "code" and
     "lang"), "model" (asks a model with your own key: "prompt", "output",
     "choices"), "branch" (a yes or no check, "cmd" or "question"; "cmd" with
-    "choices" is a Switch), "approval" (waits for a person, "ask"), "wait"
+    "choices" is a Switch), "approval" (Ask a person: "ask", and "reply": "approve", "edit"
+    with a "draft" they change, or "answer", optionally with "choices"), "wait"
     ("seconds" up to 7 days, or "until"), "fanout" ("count" sandboxes, or
     "items": a file listing one item each), "fork" ("lanes": 2 to 10 names),
     "judge" ("metric", "best"), "merge" (waits for every branch into it),
