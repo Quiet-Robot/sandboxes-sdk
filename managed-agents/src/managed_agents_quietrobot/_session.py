@@ -34,6 +34,9 @@ STEP = "claude"
 #: the model's spend is capped by the session's own budget.
 DEFAULT_GUARDS = {"maxLoops": 5, "timeSec": 1800, "budgetUsd": 1.0}
 
+#: The most the step's output holds: the log of finished calls, newest kept.
+OUTPUT_LIMIT = 2000
+
 #: Tool calls refused after a guard stopped the run say this.
 STOPPED = "Quiet Robot stopped this run: {reason}. Don't call any more tools. Tell the user what you did and what is left."
 
@@ -90,6 +93,8 @@ class SessionSandbox:
         #: Where the next bash command runs (a lone `cd` moves it).
         self.cwd = HOME
         self.calls = 0
+        #: One line per finished call ("ok      bash: pytest -q"), shown as the step's output.
+        self.log: List[str] = []
         #: Why the Playground run couldn't be opened, if it couldn't.
         self.problem: Optional[str] = None
         self._closed = False
@@ -163,6 +168,8 @@ class SessionSandbox:
         if not self.run_id:
             return
         body = {"node": STEP, "status": status, "message": message[:500], "sandboxId": self._sbx.id if self._sbx else None}
+        if self.log:
+            body["output"] = self.output()
         try:
             answer = self.client.request("POST", f"/runs/{self.run_id}/steps", body)
         except SandboxesError as e:
@@ -182,6 +189,20 @@ class SessionSandbox:
         self.report("running", what)
         return sbx
 
+    def finish_call(self, outcome: str, what: str) -> None:
+        """After each call: its outcome (ok, failed, refused, ...) goes on the log."""
+        line = f"{outcome:<8}{what}".replace("\n", " ")
+        self.log.append(line if len(line) <= 160 else line[:157] + "...")
+
+    def output(self) -> str:
+        """The log, newest lines kept when it is too long for the step."""
+        lines = list(self.log)
+        text = "\n".join(lines)
+        while len(text) > OUTPUT_LIMIT and len(lines) > 1:
+            lines.pop(0)
+            text = f"({len(self.log) - len(lines)} earlier calls not shown)\n" + "\n".join(lines)
+        return text[-OUTPUT_LIMIT:]
+
     def close(self, error: Optional[BaseException] = None) -> None:
         """When the work ends: the run finishes and the sandbox pauses with its files.
         Safe to call more than once."""
@@ -194,11 +215,13 @@ class SessionSandbox:
             calls = f"{self.calls} tool call{'' if self.calls == 1 else 's'}"
             try:
                 if error is None:
-                    self.client.request("POST", f"/runs/{run_id}/steps", {"node": STEP, "status": "ok", "message": f"Done: {calls}"})
+                    done = {"node": STEP, "status": "ok", "message": f"Done: {calls}", **({"output": self.output()} if self.log else {})}
+                    self.client.request("POST", f"/runs/{run_id}/steps", done)
                     self.client.request("POST", f"/runs/{run_id}/finish", {"status": "done"})
                 else:
                     why = f"{type(error).__name__}: {error}"[:500]
-                    self.client.request("POST", f"/runs/{run_id}/steps", {"node": STEP, "status": "fail", "message": why})
+                    failed = {"node": STEP, "status": "fail", "message": why, **({"output": self.output()} if self.log else {})}
+                    self.client.request("POST", f"/runs/{run_id}/steps", failed)
                     self.client.request("POST", f"/runs/{run_id}/finish", {"status": "failed", "error": why})
             except SandboxesError:
                 pass  # already over: a guard stopped it, or someone cancelled it

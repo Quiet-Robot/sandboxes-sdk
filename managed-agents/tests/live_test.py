@@ -65,6 +65,8 @@ def main() -> int:
         if box.run_id:
             run = qr.request("GET", f"/runs/{box.run_id}")
             ok("run finished", run["status"] == "done", run["status"])
+            out = run["steps"][-1].get("output") or ""
+            ok("call log kept", out.splitlines()[0].startswith("ok      bash: echo hello") and "failed  bash: exit 2" in out, out[:120])
             print(f"     https://quietrobot.ai/app/dashboard/graphs/{box.run_id}")
         ok("cleaned up", len(close_session(session, qr)) == 1)
     return 1 if failed else 0

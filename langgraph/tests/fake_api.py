@@ -291,7 +291,7 @@ class FakeApi:
                 return 409, {"error": {"code": "not_external", "message": "Steps are reported only for an external run"}}
             if run["status"] != "running":
                 return 200, {"step": None, "stop": True, "reason": run.get("stopReason") or f"the run is {run['status']}"}
-            fields = {k: body.get(k) for k in ("label", "sandboxId", "snapshotId", "message", "startedAt", "finishedAt") if body.get(k) is not None}
+            fields = {k: body.get(k) for k in ("label", "sandboxId", "snapshotId", "message", "output", "startedAt", "finishedAt") if body.get(k) is not None}
             steps = run["steps"]
             open_step = next((s for s in reversed(steps) if s["node"] == body["node"] and s["status"] in ("running", "waiting")), None)
             if open_step:

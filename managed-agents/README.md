@@ -69,7 +69,8 @@ Each task, from your message until Claude stops, is one run named `Claude: <sess
 | `Waiting for a person to approve: bash: git push` | A rule held the command. Decide on it in **Approvals**. |
 | `Done: 12 tool calls` | The task finished. The sandbox is paused with its files. |
 
-The worker also logs each run's link.
+Open the step to see its **Output**: one line for each finished call, such as `ok      bash: pytest -q` or
+`denied  bash: git push` (the newest 2,000 characters). The worker also logs each run's link.
 
 ## Approvals
 
@@ -104,7 +105,8 @@ When a guard stops a run, every later tool call in that task tells Claude to sto
 
 ## Good to know
 
-- **One task at a time per worker.** Run more workers to serve more sessions at once.
+- **One task at a time per worker, by default.** `QuietRobotWorker(concurrency=4)` takes four at once, or run
+  more workers.
 - **Each `bash` call starts a new shell.** Variables don't carry over to the next call, but a command that is
   only `cd some/dir` does: later calls run there.
 - **Web search and web fetch** run on Anthropic's servers, not in your sandbox. `1_setup.py` turns them off.
@@ -125,6 +127,7 @@ When a guard stops a run, every later tool call in that task tells Claude to sto
 | `template`, `create` | your account's default | What each session's sandbox is made with. |
 | `guards` | `{"timeSec": 1800, "budgetUsd": 1.0}` | The Playground run's guards. |
 | `playground` | `True` | `False` runs the tools without a Playground run. |
+| `concurrency` | `1` | How many tasks the worker takes at once. |
 | anything else | | Passed to Anthropic's `EnvironmentWorker`, such as `max_idle`. |
 
 To build your own worker, `quietrobot_toolset(SessionSandbox(Sandboxes(), session_id))` returns the six tools

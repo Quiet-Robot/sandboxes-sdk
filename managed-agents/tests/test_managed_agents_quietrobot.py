@@ -232,6 +232,7 @@ def test_closing_finishes_the_run_and_pauses_the_sandbox_and_the_next_message_fi
     run = the_run(api)
     assert run["status"] == "done"
     assert run["steps"][-1]["status"] == "ok" and run["steps"][-1]["message"] == "Done: 2 tool calls"
+    assert run["steps"][-1]["output"] == "ok      write: notes.txt\nok      bash: echo hi"
     (s,) = api.sandboxes.values()
     assert s["status"] == "paused"
 
@@ -272,3 +273,32 @@ def test_the_worker_needs_its_environment(monkeypatch, qr):
     monkeypatch.delenv("ANTHROPIC_ENVIRONMENT_KEY", raising=False)
     with pytest.raises(ValueError, match="ANTHROPIC_ENVIRONMENT_ID"):
         QuietRobotWorker(sandboxes=qr)
+
+
+def test_the_step_output_logs_each_finished_call(api, qr):
+    box, t = toolset(qr)
+    call(t["bash"], command="echo one")
+    refused(t["bash"], command="exit 4")
+    refused(t["read"], file_path="x", view_range=[1])  # bad input: never reached the sandbox
+    call(t["bash"], command="echo three")
+    (step,) = the_run(api)["steps"]
+    assert step["message"] == "bash: echo three", "the message is the call now running"
+    assert step["output"] == "ok      bash: echo one\nfailed  bash: exit 4", "the output is the calls already finished"
+
+
+def test_a_long_log_keeps_the_newest_calls(qr):
+    box = SessionSandbox(qr, "sesn_log")
+    for i in range(100):
+        box.finish_call("ok", f"bash: echo {i} " + "x" * 40)
+    out = box.output()
+    assert len(out) <= 2000
+    assert out.startswith("(") and "earlier calls not shown" in out.splitlines()[0]
+    assert out.endswith("bash: echo 99 " + "x" * 40)
+
+
+def test_concurrency_runs_that_many_workers_each_with_its_own_id(qr):
+    w = QuietRobotWorker(environment_id="env_1", environment_key="sk-ant-oat01-test", sandboxes=qr, concurrency=3, worker_id="box")
+    assert [x._worker_id for x in w.workers] == ["box-0", "box-1", "box-2"]
+    assert w.worker is w.workers[0]
+    with pytest.raises(ValueError):
+        QuietRobotWorker(environment_id="env_1", environment_key="k", sandboxes=qr, concurrency=0)

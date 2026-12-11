@@ -92,22 +92,33 @@ async def _in_thread(fn: Callable[[], T]) -> T:
     return await anyio.to_thread.run_sync(fn, abandon_on_cancel=True)
 
 
-def _governed(name: str, box: SessionSandbox, fn: Callable[[], T]) -> Callable[[], T]:
-    """fn, with the answers Quiet Robot can give turned into tool errors the agent can read."""
+def _governed(name: str, box: SessionSandbox, what: str, fn: Callable[[], T]) -> Callable[[], T]:
+    """fn, with the answers Quiet Robot can give turned into tool errors the agent can read,
+    and its outcome on the run's log."""
 
     def call() -> T:
+        outcome = "failed"
+        started = box.calls
         try:
-            return fn()
+            result = fn()
+            outcome = "ok"
+            return result
         except RunStopped as stop:
+            outcome = "stopped"
             raise ToolError(STOPPED.format(reason=stop)) from stop
         except CommandDeniedError as e:
+            outcome = "denied"
             raise ToolError(REFUSED) from e
         except SandboxesError as e:
             if e.code == "approval_timeout":
+                outcome = "no reply"
                 raise ToolError(NO_DECISION) from e
             if e.status == 404 and name in ("read", "edit"):
                 raise ToolError(f"{name}: no such file") from e
             raise ToolError(f"{name}: {e.message}") from e
+        finally:
+            if outcome != "stopped" and box.calls > started:  # a call that never reached the sandbox isn't logged
+                box.finish_call(outcome, what)
 
     return call
 
@@ -161,7 +172,7 @@ def bash_tool(box: SessionSandbox) -> BetaAsyncFunctionTool[Any]:
                 return "bash session restarted"
         if not command:
             raise ToolError("bash: command is required")
-        return await _in_thread(_governed("bash", box, lambda: run(command, timeout_ms)))
+        return await _in_thread(_governed("bash", box, f"bash: {command}", lambda: run(command, timeout_ms)))
 
     return bash
 
@@ -211,7 +222,7 @@ def read_tool(box: SessionSandbox) -> BetaAsyncFunctionTool[Any]:
     @beta_async_tool(name="read", input_schema=ReadInput)
     async def read(file_path: str, view_range: Optional[List[int]] = None) -> Any:
         """Read a file in the Quiet Robot sandbox."""
-        return await _in_thread(_governed("read", box, lambda: run(file_path, view_range)))
+        return await _in_thread(_governed("read", box, f"read: {file_path}", lambda: run(file_path, view_range)))
 
     return read
 
@@ -225,7 +236,7 @@ def write_tool(box: SessionSandbox) -> BetaAsyncFunctionTool[Any]:
     @beta_async_tool(name="write", input_schema=WriteInput)
     async def write(file_path: str, content: str) -> str:
         """Write a file in the Quiet Robot sandbox, creating parent folders as needed."""
-        return await _in_thread(_governed("write", box, lambda: run(file_path, content)))
+        return await _in_thread(_governed("write", box, f"write: {file_path}", lambda: run(file_path, content)))
 
     return write
 
@@ -255,7 +266,7 @@ def edit_tool(box: SessionSandbox) -> BetaAsyncFunctionTool[Any]:
     @beta_async_tool(name="edit", input_schema=EditInput)
     async def edit(file_path: str, old_string: str, new_string: str, replace_all: Optional[bool] = None) -> str:
         """Replace text in a file in the Quiet Robot sandbox by exact string match."""
-        return await _in_thread(_governed("edit", box, lambda: run(file_path, old_string, new_string, replace_all)))
+        return await _in_thread(_governed("edit", box, f"edit: {file_path}", lambda: run(file_path, old_string, new_string, replace_all)))
 
     return edit
 
@@ -271,7 +282,7 @@ def glob_tool(box: SessionSandbox) -> BetaAsyncFunctionTool[Any]:
     @beta_async_tool(name="glob", input_schema=GlobInput)
     async def glob(pattern: str, path: Optional[str] = None) -> str:
         """List files matching a glob pattern in the Quiet Robot sandbox, newest first."""
-        return await _in_thread(_governed("glob", box, lambda: run(pattern, path)))
+        return await _in_thread(_governed("glob", box, f"glob: {pattern}", lambda: run(pattern, path)))
 
     return glob
 
@@ -292,7 +303,7 @@ def grep_tool(box: SessionSandbox) -> BetaAsyncFunctionTool[Any]:
     @beta_async_tool(name="grep", input_schema=GrepInput)
     async def grep(pattern: str, path: Optional[str] = None) -> str:
         """Search file contents in the Quiet Robot sandbox for a regular expression."""
-        return await _in_thread(_governed("grep", box, lambda: run(pattern, path)))
+        return await _in_thread(_governed("grep", box, f"grep: {pattern}", lambda: run(pattern, path)))
 
     return grep
 
