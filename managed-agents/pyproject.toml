@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "managed-agents-quietrobot"
+dynamic = ["version"]
+description = "Run Claude Managed Agents' tools in Quiet Robot Sandboxes, with approvals and a live view in the Agent Playground"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = [
+    "quietrobot-sandboxes>=0.2.1",
+    "anthropic>=2.20",
+]
+keywords = ["claude", "anthropic", "managed-agents", "sandbox", "ai-agents", "human-in-the-loop", "quietrobot"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Libraries",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.urls]
+Homepage = "https://quietrobot.ai/sandboxes"
+Documentation = "https://quietrobot.ai/docs"
+Source = "https://github.com/Quiet-Robot/sandboxes-sdk/tree/main/managed-agents"
+
+[tool.setuptools.dynamic]
+version = { attr = "managed_agents_quietrobot.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]

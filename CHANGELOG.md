@@ -4,6 +4,13 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Claude Managed Agents
+- New package `managed-agents-quietrobot` (`managed-agents/`): `QuietRobotWorker`, a worker for a Claude
+  Managed Agents self-hosted environment. Claude's `bash`, `read`, `write`, `edit`, `glob` and `grep` run in a
+  Quiet Robot sandbox, one per session, paused between messages and found again by its `claude_session` tag.
+  Approval rules hold commands for a person, and each task shows as a live run in the Agent Playground with
+  its guards. `close_session` deletes a session's sandbox. It has its own version and release tag
+  (`managed-agents-v<version>`).
 ### Flows as YAML
 - Agent Playground flows can be kept in YAML files: the same document as the flow JSON. TypeScript
   `flows.yaml.validate(text)`, `.create(text)`, `.update(id, text)` and `.export(id)`; Python

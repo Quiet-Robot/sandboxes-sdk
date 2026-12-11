@@ -113,6 +113,26 @@ Each release: set `__version__` in `langgraph/src/langgraph_quietrobot/__init__.
 merge, push the tag `langgraph-v<version>` on `main`, then approve the `pypi`
 deployment. The workflow refuses a tag that doesn't match the version.
 
+## The Claude Managed Agents package
+
+`managed-agents-quietrobot` (`managed-agents/`) has its own version and its own
+workflow, `.github/workflows/release-managed-agents.yml`, started by a tag
+`managed-agents-v<version>`.
+
+Once, before its first release:
+
+1. **PyPI**: add a pending trusted publisher for project
+   `managed-agents-quietrobot`, owner `Quiet-Robot`, repository `sandboxes-sdk`,
+   workflow `release-managed-agents.yml`, environment `pypi`.
+2. **Environment**: if Settings → Environments → `pypi` limits which tags
+   may deploy, allow `managed-agents-v*` as well. With no restriction,
+   nothing to do.
+
+Each release: set `__version__` in
+`managed-agents/src/managed_agents_quietrobot/__init__.py`, merge, push the tag
+`managed-agents-v<version>` on `main`, then approve the `pypi` deployment. The
+workflow refuses a tag that doesn't match the version.
+
 ## The n8n nodes
 
 `n8n-nodes-quietrobot` (`n8n/`) has its own version and its own workflow,

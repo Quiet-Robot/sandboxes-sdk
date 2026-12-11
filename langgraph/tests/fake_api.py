@@ -115,7 +115,9 @@ class FakeApi:
         sid = e["sandboxId"]
         self.ran.append((sid, e["cmd"]))
         cwd = self.local(sid, e.get("cwd"))
-        r = subprocess.run(["bash", "-c", e["cmd"]], cwd=cwd, capture_output=True, text=True, env={**os.environ, "HOME": self.dir(sid)})
+        # The command's env, with sandbox paths in it pointed at the sandbox's folder.
+        extra = {k: self.local(sid, v) if v.startswith(HOME) else v for k, v in (e.get("env") or {}).items()}
+        r = subprocess.run(["bash", "-c", e["cmd"]], cwd=cwd, capture_output=True, text=True, env={**os.environ, **extra, "HOME": self.dir(sid)})
         e.update(status="completed", exitCode=r.returncode, stdout=r.stdout, stderr=r.stderr)
 
     def handle(self, method: str, path: str, q: Dict[str, str], raw: bytes) -> "tuple[int, Any]":
@@ -163,7 +165,7 @@ class FakeApi:
             if s["status"] == "destroyed":
                 return 409, {"error": {"code": "not_running", "message": "Sandbox is destroyed"}}
             if rest == ["exec"]:
-                e = {"id": self.id("exe"), "sandboxId": sid, "cmd": body["cmd"], "cwd": body.get("cwd"), "status": "running",
+                e = {"id": self.id("exe"), "sandboxId": sid, "cmd": body["cmd"], "cwd": body.get("cwd"), "env": body.get("env"), "status": "running",
                      "exitCode": None, "stdout": "", "stderr": "", "approval": None}
                 self.executions[e["id"]] = e
                 s["status"] = "running"
