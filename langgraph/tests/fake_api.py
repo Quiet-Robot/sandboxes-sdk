@@ -115,7 +115,9 @@ class FakeApi:
         sid = e["sandboxId"]
         self.ran.append((sid, e["cmd"]))
         cwd = self.local(sid, e.get("cwd"))
-        r = subprocess.run(["bash", "-c", e["cmd"]], cwd=cwd, capture_output=True, text=True, env={**os.environ, "HOME": self.dir(sid)})
+        # The command's env, with sandbox paths in it pointed at the sandbox's folder.
+        extra = {k: self.local(sid, v) if v.startswith(HOME) else v for k, v in (e.get("env") or {}).items()}
+        r = subprocess.run(["bash", "-c", e["cmd"]], cwd=cwd, capture_output=True, text=True, env={**os.environ, **extra, "HOME": self.dir(sid)})
         e.update(status="completed", exitCode=r.returncode, stdout=r.stdout, stderr=r.stderr)
 
     def handle(self, method: str, path: str, q: Dict[str, str], raw: bytes) -> "tuple[int, Any]":
@@ -163,7 +165,7 @@ class FakeApi:
             if s["status"] == "destroyed":
                 return 409, {"error": {"code": "not_running", "message": "Sandbox is destroyed"}}
             if rest == ["exec"]:
-                e = {"id": self.id("exe"), "sandboxId": sid, "cmd": body["cmd"], "cwd": body.get("cwd"), "status": "running",
+                e = {"id": self.id("exe"), "sandboxId": sid, "cmd": body["cmd"], "cwd": body.get("cwd"), "env": body.get("env"), "status": "running",
                      "exitCode": None, "stdout": "", "stderr": "", "approval": None}
                 self.executions[e["id"]] = e
                 s["status"] = "running"
@@ -289,7 +291,7 @@ class FakeApi:
                 return 409, {"error": {"code": "not_external", "message": "Steps are reported only for an external run"}}
             if run["status"] != "running":
                 return 200, {"step": None, "stop": True, "reason": run.get("stopReason") or f"the run is {run['status']}"}
-            fields = {k: body.get(k) for k in ("label", "sandboxId", "snapshotId", "message", "startedAt", "finishedAt") if body.get(k) is not None}
+            fields = {k: body.get(k) for k in ("label", "sandboxId", "snapshotId", "message", "output", "startedAt", "finishedAt") if body.get(k) is not None}
             steps = run["steps"]
             open_step = next((s for s in reversed(steps) if s["node"] == body["node"] and s["status"] in ("running", "waiting")), None)
             if open_step:

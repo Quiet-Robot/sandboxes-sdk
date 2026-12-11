@@ -1,0 +1,72 @@
+# Releases managed-agents-quietrobot (managed-agents/) to PyPI. It has its own version,
+# apart from the SDKs, so it has its own tag and workflow.
+#
+#   Release:  push a tag managed-agents-v<version>, for example managed-agents-v0.1.0
+#   Dry run:  run this workflow by hand from the Actions tab. It builds and
+#             tests the package and publishes nothing.
+#
+# PyPI trusts this workflow (trusted publishing, no token): project
+# managed-agents-quietrobot, owner Quiet-Robot, repository sandboxes-sdk, workflow
+# release-managed-agents.yml, environment pypi. Setup is in RELEASING.md.
+name: Release Claude Managed Agents package
+
+on:
+  push:
+    tags: ["managed-agents-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-managed-agents
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The tag matches the package version
+        if: startsWith(github.ref, 'refs/tags/managed-agents-v')
+        run: |
+          version=$(sed -nE 's/^__version__ = "([^"]+)"/\1/p' managed-agents/src/managed_agents_quietrobot/__init__.py)
+          if [[ "${GITHUB_REF_NAME}" != "managed-agents-v${version}" ]]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} doesn't match the package version ${version}"
+            exit 1
+          fi
+      - name: Build, check and test
+        run: |
+          python -m pip install --quiet build twine
+          python -m build managed-agents --outdir dist
+          python -m twine check --strict dist/*
+          python -m venv /tmp/ma-venv
+          /tmp/ma-venv/bin/pip install --quiet dist/*.whl pytest
+          /tmp/ma-venv/bin/python -m pytest -q managed-agents/tests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: managed-agents-dist
+          path: dist/
+
+  publish-pypi:
+    if: startsWith(github.ref, 'refs/tags/managed-agents-v')
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write # PyPI trusted publishing
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: managed-agents-dist
+          path: dist
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
