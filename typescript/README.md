@@ -191,6 +191,20 @@ is false and `problem` says why. `qr.runs.create` and `qr.graphs.simulate`
 take `{ recipe: id }` or `{ flow: id }` in place of `graph`; `{ template: id }`
 and `qr.graphs.templates()` are the old names for recipes and still work.
 
+An agent is a flow with at least one agent step. `qr.agents.list()` gives
+yours, each with a line on what it does, what it uses (memory, approvals,
+skills, helpers, apps), its last run and `memoryWaiting`, the memory changes
+waiting for a person. The Library is ready-made agents to copy:
+
+```ts
+const library = await qr.agents.library();                       // id, name, purpose, category, needsKey
+const mine = await qr.agents.use("research-assistant", { name: "Research" }); // a new flow
+await qr.flows.run(mine.id);
+```
+
+`qr.agents.libraryAgent(id)` gives one with its graph and guards. A Library
+agent that is a recipe is copied from the recipe, so the flow keeps its id.
+
 #### Flow JSON
 
 A flow as JSON is `{ name, graph, guards, layout }`: the same document the

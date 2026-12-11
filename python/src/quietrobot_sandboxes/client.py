@@ -287,6 +287,44 @@ class Recipes:
         return self._c.request("GET", f"/recipes/{_q(recipe_id)}")
 
 
+class Agents:
+    """Agents: your flows with an agent step, and the Library of ready-made
+    agents to copy. An agent is a flow: open, run and change it with
+    qr.flows."""
+
+    def __init__(self, client: "Sandboxes"):
+        self._c = client
+
+    def list(self) -> List[Json]:
+        """Your flows with an agent step, newest change first. Each is {"id",
+        "name", "recipe", "purpose", "agents", "skills", "helpers", "apps",
+        "approvals", "memory", "memoryWaiting", "lastRun", "runnable",
+        "problem", "createdAt", "updatedAt"}. "memoryWaiting" counts the memory
+        changes waiting for a person (0 when memory is off)."""
+        return self._c.request("GET", "/agents")["agents"]
+
+    def library(self) -> List[Json]:
+        """The Library's ready-made agents, without their graphs: {"id",
+        "name", "purpose", "category", "level", "recipe", "needsKey", "agents",
+        "skills", "helpers", "apps", "approvals", "memory"}. "recipe" is the
+        recipe it is, or None for the Library's own agents."""
+        return self._c.request("GET", "/agents/library")["agents"]
+
+    def library_agent(self, agent_id: str) -> Json:
+        """One Library agent, with its "graph" and "guards"."""
+        return self._c.request("GET", f"/agents/library/{_q(agent_id)}")
+
+    def use(self, agent_id: str, *, name: Optional[str] = None) -> Json:
+        """Copies a Library agent into your flows and returns the new flow:
+        from its recipe when it is one (the flow keeps the recipe's id), else
+        from its graph and guards. name: the flow's name (default the
+        agent's)."""
+        a = self.library_agent(agent_id)
+        if a.get("recipe"):
+            return self._c.request("POST", "/flows", {"recipe": a["recipe"], "name": name or a.get("name")})
+        return self._c.request("POST", "/flows", {"name": name or a.get("name"), "graph": a.get("graph"), "guards": a.get("guards")})
+
+
 class Flows:
     """Flows: graphs saved from the playground's builder or sent here, with
     their guards, layout and versions. A flow is {"id", "name", "graph",
@@ -803,6 +841,8 @@ class Sandboxes:
         self.recipes = Recipes(self)
         #: Saved flows, their versions and runs.
         self.flows = Flows(self)
+        #: Agents: your flows with an agent step, and the Library to copy from.
+        self.agents = Agents(self)
         #: Runs of a graph: create, list, get, cancel, wait, report_step, finish.
         self.runs = Runs(self)
         #: GitHub Actions runner pools.
