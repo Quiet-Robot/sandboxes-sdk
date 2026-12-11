@@ -297,3 +297,34 @@ test("flows.yaml: YAML text goes as it is with Content-Type application/yaml, an
     ["POST", "/flows", "application/yaml", "a: 1.10\n"],
   ]);
 });
+
+test("agents: list, the Library, one Library agent, and use copies it from its recipe or its graph", async () => {
+  const calls = [];
+  const agentGraph = { start: "a", nodes: [{ id: "a", kind: "agent", goal: "Edit the text" }], edges: [] };
+  const agentGuards = { maxLoops: 1, timeSec: 600, budgetUsd: 0.4 };
+  const library = {
+    "writing-editor": { id: "writing-editor", name: "Writing editor", recipe: null },
+    "fix-until-pass": { id: "fix-until-pass", name: "Test fixer", recipe: "fix-until-pass" },
+  };
+  const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  const fetch = async (url, init = {}) => {
+    const path = new URL(url).pathname.replace(/^\/api\/v1/, "");
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    calls.push({ method: init.method, path, body });
+    if (path === "/agents") return json(200, { agents: [{ id: "flw_1", name: "Mine", memory: true, memoryWaiting: 2 }] });
+    if (path === "/agents/library") return json(200, { agents: Object.values(library) });
+    const one = /^\/agents\/library\/([\w-]+)$/.exec(path);
+    if (one) return library[one[1]] ? json(200, { ...library[one[1]], graph: agentGraph, guards: agentGuards }) : json(404, notFound("agent in the Library"));
+    if (path === "/flows" && init.method === "POST") return json(201, { id: "flw_9", name: body.name, recipe: body.recipe ?? null });
+    return json(404, notFound("route"));
+  };
+  const qr = new Sandboxes({ apiKey: "qr_test", baseUrl: "http://fake", fetch });
+  assert.equal((await qr.agents.list())[0].memoryWaiting, 2);
+  assert.deepEqual((await qr.agents.library()).map((a) => a.id), ["writing-editor", "fix-until-pass"]);
+  assert.deepEqual((await qr.agents.libraryAgent("writing-editor")).graph, agentGraph);
+  await qr.agents.use("writing-editor");
+  assert.deepEqual(calls.at(-1).body, { name: "Writing editor", graph: agentGraph, guards: agentGuards });
+  assert.equal((await qr.agents.use("fix-until-pass", { name: "Fixer" })).recipe, "fix-until-pass");
+  assert.deepEqual(calls.at(-1).body, { recipe: "fix-until-pass", name: "Fixer" });
+  await assert.rejects(qr.agents.use("nope"), (e) => e instanceof SandboxesError && e.status === 404);
+});

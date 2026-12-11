@@ -11,6 +11,15 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
   Approval rules hold commands for a person, and each task shows as a live run in the Agent Playground with
   its guards. `close_session` deletes a session's sandbox. It has its own version and release tag
   (`managed-agents-v<version>`).
+
+### Agents and the Library
+- `agents.list()` (Python and TypeScript) gives your flows with an agent step: what each does, what it uses
+  (memory, approvals, skills, helpers, apps), its last run, and `memoryWaiting`, the memory changes waiting for a
+  person. `agents.library()` lists ready-made agents to copy, `library_agent(id)` / `libraryAgent(id)` gives one
+  with its graph, and `agents.use(id, name=...)` copies one into your flows.
+- `qr agents` lists yours; `qr agents library` and `qr agents use ID [--name NAME]`.
+- The MCP server has `list_agents` and `list_agent_library`; `save_flow` takes `agent` to copy a Library agent.
+
 ### Flows as YAML
 - Agent Playground flows can be kept in YAML files: the same document as the flow JSON. TypeScript
   `flows.yaml.validate(text)`, `.create(text)`, `.update(id, text)` and `.export(id)`; Python

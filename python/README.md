@@ -262,6 +262,20 @@ Also `qr.flows.list()`, `qr.flows.get(id)`, `qr.flows.delete(id)`,
 `template="..."` and `qr.graphs.templates()` are the old names for recipes and
 still work.
 
+An agent is a flow with at least one agent step. `qr.agents.list()` gives
+yours, each with a line on what it does, what it uses (memory, approvals,
+skills, helpers, apps), its last run and `"memoryWaiting"`, the memory changes
+waiting for a person. The Library is ready-made agents to copy:
+
+```python
+library = qr.agents.library()                        # id, name, purpose, category, needsKey
+mine = qr.agents.use("research-assistant", name="Research")  # a new flow
+qr.flows.run(mine["id"])
+```
+
+`qr.agents.library_agent(id)` gives one with its graph and guards. A Library
+agent that is a recipe is copied from the recipe, so the flow keeps its id.
+
 Flow JSON is `{"name", "graph", "guards", "layout"}`, the same document the
 Playground's JSON editor shows:
 
@@ -294,6 +308,8 @@ qr.flows.run(d["flowId"])
 
 ```sh
 qr recipes list
+qr agents library                              # ready-made agents; qr agents: yours
+qr agents use research-assistant               # copy one into your flows
 qr flows draft "every Monday, summarize last week's issues"   # a flow from plain words, saved
 qr flows export flw_123 -o flow.json           # edit it, then
 qr flows validate flow.json                    # exits 1 with the problems when it wouldn't run
