@@ -1075,8 +1075,7 @@ class Sandboxes:
         traffic leaves from, or the "timezone", "locale" and "screen" you give.
         Left out, "browser-agent" starts as Chrome and "browser" as the light build;
         {"mode": "light"} starts fastest.
-        {"residential": "de"} sends its traffic out through a home internet connection
-        in that country ($12 per GB, Pay as you go). {"signed": True} signs its https requests with Quiet Robot's agent identity
+        {"signed": True} signs its https requests with Quiet Robot's agent identity
         (Web Bot Auth), so sites that check can tell it's a known agent.
         """
         o = dict(locals())
