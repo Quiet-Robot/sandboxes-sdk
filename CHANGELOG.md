@@ -2,7 +2,7 @@
 
 Every package in this repository ships at one version (see [RELEASING.md](RELEASING.md)).
 
-## Unreleased
+## 0.5.0
 
 ### Claude Managed Agents
 - New package `managed-agents-quietrobot` (`managed-agents/`): `QuietRobotWorker`, a worker for a Claude
