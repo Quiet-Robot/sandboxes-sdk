@@ -20,6 +20,31 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 - `qr agents` lists yours; `qr agents library` and `qr agents use ID [--name NAME]`.
 - The MCP server has `list_agents` and `list_agent_library`; `save_flow` takes `agent` to copy a Library agent.
 
+### GitHub runners: idle runners, and a way back
+- A runner job's `status` can be `idle`: not a job but a runner that was started and got no job (its job ran on
+  another runner or was withdrawn). It has no error and isn't counted as a job. The summary has `idleRunners`,
+  and its `jobs` no longer counts them. `qr runners jobs` shows such a row as `idle runner`, and
+  `qr runners savings` says how many there were. TypeScript's `GitHubRunnerJob` and `GitHubRunnerSummary` and
+  the Python docstrings say the same.
+- The [runners guide](runners/README.md) documents `runs-on: ${{ vars.CI_RUNS_ON || 'quietrobot' }}`: setting
+  the repository or organization variable `CI_RUNS_ON` to `ubuntu-latest` moves every such job back to GitHub's
+  runners at once.
+
+### GitHub runners: where the wait went, and why a job is queued
+- A runner job has `wait` (seconds queued, booting, registering and waiting for GitHub to hand over the job),
+  `queue` (why a queued job has no runner yet), `steps`, `peaks`, `rightSize` and `kept`. The summary has
+  `p95StartSec`, `startSplit`, and spend `byRepo` and `byWorkflow`. `qr runners jobs` prints the wait's parts or
+  the queue reason under each job; `qr runners savings` adds the 95th percentile and the spend by workflow.
+  All are optional in TypeScript: an API that doesn't report them yet leaves them out.
+
+### Move a repository's workflows to our runners
+- `qr runners migrate [PATH]` reads a repository's `.github/workflows` files and changes `runs-on: ubuntu-latest`
+  and `ubuntu-24.04` to `quietrobot`, and larger-runner labels such as `ubuntu-latest-4-cores` to
+  `quietrobot-performance-4cpu`. It shows what would change and writes nothing unless you pass `--write`, or
+  `--pr` to open a pull request with your own `git` and `gh`. Only the labels change: comments, quotes and line
+  endings stay. macOS, Windows, Arm, older Ubuntu, self-hosted and expression jobs are listed and left alone.
+  `--fallback` writes `runs-on: ${{ vars.CI_RUNS_ON || 'quietrobot' }}`. It needs no API key.
+
 ### Flows as YAML
 - Agent Playground flows can be kept in YAML files: the same document as the flow JSON. TypeScript
   `flows.yaml.validate(text)`, `.create(text)`, `.update(id, text)` and `.export(id)`; Python

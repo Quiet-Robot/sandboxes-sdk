@@ -75,6 +75,61 @@ GitHub sends a ping; the pool's `lastEventAt` shows it arrived.
 
 Put `runs-on: quietrobot` in a job. That's it.
 
+## Move a repository's workflows
+
+`qr runners migrate` reads the workflow files in `.github/workflows` and
+changes the `runs-on` labels it knows. It needs no API key.
+
+```bash
+qr runners migrate            # show what would change; nothing is written
+qr runners migrate --write    # edit the files in place
+qr runners migrate --pr       # edit, then open a pull request with your own git and gh
+```
+
+Give it a folder to work on another checkout: `qr runners migrate ../app`.
+
+| `runs-on` | Becomes |
+| --- | --- |
+| `ubuntu-latest`, `ubuntu-24.04` | `quietrobot` |
+| `ubuntu-latest-4-cores`, `ubuntu-24.04-8-cores` and the like (2, 4, 8 or 16 cores) | `quietrobot-performance-4cpu`, `quietrobot-performance-8cpu`, ... |
+
+Only the label changes: comments, quotes, indentation and line endings stay
+as they were. When a job has `runs-on: ${{ matrix.os }}` and the matrix lists
+its systems, the Ubuntu entries in that list change and the others stay.
+
+Jobs it leaves alone are listed with the reason: macOS, Windows and Arm
+runners, `ubuntu-22.04` and `ubuntu-20.04` (pinned to an older Ubuntu),
+self-hosted runners that aren't ours, runner groups, and a `runs-on` set by an
+expression it can't follow.
+
+`--pr` makes the branch `chore/quietrobot-runners`, commits the edit, pushes
+it and opens the pull request. It stops before changing anything when `git` or
+`gh` is missing, the folder isn't a git repository, or there are uncommitted
+changes. `--json` prints the report for a script.
+
+`--fallback` writes `runs-on: ${{ vars.CI_RUNS_ON || 'quietrobot' }}` in place
+of the bare label, so a variable can move the jobs back to GitHub's runners.
+Jobs with a size (`quietrobot-performance-4cpu`) and matrix entries keep the
+plain label, because one variable can't carry several sizes; the report says
+which.
+
+## Keep a way back
+
+Write the label through a variable, and one setting moves the jobs back to
+GitHub's runners with no pull request:
+
+```yaml
+jobs:
+  test:
+    runs-on: ${{ vars.CI_RUNS_ON || 'quietrobot' }}
+```
+
+With no variable set, the job runs on `quietrobot`. Set the repository or
+organization variable `CI_RUNS_ON` to `ubuntu-latest` (**Settings → Secrets
+and variables → Actions → Variables**) and every job written this way runs on
+GitHub's runners from its next run. Delete the variable to come back.
+`qr runners migrate --fallback` writes this form for you.
+
 ## See what it cost
 
 ```bash
@@ -84,6 +139,10 @@ qr runners jobs --limit 20
 
 Or `qr.githubRunners.summary()` / `qr.github_runners.summary()` in the SDKs,
 and the `github_runners_report` tool in the MCP server.
+
+A row with the status `idle` is not a job: it is a runner that was started and
+got no job, because its job ran on another runner or was withdrawn. It has no
+error and isn't counted as a job; the summary counts these in `idleRunners`.
 
 ## Sizes
 

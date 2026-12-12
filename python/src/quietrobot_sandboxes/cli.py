@@ -37,10 +37,11 @@ import shlex
 import sys
 import tarfile
 import threading
+from pathlib import Path
 from typing import Any, List, Optional
 
 from . import __version__
-from . import _cli_account
+from . import _cli_account, migrate
 from .client import Channels, CommandDeniedError, Sandbox, Sandboxes, SandboxesError
 
 
@@ -699,6 +700,58 @@ def _usd(n: Any) -> str:
     return "-" if n is None else f"${n:.4f}" if n < 1 else f"${n:.2f}"
 
 
+def cmd_runners_migrate(a: argparse.Namespace) -> int:
+    """Points a repository's workflows at our runners. Reads and edits local files; no API key, no API call."""
+    root = Path(a.path)
+    if not root.is_dir():
+        print(f"qr runners migrate: {a.path} isn't a folder", file=sys.stderr)
+        return 2
+    try:
+        if a.pr:
+            migrate.check_pull_request(root)
+        results = migrate.scan(root, fallback=a.fallback)
+        changed = any("text" in r for r in results)
+        url = None
+        if a.pr and changed:
+            url = migrate.open_pull_request(root, results)
+        elif a.write and changed:
+            migrate.write(root, results)
+    except migrate.MigrateError as err:
+        print(f"qr runners migrate: {err}", file=sys.stderr)
+        return 1
+    report = migrate.summary(root, results, wrote=bool(changed and (a.write or a.pr)), pull_request=url)
+    _print(a, report, migrate.render(report))
+    return 0
+
+
+def _runner_job_name(j: Any) -> str:
+    """A job's name for the list. An idle row is a runner that got no job, not a job."""
+    if j.get("status") == "idle":
+        return "idle runner"
+    return j.get("jobName") or str(j.get("githubJobId") or "-")
+
+
+def _runner_job_note(j: Any) -> str:
+    """What else a job's line says: where its wait went, or why it is still queued."""
+    q = j.get("queue")
+    if q:
+        return f"\n    {q.get('message') or q.get('reason')}"
+    w = j.get("wait") or {}
+    if w.get("totalSec") is None:
+        return ""
+    parts = [("warm" if w.get("warm") else "boot", w.get("bootSec")), ("register", w.get("registerSec")), ("pickup", w.get("pickupSec"))]
+    split = ", ".join(f"{n} {v} s" for n, v in parts if v is not None)
+    return f"  wait {w['totalSec']} s" + (f" ({split})" if split else "")
+
+
+def _runner_spend(s: Any) -> str:
+    """The summary's spend by workflow, largest first; empty when the API doesn't report it."""
+    rows = (s.get("byWorkflow") or [])[:10]
+    if not rows:
+        return ""
+    return "\nBy workflow:\n" + "\n".join(f"  {r['repo']:<28} {(r.get('workflow') or '-')[:28]:<28} {r['jobs']:>5} jobs  {_usd(r['costUsd'])}" for r in rows)
+
+
 def cmd_runners(qr: Sandboxes, a: argparse.Namespace) -> int:
     """GitHub Actions runners: connections, recent jobs with their cost, savings, and the app install link."""
     gr = qr.github_runners
@@ -713,8 +766,8 @@ def cmd_runners(qr: Sandboxes, a: argparse.Namespace) -> int:
     elif a.action == "jobs":
         rows = gr.jobs(limit=a.limit, repo=a.repo, status=a.status)
         text = "\n".join(
-            f"{j['repo']:<28} {(j.get('jobName') or str(j['githubJobId']))[:28]:<28} {j['status']:<9} {j['cpus']} vCPU "
-            f"cost {_usd(j.get('costUsd')):<9} github {_usd(j.get('githubUsd'))}"
+            f"{j['repo']:<28} {_runner_job_name(j)[:28]:<28} {j['status']:<9} {j['cpus']} vCPU "
+            f"cost {_usd(j.get('costUsd')):<9} github {_usd(j.get('githubUsd'))}{_runner_job_note(j)}"
             for j in rows
         )
         _print(a, rows, text or "No jobs yet. Put runs-on: quietrobot in a workflow.")
@@ -722,12 +775,19 @@ def cmd_runners(qr: Sandboxes, a: argparse.Namespace) -> int:
         s = gr.summary(days=a.days)
         pct = f" ({s['savedPct']}% less)" if s.get("savedPct") is not None else ""
         wait = f"{s['medianStartSec']} s" if s.get("medianStartSec") is not None else "-"
+        if s.get("p95StartSec") is not None:
+            wait += f", 95th percentile {s['p95StartSec']} s"
+        split = s.get("startSplit") or {}
+        if split.get("bootSec") is not None:
+            wait += f" (boot {split['bootSec']} s, pickup {split.get('pickupSec', '-')} s)"
+        idle = s.get("idleRunners")
+        idle_line = f"\n{idle} runner{'s' if idle != 1 else ''} started and got no job (not counted as jobs)." if idle else ""
         _print(
             a,
             s,
             f"Last {s['days']} days: {s['jobs']} jobs, {s['minutes']} sandbox minutes, {_usd(s['costUsd'])}.\n"
             f"GitHub-hosted runners would have charged {_usd(s['githubUsd'])} for the same jobs: saved {_usd(s['savedUsd'])}{pct}.\n"
-            f"Median wait to start: {wait}.",
+            f"Median wait to start: {wait}.{idle_line}{_runner_spend(s)}",
         )
     elif a.action == "app":
         r = gr.app()
@@ -1660,16 +1720,30 @@ def parser() -> argparse.ArgumentParser:
     ck.add_argument("seq", type=int)
     cha.add_parser("delete", parents=[common], help="delete a channel and its messages").add_argument("name")
 
-    rup = sub.add_parser("runners", aliases=["runner"], help="GitHub Actions runners: list connections, jobs with cost, savings vs GitHub-hosted, app (the install link)")
+    rup = sub.add_parser("runners", aliases=["runner"], help="GitHub Actions runners: list connections, jobs with cost, savings vs GitHub-hosted, app (the install link), migrate (move a repository's workflows to them)")
     rup.set_defaults(fn=cmd_runners)
     rua = rup.add_subparsers(dest="action", required=True)
     rua.add_parser("list", aliases=["ls"], parents=[common], help="connected GitHub accounts and repositories")
     rj = rua.add_parser("jobs", parents=[common], help="recent jobs, newest first, with cost and GitHub's price for the same")
     rj.add_argument("--limit", type=int, help="how many jobs (up to 200)")
     rj.add_argument("--repo", help="only one repository, owner/name")
-    rj.add_argument("--status", help="only one status, such as done, failed or skipped")
+    rj.add_argument("--status", help="only one status, such as done, failed, skipped or idle (a runner that got no job)")
     rua.add_parser("savings", parents=[common], help="spend, GitHub-hosted price for the same jobs, and the median wait").add_argument("--days", type=int)
     rua.add_parser("app", parents=[common], help="the link that installs the GitHub App, and what's connected")
+    rm = rua.add_parser(
+        "migrate",
+        parents=[common],
+        help="change a repository's workflows from ubuntu-latest to quietrobot; shows what would change unless --write or --pr (needs no API key)",
+    )
+    rm.add_argument("path", nargs="?", default=".", help="the repository's folder (default: the current one); its .github/workflows files are read")
+    rm.add_argument("--write", action="store_true", help="edit the workflow files in place (without it, nothing is written)")
+    rm.add_argument("--pr", action="store_true", help="edit the files, then open a pull request from the branch chore/quietrobot-runners with your own git and gh")
+    rm.add_argument(
+        "--fallback",
+        action="store_true",
+        help="write runs-on: ${{ vars.CI_RUNS_ON || 'quietrobot' }}, so setting the variable CI_RUNS_ON to ubuntu-latest moves the jobs back",
+    )
+    rm.set_defaults(account=cmd_runners_migrate)
 
     def limits_args(sl: argparse.ArgumentParser) -> None:
         sl.add_argument("name")

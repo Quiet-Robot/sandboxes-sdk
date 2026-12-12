@@ -225,3 +225,50 @@ def test_ask_for_help() -> None:
     qr.request = lambda m, p, b=None, **_: (calls.append((m, p, b)), {"id": "hlp_1", "status": "cancelled"})[1]  # type: ignore[method-assign]
     sbx.finish_help("hlp_1", cancel=True)
     assert calls == [("POST", "/sandboxes/sbx_1/browser-help/hlp_1/done", {"cancel": True})]
+
+
+def runners_cli(capsys: Any, action: str, jobs: List[Any], summary: Any) -> str:
+    """Runs qr runners <action> against canned answers and returns what it printed."""
+    import argparse
+
+    from quietrobot_sandboxes.cli import cmd_runners
+
+    class Runners:
+        def jobs(self, **_: Any) -> List[Any]:
+            return jobs
+
+        def summary(self, **_: Any) -> Any:
+            return summary
+
+    class Client:
+        github_runners = Runners()
+
+    a = argparse.Namespace(action=action, json=False, limit=None, repo=None, status=None, days=None)
+    assert cmd_runners(Client(), a) == 0  # type: ignore[arg-type]
+    return capsys.readouterr().out
+
+
+SUMMARY = {"days": 30, "jobs": 12, "minutes": 40, "costUsd": 0.5, "githubUsd": 1.5, "savedUsd": 1.0, "savedPct": 67, "medianStartSec": 4}
+
+
+def test_runners_jobs_shows_an_idle_runner_as_one(capsys: Any) -> None:
+    jobs = [
+        {"repo": "acme/app", "jobName": "test", "githubJobId": 7, "status": "done", "cpus": 2, "costUsd": 0.01, "githubUsd": 0.02},
+        {"repo": "acme/app", "jobName": None, "githubJobId": None, "status": "idle", "cpus": 2, "costUsd": 0.001, "githubUsd": None, "error": None},
+        {"repo": "acme/app", "jobName": "left over", "githubJobId": 9, "status": "idle", "cpus": 2, "costUsd": None, "githubUsd": None},
+    ]
+    lines = runners_cli(capsys, "jobs", jobs, SUMMARY).splitlines()
+    assert lines[0].split()[:3] == ["acme/app", "test", "done"]
+    for line in lines[1:]:
+        assert line.split()[:4] == ["acme/app", "idle", "runner", "idle"]
+    assert "left over" not in lines[2] and "None" not in "".join(lines)
+
+
+def test_runners_savings_mentions_idle_runners_only_when_there_are_some(capsys: Any) -> None:
+    # An API that doesn't send the field yet, and one that sends zero: no line about them.
+    for summary in (SUMMARY, {**SUMMARY, "idleRunners": 0}):
+        out = runners_cli(capsys, "savings", [], summary)
+        assert out.startswith("Last 30 days: 12 jobs, 40 sandbox minutes, $0.5000.") and out.rstrip().endswith("Median wait to start: 4 s.")
+        assert "no job" not in out
+    assert runners_cli(capsys, "savings", [], {**SUMMARY, "idleRunners": 3}).rstrip().endswith("3 runners started and got no job (not counted as jobs).")
+    assert "1 runner started and got no job" in runners_cli(capsys, "savings", [], {**SUMMARY, "idleRunners": 1})

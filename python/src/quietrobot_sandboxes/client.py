@@ -621,12 +621,15 @@ class GitHubRunners:
 
     def jobs(self, *, limit: Optional[int] = None, pool: Optional[str] = None, repo: Optional[str] = None, status: Optional[str] = None) -> List[Json]:
         """Jobs across every pool, newest first, each with waitSec, billedSec, costUsd and
-        githubUsd (a GitHub-hosted runner with the same core count, rounded up to the minute)."""
+        githubUsd (a GitHub-hosted runner with the same core count, rounded up to the minute).
+        A row whose status is "idle" is not a job but a runner that was started and got no job
+        (its job ran on another runner or was withdrawn): it has no error and isn't counted as a job."""
         q = {k: v for k, v in {"limit": limit, "pool": pool, "repo": repo, "status": status}.items() if v is not None}
         return self._c.request("GET", "/github-runners/jobs" + (f"?{urllib.parse.urlencode(q)}" if q else ""))["jobs"]
 
     def summary(self, days: Optional[int] = None) -> Json:
-        """The last days (default 30): jobs, minutes, costUsd, githubUsd, savedUsd, savedPct, medianStartSec."""
+        """The last days (default 30): jobs, minutes, costUsd, githubUsd, savedUsd, savedPct, medianStartSec,
+        and idleRunners (runners that were started and got no job; jobs doesn't count them)."""
         return self._c.request("GET", "/github-runners/summary" + (f"?days={int(days)}" if days else ""))
 
     def app(self) -> Json:
