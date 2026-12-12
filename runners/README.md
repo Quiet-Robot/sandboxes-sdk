@@ -108,8 +108,8 @@ on file; without one, the allowlist below). Private networks, the host and
 other sandboxes stay blocked. To restrict outbound, set `egress.mode` to
 `allowlist`: runners then reach GitHub (including Actions logs, artifacts and
 caches), GitHub's container registry, the common package sites (PyPI, npm,
-Debian) and the hosts you add. Pull requests from forks always get the
-allowlist. Restrict outbound:
+Debian) and the hosts you add. Pull requests from forks get the pool's
+setting, as on GitHub. Restrict outbound:
 
 ```bash
 curl -X PATCH https://api.quietrobot.ai/api/v1/github-runners/ghr_... \
