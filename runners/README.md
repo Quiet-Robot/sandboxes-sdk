@@ -103,9 +103,13 @@ doesn't have are left for your other runners.
 
 ## Network
 
-Runners can reach GitHub (including Actions logs, artifacts and caches),
-GitHub's container registry, and the common package sites (PyPI, npm, Debian).
-Add what your jobs need on top:
+Like GitHub's own runners, a pool has **open internet** by default (with a card
+on file; without one, the allowlist below). Private networks, the host and
+other sandboxes stay blocked. To restrict outbound, set `egress.mode` to
+`allowlist`: runners then reach GitHub (including Actions logs, artifacts and
+caches), GitHub's container registry, the common package sites (PyPI, npm,
+Debian) and the hosts you add. Pull requests from forks always get the
+allowlist. Restrict outbound:
 
 ```bash
 curl -X PATCH https://api.quietrobot.ai/api/v1/github-runners/ghr_... \
@@ -113,7 +117,7 @@ curl -X PATCH https://api.quietrobot.ai/api/v1/github-runners/ghr_... \
   -d '{"egress": {"mode": "allowlist", "allow": ["crates.io", "*.crates.io", "proxy.golang.org"]}}'
 ```
 
-Or add the recommended hosts in one go: Sigstore's trust root (attestations),
+With outbound restricted, add the recommended hosts in one go: Sigstore's trust root (attestations),
 Git LFS storage, where setup-node, setup-go, uv and mise fetch a version, and
 the Go, Yarn and Rust registries. They join the pool's own list, so each one
 shows on the Runners page and can be removed:

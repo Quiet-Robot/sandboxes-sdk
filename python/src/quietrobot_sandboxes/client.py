@@ -533,7 +533,7 @@ class GitHubRunners:
         return self._c.request("GET", "/github-runners/summary" + (f"?days={int(days)}" if days else ""))
 
     def hosts(self) -> Json:
-        """Hosts a runner reaches on an allowlist pool: builtIn, withSudo, and recommended
+        """Hosts a runner reaches on a pool that restricts outbound (mode allowlist): builtIn, withSudo, and recommended
         (hosts and groups). Add the preset with update(pool_id, egress={"preset": "recommended"})."""
         return self._c.request("GET", "/github-runners/hosts")
 
