@@ -676,7 +676,7 @@ export interface TerminalOptions extends ApprovalOptions {
  * the sandbox. notify: emails the organization. end: finishes the run, with a
  * result.
  */
-export type GraphNodeKind = "run" | "code" | "model" | "agent" | "branch" | "approval" | "wait" | "team" | "fanout" | "fork" | "judge" | "merge" | "http" | "notify" | "end";
+export type GraphNodeKind = "run" | "code" | "model" | "agent" | "branch" | "approval" | "wait" | "team" | "fanout" | "fork" | "judge" | "merge" | "http" | "notify" | "flow" | "end";
 
 /** A step of a graph. */
 export interface GraphNode {
@@ -714,8 +714,17 @@ export interface GraphNode {
   /** code: the script, and what runs it ("python" when left out). Exit 0 passes. */
   code?: string;
   lang?: "python" | "node" | "bash";
-  /** approval: what the person is asked, up to 300 characters. Approve follows pass, Deny follows fail. */
+  /** approval (Ask a person): what the person is asked, up to 300 characters. Approve follows pass, Deny follows fail. */
   ask?: string;
+  /**
+   * approval: how the person answers. "approve" (the default): Approve or Deny, and their note is the step's output.
+   * "edit": they see `draft`, may change it, then approve; what they approve is the output.
+   * "answer": their words are the output; with `choices`, each answer follows its own `choice:<label>` arrow.
+   * Deny always follows fail.
+   */
+  reply?: "approve" | "edit" | "answer";
+  /** approval with reply "edit": the text the person edits, up to 8,000 characters, with references like {{steps.<id>.output}}. */
+  draft?: string;
   /** wait: how long to pause, 1 to 604800 seconds (7 days). It waits on the server, and doesn't count toward timeSec. */
   seconds?: number;
   /** wait: instead of seconds, a date and time with its zone, like "2026-12-24T09:00:00-05:00". One already past goes straight on. */
@@ -732,6 +741,11 @@ export interface GraphNode {
   model?: string;
   key?: string;
   /** model: where the reply is written in the sandbox. */
+  /**
+   * Flow values this step sets when it passes, {name: text} (up to 10, each up to 4,000 characters), with
+   * references like {{steps.<id>.output}} filled in. Names must be in graph.values. Not on end (Output) steps.
+   */
+  set?: Record<string, string>;
   out?: string;
   /** model, output "text": a regular expression the reply must match to pass. */
   expect?: string;
@@ -748,6 +762,15 @@ export interface GraphNode {
   choiceOdds?: number[];
   /** agent: what it should get done. Takes the same {{references}} as a prompt. */
   goal?: string;
+  /**
+   * flow ("Use another flow"): a saved flow's id (flw_...) run as this one step, in this run's sandbox,
+   * under its limits and rules. Its Output's result is this step's output. A flow can't use itself; nesting stops at 3 deep.
+   */
+  flow?: string;
+  /** flow: the saved version to run (the newest when left out). */
+  version?: number;
+  /** flow: what the other flow reads as {{trigger}}. Takes {{references}}. */
+  input?: string;
   /**
    * agent: the tools it may use, by Claude Code's names (Bash, Read, Write, Edit, Grep, Glob and TodoWrite by default). Read, Grep and Glob only read. Opt in to AskUser (asks a person and waits for their answer), WebFetch, WebSearch, Browser (needs the Agent Browser template) and Notify (emails the organization's owners and admins); the web ones run inside the sandbox, so its network rules apply.
    * The old names "shell" (Bash) and "files" (the other five) are still taken. Every command goes through your Policies.
@@ -768,7 +791,15 @@ export interface GraphNode {
    * there (Gmail: gmail_find_emails and gmail_read_email). Each must also be in `apps`.
    */
   appsReadOnly?: string[];
-  /** agent: the most model calls (12 by default, at most 40) and the most model spend in dollars (0.50 by default) before it fails. */
+  /**
+   * agent: up to 4 helper agents it hands a self-contained piece of work to with its Task tool. Each works in the
+   * same sandbox under the same rules and approvals, one task at a time; its report comes back as the Task result.
+   * What helpers spend counts toward this step's maxUsd.
+   */
+  subagents?: Subagent[];
+  /** agent: names from the flow's `skills` it may load with its Skill tool. */
+  skills?: string[];
+  /** agent: the most model calls (12 by default, at most 40) and the most model spend in dollars (0.50 by default) before it fails. flow: maxUsd caps what the step may spend (up to 5). */
   maxTurns?: number;
   maxUsd?: number;
   /** agent: a shell check that must exit 0 for the step to pass, like "pytest -q". */
@@ -790,6 +821,10 @@ export interface GraphNode {
   retries?: number;
   /** With retries: seconds before trying again (10 by default), doubling each time, at most 600. */
   retryDelaySec?: number;
+  /** Any step two or more arrows reach: true waits until every branch leading here has finished, then runs once ("Wait for all of them" in the builder, the same as a merge step). */
+  waitForAll?: boolean;
+  /** Claude model and agent steps: another Claude model that answers when model is busy (429), down (5xx), not found or slow, at its own prices. "none" turns the flow's backupModel off here. */
+  backupModel?: string;
   /** fork: the lanes to make, 2 to 10 names like ["A", "B", "C"], one copy of the sandbox each. */
   lanes?: string[];
   /** fanout: how many sandboxes (2 to 100), each with QR_INDEX and QR_COUNT set. With items: the most items it takes (10 by default). */
@@ -924,10 +959,45 @@ export interface NamedSandbox extends GraphSandbox {
   y?: number;
 }
 
+/** A helper agent on an agent step (GraphNode.subagents). */
+export interface Subagent {
+  /** What the lead calls it by: lowercase letters, digits and -, like "researcher". */
+  name: string;
+  /** When the lead should use it, in a sentence. */
+  description: string;
+  /** How it works: its own instructions, before the task the lead hands it. Takes {{references}}. */
+  instructions: string;
+  /** Its tools (the lead's without AskUser and Notify by default) and model (the lead's by default). */
+  tools?: string[];
+  model?: string;
+  /** Its turns (8 by default) and spend in dollars (0.25 by default) per task; never more than the lead has left. */
+  maxTurns?: number;
+  maxUsd?: number;
+  /** Skills it may load (names from the flow's `skills`). */
+  skills?: string[];
+}
+
+/** A reusable skill the flow's agents may load (Graph.skills). */
+export interface Skill {
+  /** Lowercase letters, digits and -, like "release-notes". */
+  name: string;
+  /** When to use it: an agent sees only this until it loads the skill. */
+  description: string;
+  /** What the agent reads when it loads the skill, like a SKILL.md. */
+  instructions: string;
+  /** Files that come with it (path to text, up to 64 KB in all), written to .skills/<name>/ when it is loaded. */
+  files?: Record<string, string>;
+}
+
 export interface Graph {
   name?: string;
   /** The sandbox template the run starts from ("base" by default). */
   template?: string;
+  /**
+   * Flow values: named text the whole flow shares, {name: starting text} (up to 20; names are 1 to 32 lowercase
+   * letters, digits and _, starting with a letter). Steps set them with `set` and read them as {{values.<name>}}.
+   */
+  values?: Record<string, string>;
   /** The size, region, variables, volumes and snapshot of the run's sandboxes, and whether the main one is kept. */
   sandbox?: GraphSandbox;
   /** Up to 10 more sandboxes in the same run, by name, each with its own settings. */
@@ -939,11 +1009,17 @@ export interface Graph {
   rewindTo?: string;
   /** Saved secrets the run's sandboxes may use (a model step's key goes here). */
   secrets?: string[];
+  /** Reusable skills the flow's agents may load with their Skill tool. */
+  skills?: Skill[];
   policy?: FlowPolicy;
   /** Instructions for every agent and model step in the flow, like a CLAUDE.md (up to 10,000 characters). */
   instructions?: string;
+  /** The backup model of every Claude model and agent step that names none (a step's backupModel). */
+  backupModel?: string;
   /** false: agents don't read CLAUDE.md, .claude/CLAUDE.md and AGENTS.md from the sandbox (they do by default). */
   projectInstructions?: boolean;
+  /** A saved flow's agents keep memory between runs (flows.memory); changes wait for a person unless autoApprove. */
+  memory?: boolean;
   /**
    * Another saved flow's id (flw_...): it starts when a run of this one fails
    * or a limit stops it, with {failedRun: {id, name, status, error, step,
@@ -1002,6 +1078,38 @@ export interface FlowProblem {
   code: string;
   step?: string;
   path?: string;
+}
+
+/** A flow's memory (flows.memory): notes its agents keep between runs. */
+export interface FlowMemory {
+  flowId: string;
+  /** graph.memory: agents start with it and may propose changes. */
+  on: boolean;
+  content: string;
+  /** Agents' proposals are saved at once, without a person. */
+  autoApprove: boolean;
+  /** Proposed changes waiting for a person. */
+  pending: number;
+  updatedBy: string | null;
+  updatedAt: string;
+}
+
+/** A change to a flow's memory: an agent's proposal or a person's edit. */
+export interface FlowMemoryChange {
+  id: string;
+  status: "pending" | "approved" | "rejected";
+  proposedBy: "agent" | "person";
+  reason: string | null;
+  runId: string | null;
+  step: string | null;
+  before: string;
+  after: string;
+  diff: { op: " " | "+" | "-"; text: string }[];
+  added: number;
+  removed: number;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  createdAt: string;
 }
 
 /** A flow drafted from plain words (flows.draft). */
@@ -1080,6 +1188,55 @@ export interface Recipe {
   graph: Graph;
   guards: Guards;
   [k: string]: unknown;
+}
+
+/** What an agent uses, worked out from its graph (agents.list(), agents.library()). */
+export interface AgentUses {
+  /** How many agent steps it has. */
+  agents: number;
+  /** The flow's skills, by name. */
+  skills: string[];
+  /** Its agents' helper agents, by name. */
+  helpers: string[];
+  /** The outside apps its agents may use. */
+  apps: string[];
+  /** Where it waits for a person: Ask a person steps, agents in ask mode and the flow's hold rules. */
+  approvals: number;
+  /** Memory between runs is on (graph.memory). */
+  memory: boolean;
+}
+
+/** An agent: a saved flow with at least one agent step (agents.list()). Open, run and change it as a flow. */
+export interface Agent extends AgentUses {
+  /** The flow's id. */
+  id: string;
+  name: string;
+  recipe: string | null;
+  /** Its main agent's goal on one line. */
+  purpose: string;
+  runnable: boolean;
+  problem: string | null;
+  /** Memory changes waiting for a person (0 when memory is off). A signed-in person approves them in the flow's Memory panel. */
+  memoryWaiting: number;
+  lastRun: { id: string; status: string; createdAt: string } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A ready-made agent in the Library (agents.library()). graph and guards come with agents.libraryAgent(id). */
+export interface LibraryAgent extends AgentUses {
+  id: string;
+  name: string;
+  /** What it does, in one plain line. */
+  purpose: string;
+  category: string;
+  level: "everyday" | "advanced";
+  /** The recipe it is, when it is one: agents.use() saves the flow from it. */
+  recipe: string | null;
+  /** It asks Claude, so the organization needs its ANTHROPIC_API_KEY secret. */
+  needsKey: boolean;
+  graph?: Graph;
+  guards?: Guards;
 }
 
 export interface RecipeLinks {
@@ -1340,6 +1497,8 @@ export interface RunStep {
   modelCostUsd?: number | null;
   /** Decisions: the label it picked. */
   choice?: string | null;
+  /** Only when a backup model answered for the step's own model: which, instead of which, and why. Its cost is at the backup's prices. */
+  backup?: { model: string; from: string; why: string };
   startedAt: string | null;
   finishedAt: string | null;
   durationMs: number | null;
@@ -1428,6 +1587,10 @@ export interface Run {
   error: string | null;
   /** What its Output step handed back (Output's result), once the run has ended there. */
   result?: string | null;
+  /** The flow values (graph.values) as its steps have set them; null for a flow without any, or once the run is trimmed. */
+  values?: Record<string, string> | null;
+  /** A rerun from a step (runs.rerun): the run and step it started from, and the checkpoint its main sandbox started with. */
+  rerunOf?: { runId: string; stepId: string; node: string; label: string; snapshotId: string | null } | null;
   sandboxes: Record<string, string>;
   graph: Graph;
   forecast: Forecast | null;
@@ -1666,14 +1829,14 @@ export class Sandboxes {
   }
 
   /** @internal */
-  async request<T>(method: string, path: string, body?: unknown, raw = false): Promise<T> {
+  async request<T>(method: string, path: string, body?: unknown, raw = false, contentType?: string): Promise<T> {
     const isBytes = body instanceof Uint8Array || body instanceof ArrayBuffer || typeof body === "string";
     const res = await this.f(this.base + path, {
       method,
       headers: {
         Authorization: `Bearer ${this.apiKey}`,
         ...USER_AGENT,
-        ...(body !== undefined && !isBytes ? { "Content-Type": "application/json" } : {}),
+        ...(contentType ? { "Content-Type": contentType } : body !== undefined && !isBytes ? { "Content-Type": "application/json" } : {}),
       },
       body: body === undefined ? undefined : isBytes ? (body as BodyInit) : JSON.stringify(body),
     });
@@ -1821,6 +1984,25 @@ export class Sandboxes {
   };
 
   /**
+   * Agents: your flows with an agent step, and the Library of ready-made
+   * agents to copy. An agent is a flow: open, run and change it with flows.
+   */
+  readonly agents = {
+    /** Your flows with an agent step, newest change first: what each uses, its last run and the memory changes waiting. */
+    list: async (): Promise<Agent[]> => (await this.request<{ agents: Agent[] }>("GET", "/agents")).agents,
+    /** The Library's ready-made agents, without their graphs. */
+    library: async (): Promise<LibraryAgent[]> => (await this.request<{ agents: LibraryAgent[] }>("GET", "/agents/library")).agents,
+    /** One Library agent, with its graph and guards. */
+    libraryAgent: (id: string): Promise<LibraryAgent> => this.request<LibraryAgent>("GET", `/agents/library/${enc(id)}`),
+    /** Copies a Library agent into your flows (from its recipe when it is one, so the flow keeps the recipe's id) and returns the new flow. */
+    use: async (id: string, opts: { name?: string } = {}): Promise<Flow> => {
+      const a = await this.request<LibraryAgent>("GET", `/agents/library/${enc(id)}`);
+      const name = opts.name ?? a.name;
+      return this.request<Flow>("POST", "/flows", a.recipe ? { recipe: a.recipe, name } : { name, graph: a.graph, guards: a.guards });
+    },
+  };
+
+  /**
    * Flows: graphs saved from the playground's builder or sent here, with
    * their guards, layout and versions. A flow may be a draft that doesn't run
    * yet; its problem says why.
@@ -1861,6 +2043,22 @@ export class Sandboxes {
     draft: (opts: { description: string; key?: string; save?: boolean }): Promise<DraftedFlow> => this.request<DraftedFlow>("POST", "/flows/draft", opts),
     /** The flow JSON, without ids or timestamps. Pass it to create() to make a copy, here or in another organization. */
     export: (id: string): Promise<FlowDocument> => this.request<FlowDocument>("GET", `/flows/${enc(id)}/export`),
+    /**
+     * Flows as YAML: the same document as the flow JSON, for flows kept in
+     * YAML files. The API reads YAML strictly (YAML 1.2, so `no` stays text;
+     * quote text like 1.10 that would read as a number; no anchors or
+     * aliases) into the same JSON, so every check and answer is the same.
+     */
+    yaml: {
+      /** The flow as YAML text. Its first line points YAML editors at the flow schema. */
+      export: async (id: string): Promise<string> => new TextDecoder().decode(await this.request<Uint8Array>("GET", `/flows/${enc(id)}/export?format=yaml`, undefined, true)),
+      /** Like validate() with a flow, from YAML text. */
+      validate: (text: string): Promise<FlowValidation> => this.request<FlowValidation>("POST", "/flows/validate", text, false, "application/yaml"),
+      /** Like create(), from YAML text: a new flow. */
+      create: (text: string): Promise<Flow> => this.request<Flow>("POST", "/flows", text, false, "application/yaml"),
+      /** Like update(), from YAML text: fields left out keep their value. */
+      update: (id: string, text: string): Promise<Flow> => this.request<Flow>("PUT", `/flows/${enc(id)}`, text, false, "application/yaml"),
+    },
     /** The flow JSON's schema (JSON Schema 2020-12), for editors. */
     schema: (): Promise<Record<string, unknown>> => this.request<Record<string, unknown>>("GET", "/flows/schema"),
     /** The flow's versions, newest first. The newest 50 are kept. */
@@ -1896,6 +2094,16 @@ export class Sandboxes {
       this.request<FlowTrigger>("PATCH", `/flows/${enc(id)}/triggers/${enc(triggerId)}`, opts),
     deleteTrigger: (id: string, triggerId: string): Promise<{ id: string; deleted: boolean }> =>
       this.request("DELETE", `/flows/${enc(id)}/triggers/${enc(triggerId)}`),
+    /** The flow's memory: notes its agents keep between runs (on when graph.memory is true), and how many proposed changes wait for a person. */
+    memory: (id: string): Promise<FlowMemory> => this.request<FlowMemory>("GET", `/flows/${enc(id)}/memory`),
+    /** Writes the memory yourself (saved at once, kept in its history), or turns autoApprove on or off (on needs a signed-in person who may approve). */
+    updateMemory: (id: string, opts: { content?: string; autoApprove?: boolean }): Promise<FlowMemory> => this.request<FlowMemory>("PUT", `/flows/${enc(id)}/memory`, opts),
+    /** Changes to the memory, newest first: agents' proposals and people's edits, each with its diff. */
+    memoryChanges: async (id: string, opts: { status?: "pending" | "approved" | "rejected" } = {}): Promise<FlowMemoryChange[]> =>
+      (await this.request<{ changes: FlowMemoryChange[] }>("GET", `/flows/${enc(id)}/memory-changes${query({ status: opts.status })}`)).changes,
+    /** Approves or rejects a waiting change. Only a person signed in to the dashboard may (an API key gets 403). force saves over memory that changed since. */
+    decideMemoryChange: (id: string, changeId: string, opts: { decision: "approve" | "reject"; force?: boolean }): Promise<{ change: FlowMemoryChange; memory: FlowMemory }> =>
+      this.request("POST", `/flows/${enc(id)}/memory-changes/${enc(changeId)}`, opts),
     /** What a run of the flow will do and cost, like graphs.simulate({ flow: id }). */
     simulate: (id: string, opts: { guards?: Guards; size?: RunSize } = {}): Promise<Simulation> =>
       this.request<Simulation>("POST", "/graphs/simulate", { flow: id, ...opts }),
@@ -1957,6 +2165,14 @@ export class Sandboxes {
     link: (id: string): Promise<{ url: string | null; entry: string | null }> => this.request("POST", `/runs/${enc(id)}/page`),
     /** Turns a run's result link off at once. */
     unlink: (id: string): Promise<{ url: string | null; entry: string | null }> => this.request("DELETE", `/runs/${enc(id)}/page`),
+    /**
+     * Reruns a finished run from one of its steps, as a new run: the steps before it don't run again (the main
+     * sandbox starts from the checkpoint the last of them saved, kept 24 hours) and their results are carried
+     * over. step: a step's id from runs.get (steps[].id), or a step's id in the flow. version "latest" plays the
+     * saved flow as it is now. warnings says what the new run won't have.
+     */
+    rerun: (id: string, opts: { step: string; version?: "run" | "latest"; guards?: Partial<Guards> }): Promise<Run & { warnings: string[]; checkpointOf: { stepId: string; node: string; label: string } | null }> =>
+      this.request("POST", `/runs/${enc(id)}/rerun`, opts),
     /** Starts what a finished run built from its last checkpoint and shares its port for an hour. Left out: the flow's graph.serve, else a guess from its files. */
     preview: (id: string, opts: { command?: string; port?: number } = {}): Promise<RunPreview> => this.request<RunPreview>("POST", `/runs/${enc(id)}/preview`, opts),
     /** Polls the run every second until it is done, failed, stopped or cancelled, and returns it. */

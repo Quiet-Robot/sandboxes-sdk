@@ -4,6 +4,77 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Claude Managed Agents
+- New package `managed-agents-quietrobot` (`managed-agents/`): `QuietRobotWorker`, a worker for a Claude
+  Managed Agents self-hosted environment. Claude's `bash`, `read`, `write`, `edit`, `glob` and `grep` run in a
+  Quiet Robot sandbox, one per session, paused between messages and found again by its `claude_session` tag.
+  Approval rules hold commands for a person, and each task shows as a live run in the Agent Playground with
+  its guards. `close_session` deletes a session's sandbox. It has its own version and release tag
+  (`managed-agents-v<version>`).
+
+### Agents and the Library
+- `agents.list()` (Python and TypeScript) gives your flows with an agent step: what each does, what it uses
+  (memory, approvals, skills, helpers, apps), its last run, and `memoryWaiting`, the memory changes waiting for a
+  person. `agents.library()` lists ready-made agents to copy, `library_agent(id)` / `libraryAgent(id)` gives one
+  with its graph, and `agents.use(id, name=...)` copies one into your flows.
+- `qr agents` lists yours; `qr agents library` and `qr agents use ID [--name NAME]`.
+- The MCP server has `list_agents` and `list_agent_library`; `save_flow` takes `agent` to copy a Library agent.
+
+### Flows as YAML
+- Agent Playground flows can be kept in YAML files: the same document as the flow JSON. TypeScript
+  `flows.yaml.validate(text)`, `.create(text)`, `.update(id, text)` and `.export(id)`; Python
+  `flows.validate_yaml`, `create_from_yaml`, `update_from_yaml` and `export_yaml`. The YAML goes to the API as
+  it is (`Content-Type: application/yaml`), which reads it strictly: YAML 1.2, so `no` stays text; text like
+  `1.10` that would read as a number must be quoted; no anchors or aliases.
+- `qr flows create`, `update` and `validate` take `.yaml` and `.yml` files (and YAML on stdin);
+  `qr flows export ID --yaml`, or `-o flow.yaml`, writes YAML.
+- The MCP server's `validate_flow` and `save_flow` take `yaml` in place of `flow`, and `get_flow` takes
+  `format: "yaml"`.
+### Ask a person: approve, edit or answer
+- A flow's `approval` step takes `reply`: `"approve"` (the default), `"edit"` with a `draft` the person changes
+  before approving, or `"answer"`, optionally with `choices`, each its own `choice:<label>` arrow. What they
+  approved or answered is the step's output. `GraphNode` has `reply` and `draft`; the MCP server's flow help
+  describes them.
+- `qr approvals` shows a held question (an agent's AskUser, or an Ask a person step) as its question, its
+  answers and the draft to check, instead of the raw command.
+### Flow values
+- `Graph.values` ({name: starting text}) are named text the whole flow shares. A step's `set` ({name: text})
+  sets them when it passes; any later step reads them as `{{values.<name>}}`, or `$QR_VALUE_<NAME>` in a
+  command. A run's `values` shows them as its steps left them, in the SDK and the MCP server's run view.
+### Agent memory between runs
+- A saved flow with `graph.memory: true` gives its agents a memory that carries over to the next run. Agents
+  propose changes; a person approves each one as a diff in the dashboard, unless the flow approves them on its
+  own. `flows.memory(id)`, `flows.updateMemory(id, {content?, autoApprove?})`, `flows.memoryChanges(id,
+  {status?})` and `flows.decideMemoryChange(id, changeId, {decision, force?})` (Python `memory`,
+  `update_memory`, `memory_changes`, `decide_memory_change`; deciding needs a signed-in person, so an API key
+  gets 403). `qr flows memory <id>` prints it with the changes waiting (`--set FILE`, `--auto-approve on|off`).
+  The MCP server's `get_flow_memory` reads it.
+### Rerun a Playground run from a step
+- `qr.runs.rerun(id, { step, version?, guards? })` (Python `qr.runs.rerun(run_id, step, version=, guards=)`),
+  `qr run rerun ID --step STEP [--latest] [--wait]` and the `rerun_from_step` MCP tool start a new run at one step
+  of a finished run. The steps before it don't run again: the sandbox starts from the checkpoint they left (kept
+  24 hours) and their results carry over. `version: "latest"` plays the saved flow as it is now, after a fix.
+  The answer adds `warnings` and `checkpointOf`; a run started this way has `rerunOf`.
+### Backup models for Playground AI steps
+- Flow types have `backupModel` on a step and on the graph: another Claude model that answers when the step's
+  model is busy, down, not found or doesn't answer in time, at its own prices. A run's `steps[].backup` says
+  when it answered (`{ model, from, why }`). The MCP server's flow help describes it.
+
+### Wait for all of them
+- Any flow step that two or more arrows reach takes `waitForAll: true`: it waits until every branch leading to it
+  has finished, then runs once, like a merge step. `GraphNode` has `waitForAll`; the MCP server's flow help
+  describes it.
+
+### Use another flow as a step
+- A flow step of kind `"flow"` runs another saved flow inside this run: `{flow, version?, input?, maxUsd?}`. Its
+  Output's result is the step's output. `GraphNode` has the fields, the Python client's docstring names them and
+  the MCP server's flow help describes the kind.
+
+### Helper agents and skills
+- An `agent` step takes `subagents` (up to 4 helpers it hands work to with its Task tool) and `skills` (names from
+  the flow's `skills`, which it loads with its Skill tool). `Subagent` and `Skill` types are exported; the Python
+  client's docstring and the MCP server's flow help describe both.
+
 ### ComputeSDK provider
 - `compute.sandbox.create()` takes `cpuClass` and `region`, and `quietrobot({ create })` sets them for every
   sandbox, as it already did `cpus` and `memoryMb`. A per-create option wins over the provider's default.

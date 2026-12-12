@@ -66,6 +66,12 @@ jobs:
           python -m twine check --strict dist-lg/*
           /tmp/qr-venv/bin/pip install --quiet dist-lg/*.whl pytest
           /tmp/qr-venv/bin/python -m pytest -q python/tests langgraph/tests
+      - name: Claude Managed Agents integration builds and its tests pass
+        run: |
+          python -m build managed-agents --outdir dist-ma
+          python -m twine check --strict dist-ma/*
+          /tmp/qr-venv/bin/pip install --quiet dist-ma/*.whl pytest
+          /tmp/qr-venv/bin/python -m pytest -q managed-agents/tests
       - name: n8n nodes lint, build and pass their tests
         working-directory: n8n
         run: |

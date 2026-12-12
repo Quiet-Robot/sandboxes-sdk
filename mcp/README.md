@@ -106,14 +106,17 @@ and run the tests".
 | `send_message` / `read_messages` | Sends a message (text or JSON, up to 64 KB) to a channel, or reads its messages after a number, waiting up to 25 s for one |
 | `take_message` | Takes the next message nobody has (a work queue), with an optional lease; `ackSeq` acks one |
 | `list_recipes` | Agent Playground recipes: ready-made flows to start from (everyday or advanced), with their default guards and links that open each in a person's Playground |
+| `list_agents` | Your flows with an agent step: what each one does, what it uses (memory, approvals, skills, helpers, apps), its last run and the memory changes waiting for a person |
+| `list_agent_library` | The Library: ready-made agents to copy, some of them recipes; with `id`, one with its graph and guards |
 | `list_flows` / `get_flow` | Your saved Playground flows; one as flow JSON (`{name, graph, guards, layout}`), the same document the Playground's JSON editor shows |
 | `draft_flow` | Drafts a flow from plain words with the organization's saved Claude key, checked like any other; returns a sentence per step and, with `save`, the new flow's id |
 | `validate_flow` | Checks flow JSON, a saved flow or a recipe without running it: the same checks as a run, your plan's sandboxes at once, and the steps your Policies will likely hold. Each problem points at its step and field |
 | `check_app` | Opens an app connection (a remote MCP server for an agent step) with a saved key, the way a run would, and lists the tools an agent gets |
-| `save_flow` | Saves flow JSON as a new flow or over one, or a new flow from a recipe |
+| `save_flow` | Saves flow JSON as a new flow or over one, or a new flow from a recipe or a Library agent (`agent`) |
 | `run_flow` / `get_run` / `cancel_run` | Runs a saved flow on real sandboxes (it stops at its guards: loops, time, spend), follows it step by step, or stops it |
 | `get_run_file` | Reads a file a finished run kept |
 | `get_run_activity` | Everything a run did, in order: steps, agent turns, commands, files, checks, holds for a person |
+| `rerun_from_step` | Rerun a finished run from one of its steps: the earlier steps don't run again (their checkpoint and results carry over) |
 | `run_link` / `open_run_preview` | A shareable result link for a run's files, or starts what a run built and shares its port for an hour |
 | `pin_run` | Keeps a run's step outputs past your plan's run history (or unpins it) |
 
