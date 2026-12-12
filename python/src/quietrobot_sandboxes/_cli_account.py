@@ -323,7 +323,7 @@ def _secret_text(s: Dict[str, Any], describe_limit) -> str:
         if x
     ) or "no budget"
     used = s.get("usedThisMonth")
-    used_txt = f" (used {used['requests']} calls, ${used['usd']:.2f} this month)" if used else ""
+    used_txt = f" (used {used['requests']} calls, ${used.get('usd') or 0:.2f} this month)" if used else ""
     failing = s.get("failing")
     flag = f"  FAILING since {_ago(failing.get('since'))} (status {failing.get('status')}): qr secrets roll {s['name']}" if failing else ""
     return (
