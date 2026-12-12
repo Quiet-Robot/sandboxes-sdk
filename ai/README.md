@@ -70,6 +70,38 @@ await sbx.filesystem.writeFile("notes.txt", "hello");
 await sbx.destroy();
 ```
 
+`quietrobot({ create })` takes any create option as the default for every sandbox, such as its CPU class and
+size; `cpuClass`, `region`, `cpus`, `memoryMb` and `diskGb` given to a create win over it. A create's
+`templateId` is used when it names one of our templates (`base`, `minimal`, `code-interpreter`, ...); any
+other id is left to `create.template`, which is also where a template you built goes.
+
+A sandbox made through the provider is ephemeral: it is deleted when it is destroyed or its `timeout` is up,
+as ComputeSDK expects. Ask for a saved one, which is paused at its time limit and woken by the next call,
+with `durable: true` on the create or in `quietrobot({ create })`.
+
+```ts
+const provider = quietrobot({ create: { cpuClass: "performance", cpus: 2, memoryMb: 4096 } });
+```
+
+Snapshots and volumes are there too. A snapshot keeps the files under `/home/sandbox` (not memory or running
+programs), the sandbox it was taken from keeps running, and any number of sandboxes can start from it. A
+volume is a folder of `/home/sandbox` kept between sandboxes; one sandbox holds it at a time.
+
+```ts
+const snap = await provider.snapshot.create(sbx.sandboxId, { name: "before-upgrade" });
+const copy = await provider.instances.create({ snapshotId: snap.id });
+
+const cache = await provider.volume.create({ name: "pip-cache" });
+const job = await provider.instances.create({ volumes: [{ volume: cache, mountPath: "/home/sandbox/.cache/pip" }] });
+```
+
+A command one of your organization's approval rules holds for a person fails at once and names the rule (a
+new organization's rules hold `sudo` and `rm -rf`, among others). Turn the rule off on the Policies page for
+code that runs unattended, or pass `quietrobot({ waitForApproval: true })` to wait for the person instead.
+
+`image: "ubuntu:24.04"` on a create starts our Ubuntu 24.04 template. Any other `image` is ignored: the
+provider starts templates, not any image.
+
 ## Options
 
 ```ts

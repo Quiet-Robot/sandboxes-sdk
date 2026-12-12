@@ -76,3 +76,13 @@ test("destroyMatching calls again while more match, and stops when a call destro
   assert.equal(s.more, true);
   assert.deepEqual(s.failed.map((f) => f.id), ["sbx_9"]);
 });
+
+test("create and createMany send diskGb, and a sandbox says what it has", async () => {
+  const { calls, client } = fake((method, path) =>
+    path === "/sandboxes/batch" ? [201, { sandboxes: [], failed: [] }] : [201, { id: "sbx_1", status: "running", diskGb: 16 }],
+  );
+  const s = await client.create({ diskGb: 16 });
+  assert.equal(s.info.diskGb, 16);
+  await client.createMany(2, { diskGb: 32 });
+  assert.deepEqual(calls.map((c) => c.body), [{ diskGb: 16 }, { count: 2, sandbox: { diskGb: 32 } }]);
+});

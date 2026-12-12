@@ -113,6 +113,8 @@ export interface SandboxInfo {
   warmStart: boolean;
   cpus: number;
   memoryMb: number;
+  /** Root disk in GB. */
+  diskGb?: number;
   /** maxMode: the widest mode the rules can be switched to. locked: started with egress.lock, so it can never be widened. */
   egress: { mode: EgressMode; allow: string[]; deny: string[]; maxMode: EgressMode; locked?: boolean };
   /** Names of the secrets this sandbox may use through the gateway. */
@@ -474,8 +476,13 @@ export interface CreateOptions {
   cpuClass?: "standard" | "performance";
   /** Defaults to 1 (Performance: 2). */
   cpus?: 1 | 2 | 4 | 8 | 16;
-  /** Memory in MB, a multiple of 256 from 1024 (256 to 768 is raised to 1024). Defaults to 2048 (Performance: 4096 for 2 vCPU). Every sandbox has 8 GB of disk. */
+  /** Memory in MB, a multiple of 256 from 1024 (256 to 768 is raised to 1024). Defaults to 2048 (Performance: 4096 for 2 vCPU). */
   memoryMb?: number;
+  /**
+   * Root disk in GB: 8 (the default), 16 or 32, up to what your plan allows. Pick 16 or 32 for CI jobs,
+   * Docker images or big datasets. A bigger disk always boots a fresh VM, so it starts slower.
+   */
+  diskGb?: 8 | 16 | 32;
   /** Session length in seconds, at least 10. 0 is no time limit: it runs until you destroy or pause it (Pay as you go with a card; Free allows up to an hour, no card up to 24 hours). */
   timeoutSec?: number;
   /** Region code, e.g. "us-virginia" or "eu-frankfurt". Performance CPUs run in US and European regions only. */
@@ -1791,6 +1798,12 @@ export interface ClientOptions {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const enc = encodeURIComponent;
 
+/**
+ * A file larger than this is written in parts this size. The proxy in front of the API holds a request
+ * body of 10 MB or more for about three seconds before passing it on; a part stays well under that.
+ */
+const FILE_PART_BYTES = 8 * 1024 * 1024;
+
 function query(params: Record<string, unknown>): string {
   const q = new URLSearchParams(
     Object.entries(params)
@@ -2681,8 +2694,27 @@ export class Sandbox {
   readonly files = {
     read: (path: string) => this.client.request<Uint8Array>("GET", this.path(`/files${query({ path })}`), undefined, true),
     readText: async (path: string) => new TextDecoder().decode(await this.files.read(path)),
-    write: (path: string, data: string | Uint8Array | ArrayBuffer) =>
-      this.client.request<{ path: string; bytes: number }>("PUT", this.path(`/files${query({ path })}`), data),
+    /**
+     * Writes a file. One over 8 MiB is sent in parts of that size, one after the other, so no part waits
+     * at the proxy in front of the API; a sandbox whose image is from before parts gets it whole.
+     */
+    write: async (path: string, data: string | Uint8Array | ArrayBuffer): Promise<{ path: string; bytes: number }> => {
+      const whole = () => this.client.request<{ path: string; bytes: number }>("PUT", this.path(`/files${query({ path })}`), data);
+      // A character is three bytes at most, so a short string is never encoded just to be measured.
+      if (typeof data === "string" ? data.length * 3 <= FILE_PART_BYTES : data.byteLength <= FILE_PART_BYTES) return whole();
+      const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data instanceof Uint8Array ? data : new Uint8Array(data);
+      if (bytes.byteLength <= FILE_PART_BYTES) return whole();
+      let at: { path: string } = { path };
+      try {
+        // Each part ends the file where it ends, so they go in order and the last one leaves the file whole.
+        for (let start = 0; start < bytes.byteLength; start += FILE_PART_BYTES)
+          at = await this.client.request<{ path: string }>("PUT", this.path(`/files${query({ path, offset: start })}`), bytes.subarray(start, start + FILE_PART_BYTES));
+      } catch (e) {
+        if (e instanceof SandboxesError && e.code === "offset_unsupported") return whole();
+        throw e;
+      }
+      return { path: at.path, bytes: bytes.byteLength };
+    },
     remove: (path: string) => this.client.request<{ path: string }>("DELETE", this.path(`/files${query({ path })}`)),
     list: (path?: string) =>
       this.client.request<{ path: string; entries: { name: string; path: string; type: string; size: number; modified: string }[] }>(
