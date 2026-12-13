@@ -123,6 +123,8 @@ Other calls: `qr.get(id)` / `qr.connect(id)`, `qr.list(status)`,
 `sbx.sync_volumes()`, `sbx.executions()`, `sbx.audit()`, `qr.audit()`,
 `qr.usage(days)`, `qr.ai_key_usage(days, key)` (what your own Claude and OpenAI keys were used for),
 `qr.storage()`, `qr.policy()` (your organization's rules, read-only), `qr.outbound_check()`,
+support requests (`qr.contact_support(message, topic=..., sandbox_id=...)`, `qr.support_requests()`,
+`qr.support_request(id)`, `qr.reply_to_support(id, message)`),
 `sbx.clone(count)` (running copies with memory and programs as they are this instant),
 flow triggers (`qr.flows.triggers()`, `qr.flows.add_trigger(flow_id, "schedule", schedule={"every": "day", "hour": 9})`,
 `update_trigger()`, `delete_trigger()`), GitHub Actions runner pools (`qr.github_runners.create(token, repository="owner/name")`
@@ -158,7 +160,8 @@ hands each one to one caller. Messages are any JSON up to 64 KB, kept 7 days.
 Templates: `qr.create(template="code-interpreter")` (or `browser`, `desktop`,
 `coding-agent`, `fullstack-js`, `go`, `rust`, `postgres`, `github-runner`,
 `agent-frameworks`, `documents`, `browser-agent`, `mcp-toolbox`,
-`reverse-engineering`) starts from one of ours. `reverse-engineering` has REA
+`reverse-engineering`, `ubuntu`) starts from one of ours. `ubuntu` is Ubuntu
+24.04 LTS with what `base` has (`ubuntu:24.04` also works); the rest are Debian. `reverse-engineering` has REA
 and Ghidra for taking apart a program you don't trust, and starts with only the
 AI providers' APIs allowed unless you pass `egress`. `qr.create_template("my-agent", dockerfile)` builds your own and waits
 for it; also `qr.templates()`, `qr.template()`, `qr.rebuild_template()`,
@@ -261,6 +264,20 @@ Also `qr.flows.list()`, `qr.flows.get(id)`, `qr.flows.delete(id)`,
 `template="..."` and `qr.graphs.templates()` are the old names for recipes and
 still work.
 
+An agent is a flow with at least one agent step. `qr.agents.list()` gives
+yours, each with a line on what it does, what it uses (memory, approvals,
+skills, helpers, apps), its last run and `"memoryWaiting"`, the memory changes
+waiting for a person. The Library is ready-made agents to copy:
+
+```python
+library = qr.agents.library()                        # id, name, purpose, category, needsKey
+mine = qr.agents.use("research-assistant", name="Research")  # a new flow
+qr.flows.run(mine["id"])
+```
+
+`qr.agents.library_agent(id)` gives one with its graph and guards. A Library
+agent that is a recipe is copied from the recipe, so the flow keeps its id.
+
 Flow JSON is `{"name", "graph", "guards", "layout"}`, the same document the
 Playground's JSON editor shows:
 
@@ -293,6 +310,8 @@ qr.flows.run(d["flowId"])
 
 ```sh
 qr recipes list
+qr agents library                              # ready-made agents; qr agents: yours
+qr agents use research-assistant               # copy one into your flows
 qr flows draft "every Monday, summarize last week's issues"   # a flow from plain words, saved
 qr flows export flw_123 -o flow.json           # edit it, then
 qr flows validate flow.json                    # exits 1 with the problems when it wouldn't run

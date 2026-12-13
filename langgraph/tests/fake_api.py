@@ -115,7 +115,9 @@ class FakeApi:
         sid = e["sandboxId"]
         self.ran.append((sid, e["cmd"]))
         cwd = self.local(sid, e.get("cwd"))
-        r = subprocess.run(["bash", "-c", e["cmd"]], cwd=cwd, capture_output=True, text=True, env={**os.environ, "HOME": self.dir(sid)})
+        # The command's env, with sandbox paths in it pointed at the sandbox's folder.
+        extra = {k: self.local(sid, v) if v.startswith(HOME) else v for k, v in (e.get("env") or {}).items()}
+        r = subprocess.run(["bash", "-c", e["cmd"]], cwd=cwd, capture_output=True, text=True, env={**os.environ, **extra, "HOME": self.dir(sid)})
         e.update(status="completed", exitCode=r.returncode, stdout=r.stdout, stderr=r.stderr)
 
     def handle(self, method: str, path: str, q: Dict[str, str], raw: bytes) -> "tuple[int, Any]":
@@ -141,7 +143,7 @@ class FakeApi:
                 if snap:
                     shutil.rmtree(snap["dir"], ignore_errors=True)
                 return 200, {"deleted": True}
-            if parts[:1] in (["recipes"], ["flows"]):
+            if parts[:1] in (["recipes"], ["flows"], ["agents"]):
                 return self.saved(method, parts, q, body)
             if parts[:1] in (["graph-templates"], ["graphs"], ["runs"]):
                 return self.graphs(method, parts, q, body)
@@ -163,7 +165,7 @@ class FakeApi:
             if s["status"] == "destroyed":
                 return 409, {"error": {"code": "not_running", "message": "Sandbox is destroyed"}}
             if rest == ["exec"]:
-                e = {"id": self.id("exe"), "sandboxId": sid, "cmd": body["cmd"], "cwd": body.get("cwd"), "status": "running",
+                e = {"id": self.id("exe"), "sandboxId": sid, "cmd": body["cmd"], "cwd": body.get("cwd"), "env": body.get("env"), "status": "running",
                      "exitCode": None, "stdout": "", "stderr": "", "approval": None}
                 self.executions[e["id"]] = e
                 s["status"] = "running"
@@ -289,7 +291,7 @@ class FakeApi:
                 return 409, {"error": {"code": "not_external", "message": "Steps are reported only for an external run"}}
             if run["status"] != "running":
                 return 200, {"step": None, "stop": True, "reason": run.get("stopReason") or f"the run is {run['status']}"}
-            fields = {k: body.get(k) for k in ("label", "sandboxId", "snapshotId", "message", "startedAt", "finishedAt") if body.get(k) is not None}
+            fields = {k: body.get(k) for k in ("label", "sandboxId", "snapshotId", "message", "output", "startedAt", "finishedAt") if body.get(k) is not None}
             steps = run["steps"]
             open_step = next((s for s in reversed(steps) if s["node"] == body["node"] and s["status"] in ("running", "waiting")), None)
             if open_step:
@@ -313,6 +315,23 @@ class FakeApi:
               "description": "Test, fix, test again.", "guards": GUARDS, "graph": TEMPLATE}
     BLANK = {"name": "Untitled flow", "template": "base", "start": "start",
              "nodes": [{"id": "start", "kind": "run", "label": "Start", "cmd": "echo 'Hello from a sandbox'"}], "edges": []}
+    # The Library: one agent that is a recipe, one of its own with a graph.
+    NOTES = {"name": "Note taker", "start": "notes", "memory": True,
+             "nodes": [{"id": "notes", "kind": "agent", "label": "Take notes", "goal": "Write notes.md from {{setup.topic}}", "tools": ["Read", "Write"]},
+                       {"id": "ok", "kind": "approval", "label": "Keep them?", "ask": "Keep the notes?"}],
+             "edges": [{"from": "notes", "to": "ok"}]}
+    LIBRARY = [
+        {"id": "note-taker", "name": "Note taker", "purpose": "Writes notes on a topic and asks before keeping them.", "category": "Writing",
+         "level": "starter", "recipe": None, "needsKey": True, "agents": 1, "skills": [], "helpers": [], "apps": [], "approvals": 1, "memory": True},
+        {"id": "fix-until-pass", "name": "Test fixer", "purpose": "Fixes a failing test.", "category": "Coding",
+         "level": "starter", "recipe": "fix-until-pass", "needsKey": False, "agents": 1, "skills": [], "helpers": ["reviewer"], "apps": ["GitHub"],
+         "approvals": 0, "memory": False},
+    ]
+
+    def _agent_uses(self, g: Dict[str, Any]) -> Dict[str, Any]:
+        nodes = g.get("nodes") or []
+        return {"agents": sum(n.get("kind") == "agent" for n in nodes), "skills": [], "helpers": [], "apps": [],
+                "approvals": sum(n.get("kind") == "approval" for n in nodes), "memory": bool(g.get("memory"))}
 
     def _flow(self, f: Dict[str, Any]) -> Dict[str, Any]:
         problem = None if f["graph"].get("nodes") else "Add a step before this flow can run"
@@ -332,6 +351,18 @@ class FakeApi:
         def invalid(message: str) -> "tuple[int, Any]":
             return 400, {"error": {"code": "invalid_request", "message": message}}
 
+        if parts == ["agents"]:
+            rows = [self._flow(f) for f in reversed(list(self.flows.values())) if any(n.get("kind") == "agent" for n in f["graph"].get("nodes") or [])]
+            return 200, {"agents": [{"id": f["id"], "name": f["name"], "recipe": f["recipe"], "runnable": f["runnable"], "problem": f["problem"],
+                                     "purpose": "Write notes.md from", **self._agent_uses(f["graph"]), "memoryWaiting": 0, "lastRun": None,
+                                     "createdAt": f["createdAt"], "updatedAt": f["updatedAt"]} for f in rows]}
+        if parts == ["agents", "library"]:
+            return 200, {"agents": self.LIBRARY}
+        if parts[:2] == ["agents", "library"] and len(parts) == 3:
+            a = next((x for x in self.LIBRARY if x["id"] == parts[2]), None)
+            if not a:
+                return 404, {"error": {"code": "not_found", "message": "No agent in the Library with that id"}}
+            return 200, {**a, "graph": self.TEMPLATE if a["recipe"] else self.NOTES, "guards": {**self.GUARDS, "maxLoops": 1}}
         if parts == ["recipes"]:
             return 200, {"recipes": [self.RECIPE]}
         if parts[0] == "recipes":

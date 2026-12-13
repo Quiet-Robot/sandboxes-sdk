@@ -11,6 +11,8 @@ package-lock.json
 dist-py/
 dist-lg/
 langgraph/build/
+dist-ma/
+managed-agents/build/
 .pytest_cache/
 e2e/dist/
 !n8n/package-lock.json

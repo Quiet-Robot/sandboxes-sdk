@@ -67,6 +67,12 @@ def _home_path(p: Optional[str]) -> Optional[str]:
         return HOME + "/" + p[2:]
     return p if p.startswith("/") else HOME + "/" + p
 
+
+#: A file larger than this is written in parts this size. The proxy in front of the API holds a
+#: request body of 10 MB or more for about three seconds before passing it on.
+_FILE_PART_BYTES = 8 * 1024 * 1024
+
+
 class SandboxesError(Exception):
     """An error response from the API. `status` is the HTTP status and `code` the error code."""
 
@@ -220,15 +226,26 @@ class Graphs:
     Step kinds: "run" (a shell command, "cmd"), "code" (a script, "code" and
     "lang"), "model" (asks a model with your own key: "prompt", "output",
     "choices"), "branch" (a yes or no check, "cmd" or "question"; "cmd" with
-    "choices" is a Switch), "approval" (waits for a person, "ask"), "wait"
+    "choices" is a Switch), "approval" (Ask a person: "ask", and "reply": "approve", "edit"
+    with a "draft" they change, or "answer", optionally with "choices"), "wait"
     ("seconds" up to 7 days, or "until"), "fanout" ("count" sandboxes, or
     "items": a file listing one item each), "fork" ("lanes": 2 to 10 names),
     "judge" ("metric", "best"), "merge" (waits for every branch into it),
     "http" ("url", "method", "headers", "body", "key"), "notify" ("message",
-    "title", "to") and "end" ("result", "status": "done" or "failed").
+    "title", "to"), "flow" (runs another saved flow as one step: "flow",
+    "version", "input", "maxUsd") and "end" ("result", "status": "done" or
+    "failed").
+    An "agent" step may have "subagents" (up to 4 helpers, each {"name",
+    "description", "instructions", "tools", "model", "maxTurns", "maxUsd",
+    "skills"}, that it hands work to with its Task tool) and "skills" (names
+    from the graph's "skills", each {"name", "description", "instructions",
+    "files"}, that it loads with its Skill tool).
     Commands may use {{steps.<id>.output}} and the like, read as environment
     variables such as $QR_STEP_<ID>_OUTPUT. A finished run has "result", its
-    Output step's."""
+    Output step's. "values" on a graph ({name: starting text}) are flow values:
+    a step's "set" ({name: text}) sets them when it passes, any step reads them
+    as {{values.<name>}} ($QR_VALUE_<NAME> in a command), and a run has
+    "values", as its steps left them."""
 
     def __init__(self, client: "Sandboxes"):
         self._c = client
@@ -274,6 +291,44 @@ class Recipes:
 
     def get(self, recipe_id: str) -> Json:
         return self._c.request("GET", f"/recipes/{_q(recipe_id)}")
+
+
+class Agents:
+    """Agents: your flows with an agent step, and the Library of ready-made
+    agents to copy. An agent is a flow: open, run and change it with
+    qr.flows."""
+
+    def __init__(self, client: "Sandboxes"):
+        self._c = client
+
+    def list(self) -> List[Json]:
+        """Your flows with an agent step, newest change first. Each is {"id",
+        "name", "recipe", "purpose", "agents", "skills", "helpers", "apps",
+        "approvals", "memory", "memoryWaiting", "lastRun", "runnable",
+        "problem", "createdAt", "updatedAt"}. "memoryWaiting" counts the memory
+        changes waiting for a person (0 when memory is off)."""
+        return self._c.request("GET", "/agents")["agents"]
+
+    def library(self) -> List[Json]:
+        """The Library's ready-made agents, without their graphs: {"id",
+        "name", "purpose", "category", "level", "recipe", "needsKey", "agents",
+        "skills", "helpers", "apps", "approvals", "memory"}. "recipe" is the
+        recipe it is, or None for the Library's own agents."""
+        return self._c.request("GET", "/agents/library")["agents"]
+
+    def library_agent(self, agent_id: str) -> Json:
+        """One Library agent, with its "graph" and "guards"."""
+        return self._c.request("GET", f"/agents/library/{_q(agent_id)}")
+
+    def use(self, agent_id: str, *, name: Optional[str] = None) -> Json:
+        """Copies a Library agent into your flows and returns the new flow:
+        from its recipe when it is one (the flow keeps the recipe's id), else
+        from its graph and guards. name: the flow's name (default the
+        agent's)."""
+        a = self.library_agent(agent_id)
+        if a.get("recipe"):
+            return self._c.request("POST", "/flows", {"recipe": a["recipe"], "name": name or a.get("name")})
+        return self._c.request("POST", "/flows", {"name": name or a.get("name"), "graph": a.get("graph"), "guards": a.get("guards")})
 
 
 class Flows:
@@ -376,6 +431,27 @@ class Flows:
         ids or timestamps. Pass it to import_flow() to make a copy, here or in
         another organization."""
         return self._c.request("GET", f"/flows/{_q(flow_id)}/export")
+
+    # Flows as YAML: the same document as the flow JSON, for flows kept in YAML
+    # files. The API reads YAML strictly (YAML 1.2, so `no` stays text; quote
+    # text like 1.10 that would read as a number; no anchors or aliases) into
+    # the same JSON, so every check and answer is the same.
+
+    def export_yaml(self, flow_id: str) -> str:
+        """The flow as YAML text. Its first line points YAML editors at the flow schema."""
+        return self._c.request("GET", f"/flows/{_q(flow_id)}/export?format=yaml", raw=True).decode()
+
+    def validate_yaml(self, text: str) -> Json:
+        """Like validate() with a flow document, from YAML text."""
+        return self._c.request("POST", "/flows/validate", text, content_type="application/yaml")
+
+    def create_from_yaml(self, text: str) -> Json:
+        """Like create(), from YAML text: a new flow."""
+        return self._c.request("POST", "/flows", text, content_type="application/yaml")
+
+    def update_from_yaml(self, flow_id: str, text: str) -> Json:
+        """Like update(), from YAML text: keys left out keep their value."""
+        return self._c.request("PUT", f"/flows/{_q(flow_id)}", text, content_type="application/yaml")
 
     def import_flow(self, document: Json, *, name: Optional[str] = None) -> Json:
         """Saves a flow JSON document (from export() or the playground's JSON
@@ -482,6 +558,27 @@ class Flows:
 
     def delete_trigger(self, flow_id: str, trigger_id: str) -> Json:
         return self._c.request("DELETE", f"/flows/{_q(flow_id)}/triggers/{_q(trigger_id)}")
+
+    def memory(self, flow_id: str) -> Json:
+        """The flow's memory: notes its agents keep between runs (on when graph.memory is
+        true), whether their updates are approved on their own, and how many wait."""
+        return self._c.request("GET", f"/flows/{_q(flow_id)}/memory")
+
+    def update_memory(self, flow_id: str, content: Optional[str] = None, auto_approve: Optional[bool] = None) -> Json:
+        """Writes the memory yourself (saved at once, kept in its history), or turns
+        auto_approve on or off (on needs a signed-in person who may approve)."""
+        return self._c.request("PUT", f"/flows/{_q(flow_id)}/memory", {"content": content, "autoApprove": auto_approve})
+
+    def memory_changes(self, flow_id: str, status: Optional[str] = None) -> List[Json]:
+        """Changes to the memory, newest first: agents' proposals and people's edits,
+        each with its diff. status: pending, approved or rejected."""
+        q = f"?status={_q(status)}" if status else ""
+        return self._c.request("GET", f"/flows/{_q(flow_id)}/memory-changes{q}")["changes"]
+
+    def decide_memory_change(self, flow_id: str, change_id: str, decision: str, force: Optional[bool] = None) -> Json:
+        """Approves or rejects a waiting change ("approve" or "reject"). Only a person
+        signed in to the dashboard may: an API key gets 403."""
+        return self._c.request("POST", f"/flows/{_q(flow_id)}/memory-changes/{_q(change_id)}", {"decision": decision, "force": force})
 
 
 class GitHubRunners:
@@ -615,6 +712,19 @@ class Runs:
             body["port"] = port
         return self._c.request("POST", f"/runs/{_q(run_id)}/preview", body)
 
+    def rerun(self, run_id: str, step: str, version: Optional[str] = None, guards: Optional[Json] = None) -> Json:
+        """Reruns a finished run from one of its steps, as a new run. The steps before it don't run again: the
+        main sandbox starts from the checkpoint the last of them saved (kept 24 hours) and their results are
+        carried over. step: a step's id from runs.get (steps[].id), or a step's id in the flow. version
+        "latest" plays the saved flow as it is now. The answer is the new run, with "warnings" (what it
+        won't have) and "checkpointOf"."""
+        body: Json = {"step": step}
+        if version:
+            body["version"] = version
+        if guards:
+            body["guards"] = guards
+        return self._c.request("POST", f"/runs/{_q(run_id)}/rerun", body)
+
     def wait(
         self,
         run_id: str,
@@ -738,6 +848,8 @@ class Sandboxes:
         self.recipes = Recipes(self)
         #: Saved flows, their versions and runs.
         self.flows = Flows(self)
+        #: Agents: your flows with an agent step, and the Library to copy from.
+        self.agents = Agents(self)
         #: Runs of a graph: create, list, get, cancel, wait, report_step, finish.
         self.runs = Runs(self)
         #: GitHub Actions runner pools.
@@ -838,14 +950,18 @@ class Sandboxes:
             c.sock.settimeout(timeout)
 
     def request(
-        self, method: str, path: str, body: Any = None, raw: bool = False, keep_none: bool = False, timeout: Optional[float] = None
+        self, method: str, path: str, body: Any = None, raw: bool = False, keep_none: bool = False, timeout: Optional[float] = None, content_type: Optional[str] = None
     ) -> Any:
-        """One API call. timeout (seconds) replaces the client's for this call only."""
+        """One API call. timeout (seconds) replaces the client's for this call only.
+        content_type sends a str body as is, with that type (flows as YAML)."""
         from . import __version__
 
         headers = {"Authorization": f"Bearer {self.api_key}", "User-Agent": f"quietrobot-sandboxes-python/{__version__}"}
         data: Optional[bytes] = None
-        if isinstance(body, (bytes, bytearray)):
+        if content_type is not None and isinstance(body, str):
+            data = body.encode()
+            headers["Content-Type"] = content_type
+        elif isinstance(body, (bytes, bytearray)):
             data = bytes(body)
             headers["Content-Type"] = "application/octet-stream"
         elif isinstance(body, str) and raw:
@@ -920,6 +1036,9 @@ class Sandboxes:
         set on the dashboard's Policies page (open internet for new organizations). The rules can later be widened with set_egress to anything your plan allows,
         unless lock is true (copies keep the lock) or maxMode sets a narrower ceiling.
 
+        disk_gb is the root disk: 8 (the default), 16 or 32, up to what your plan allows. Pick 16 or 32
+        for CI jobs, Docker images or big datasets. A bigger disk always boots a fresh VM, so it starts slower.
+
         run is a first command (a string, or {"cmd", "cwd", "env", "timeoutMs"})
         run in the same request; its result is in sandbox.info["run"].
 
@@ -956,8 +1075,7 @@ class Sandboxes:
         traffic leaves from, or the "timezone", "locale" and "screen" you give.
         Left out, "browser-agent" starts as Chrome and "browser" as the light build;
         {"mode": "light"} starts fastest.
-        {"residential": "de"} sends its traffic out through a home internet connection
-        in that country ($12 per GB, Pay as you go). {"signed": True} signs its https requests with Quiet Robot's agent identity
+        {"signed": True} signs its https requests with Quiet Robot's agent identity
         (Web Bot Auth), so sites that check can tell it's a known agent.
         """
         o = dict(locals())
@@ -1153,6 +1271,26 @@ class Sandboxes:
         too) and the cost estimated at list price. `days`: 1 to 400 (default 30); `key`: one key."""
         q = urllib.parse.urlencode({k: v for k, v in {"days": days, "key": key}.items() if v is not None})
         return self.request("GET", "/usage/ai-keys" + (f"?{q}" if q else ""))
+
+    def contact_support(self, message: str, subject: Optional[str] = None, topic: Optional[str] = None,
+                        sandbox_id: Optional[str] = None, run_id: Optional[str] = None) -> Json:
+        """Asks a person at Quiet Robot for help with the account, billing or something that isn't
+        working. Opens a support request; the answer comes by email to the key's owner and shows in
+        support_requests(). Don't put secrets in the message."""
+        body = {"message": message, "subject": subject, "topic": topic, "sandboxId": sandbox_id, "runId": run_id}
+        return self.request("POST", "/support", {k: v for k, v in body.items() if v is not None})
+
+    def support_requests(self) -> List[Json]:
+        """The organization's support requests, newest activity first."""
+        return self.request("GET", "/support")["data"]
+
+    def support_request(self, id: str) -> Json:
+        """One support request and its conversation (`messages`), our answers included."""
+        return self.request("GET", "/support/" + urllib.parse.quote(id, safe=""))
+
+    def reply_to_support(self, id: str, message: str) -> Json:
+        """Adds to a support request. A closed request opens again."""
+        return self.request("POST", "/support/" + urllib.parse.quote(id, safe="") + "/messages", {"message": message})
 
     def storage(self) -> Json:
         """Everything the organization stores, item by item, with its monthly cost and this month's storage bill."""
@@ -1526,8 +1664,27 @@ class Files:
         return self.read(path).decode(encoding)
 
     def write(self, path: str, data: Union[str, bytes]) -> Json:
+        """Writes a file. One over 8 MiB is sent in parts of that size, one after the other, so no
+        part waits at the proxy in front of the API; a sandbox whose image is from before parts
+        gets it whole."""
         payload = data.encode() if isinstance(data, str) else data
-        return json.loads(self._s._client.request("PUT", self._p("", path), payload, raw=True))
+
+        def whole() -> Json:
+            return json.loads(self._s._client.request("PUT", self._p("", path), payload, raw=True))
+
+        if len(payload) <= _FILE_PART_BYTES:
+            return whole()
+        at: Json = {"path": path}
+        try:
+            # Each part ends the file where it ends, so they go in order and the last one leaves the file whole.
+            for start in range(0, len(payload), _FILE_PART_BYTES):
+                part = payload[start : start + _FILE_PART_BYTES]
+                at = json.loads(self._s._client.request("PUT", f"{self._p('', path)}&offset={start}", part, raw=True))
+        except SandboxesError as e:
+            if e.code == "offset_unsupported":
+                return whole()
+            raise
+        return {"path": at.get("path", path), "bytes": len(payload)}
 
     def remove(self, path: str) -> Json:
         return self._s._client.request("DELETE", self._p("", path))

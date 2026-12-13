@@ -273,3 +273,58 @@ test("flows.draft: plain words to a checked flow", async () => {
   assert.equal(saved.flowId, "flw_draft");
   assert.equal(saved.key, "CLAUDE_WORK");
 });
+
+test("flows.yaml: YAML text goes as it is with Content-Type application/yaml, and export asks for YAML", async () => {
+  const sent = [];
+  const y = "name: Mine\ngraph:\n  start: test\n";
+  const fetch = async (url, init = {}) => {
+    const u = new URL(url);
+    sent.push({ method: init.method ?? "GET", path: u.pathname.replace(/^\/api\/v1/, "") + u.search, type: init.headers?.["Content-Type"] ?? null, body: init.body ?? null });
+    if (u.searchParams.get("format") === "yaml") return new Response(y, { headers: { "content-type": "application/yaml" } });
+    if (u.pathname.endsWith("/flows/validate")) return new Response(JSON.stringify({ valid: true, problems: [] }), { headers: { "content-type": "application/json" } });
+    if (init.method === "POST" && u.pathname.endsWith("/flows")) return new Response(JSON.stringify({ error: { code: "invalid_yaml", message: "1.10 reads as the number 1.1 (line 2, column 10)" } }), { status: 400 });
+    return new Response(JSON.stringify({ id: "flw_1", name: "Mine" }), { headers: { "content-type": "application/json" } });
+  };
+  const qr = new Sandboxes({ apiKey: "qr_test", baseUrl: "http://fake", fetch });
+  assert.equal((await qr.flows.yaml.validate(y)).valid, true);
+  assert.equal((await qr.flows.yaml.update("flw_1", y)).id, "flw_1");
+  assert.equal(await qr.flows.yaml.export("flw_1"), y);
+  await assert.rejects(qr.flows.yaml.create("a: 1.10\n"), (e) => e instanceof SandboxesError && e.code === "invalid_yaml");
+  assert.deepEqual(sent.map((s) => [s.method, s.path, s.type, s.body]), [
+    ["POST", "/flows/validate", "application/yaml", y],
+    ["PUT", "/flows/flw_1", "application/yaml", y],
+    ["GET", "/flows/flw_1/export?format=yaml", null, null],
+    ["POST", "/flows", "application/yaml", "a: 1.10\n"],
+  ]);
+});
+
+test("agents: list, the Library, one Library agent, and use copies it from its recipe or its graph", async () => {
+  const calls = [];
+  const agentGraph = { start: "a", nodes: [{ id: "a", kind: "agent", goal: "Edit the text" }], edges: [] };
+  const agentGuards = { maxLoops: 1, timeSec: 600, budgetUsd: 0.4 };
+  const library = {
+    "writing-editor": { id: "writing-editor", name: "Writing editor", recipe: null },
+    "fix-until-pass": { id: "fix-until-pass", name: "Test fixer", recipe: "fix-until-pass" },
+  };
+  const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  const fetch = async (url, init = {}) => {
+    const path = new URL(url).pathname.replace(/^\/api\/v1/, "");
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    calls.push({ method: init.method, path, body });
+    if (path === "/agents") return json(200, { agents: [{ id: "flw_1", name: "Mine", memory: true, memoryWaiting: 2 }] });
+    if (path === "/agents/library") return json(200, { agents: Object.values(library) });
+    const one = /^\/agents\/library\/([\w-]+)$/.exec(path);
+    if (one) return library[one[1]] ? json(200, { ...library[one[1]], graph: agentGraph, guards: agentGuards }) : json(404, notFound("agent in the Library"));
+    if (path === "/flows" && init.method === "POST") return json(201, { id: "flw_9", name: body.name, recipe: body.recipe ?? null });
+    return json(404, notFound("route"));
+  };
+  const qr = new Sandboxes({ apiKey: "qr_test", baseUrl: "http://fake", fetch });
+  assert.equal((await qr.agents.list())[0].memoryWaiting, 2);
+  assert.deepEqual((await qr.agents.library()).map((a) => a.id), ["writing-editor", "fix-until-pass"]);
+  assert.deepEqual((await qr.agents.libraryAgent("writing-editor")).graph, agentGraph);
+  await qr.agents.use("writing-editor");
+  assert.deepEqual(calls.at(-1).body, { name: "Writing editor", graph: agentGraph, guards: agentGuards });
+  assert.equal((await qr.agents.use("fix-until-pass", { name: "Fixer" })).recipe, "fix-until-pass");
+  assert.deepEqual(calls.at(-1).body, { recipe: "fix-until-pass", name: "Fixer" });
+  await assert.rejects(qr.agents.use("nope"), (e) => e instanceof SandboxesError && e.status === 404);
+});

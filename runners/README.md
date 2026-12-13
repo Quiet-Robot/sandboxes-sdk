@@ -25,9 +25,10 @@ it cost, and what GitHub's own runners would have charged for the same job.
 Pick which repositories run jobs on the connection's settings page, or with
 `PATCH /api/v1/github-runners/{id}` and `"repositories": ["acme/app"]`.
 
-**Public repositories:** pull requests from forks don't get a runner, because
-anyone on GitHub can open one. You can let them run from the connection's
-settings; they then run without sudo and reach only GitHub and package sites.
+**Public repositories:** as on GitHub's own runners, pull requests from forks
+run on a new connection like any job, with the connection's own sudo and network
+settings (GitHub asks you to approve a first-time contributor's run and gives
+fork pull requests no secrets). Set `forkPullRequests` to `block` to skip them.
 
 ## Or connect with a token (5 minutes)
 
@@ -103,9 +104,12 @@ doesn't have are left for your other runners.
 
 ## Network
 
-Runners can reach GitHub (including Actions logs, artifacts and caches),
-GitHub's container registry, and the common package sites (PyPI, npm, Debian).
-Add what your jobs need on top:
+Like GitHub's own runners, a connection has **open internet** by default, with
+a card on file (without one: the allowlist below). Private networks, the host
+and other sandboxes stay blocked. To restrict outbound, set `egress.mode` to
+`allowlist`: runners then reach GitHub (including Actions logs, artifacts and
+caches), GitHub's container registry, the common package sites (PyPI, npm,
+Debian) and the hosts you add:
 
 ```bash
 curl -X PATCH https://api.quietrobot.ai/api/v1/github-runners/ghr_... \

@@ -1,7 +1,3 @@
-> **Agent Playground is on Product Hunt today:** [come tell us what you'd build first](https://www.producthunt.com/products/quiet-robot-agent-playground?launch=quiet-robot-agent-playground).
-
-[![Quiet Robot Agent Playground on Product Hunt](https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1346837&theme=neutral)](https://www.producthunt.com/products/quiet-robot-agent-playground?launch=quiet-robot-agent-playground)
-
 # Quiet Robot Sandboxes SDKs
 
 [![mcptry](https://mcptry.com/badge/ai.quietrobot/sandboxes)](https://mcptry.com/servers/ai.quietrobot/sandboxes)
@@ -27,6 +23,7 @@ Every other tool is in [plugin/](plugin/README.md).
 | MCP server (Claude Code, Cursor, Claude Desktop, any MCP client) | `https://api.quietrobot.ai/mcp`, or locally `npx -y @quietrobot/sandboxes-mcp` | [mcp/](mcp/README.md) |
 | Agent framework tools (Vercel AI SDK, OpenAI Agents SDK, LangChain, Mastra, ComputeSDK) | `npm install @quietrobot/sandboxes-ai` | [ai/](ai/README.md) |
 | LangGraph: a sandbox per node, approvals as graph interrupts, rewind on retry | `pip install langgraph-quietrobot` | [langgraph/](langgraph/README.md) |
+| Claude Managed Agents: the agent's tools run in a sandbox per session, each task a live Playground run | `pip install managed-agents-quietrobot` | [managed-agents/](managed-agents/README.md) |
 | n8n: run code, commands, browser tasks and Playground flows from workflows; a trigger on Quiet Robot events | Community node `n8n-nodes-quietrobot` | [n8n/](n8n/README.md) |
 | Browsers for the e2e testing framework | `npm install @quietrobot/e2e` | [e2e/](e2e/README.md) |
 | GitHub Action | `uses: Quiet-Robot/sandboxes-sdk/action@v0` | [action/](action/README.md) |

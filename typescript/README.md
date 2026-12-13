@@ -191,6 +191,20 @@ is false and `problem` says why. `qr.runs.create` and `qr.graphs.simulate`
 take `{ recipe: id }` or `{ flow: id }` in place of `graph`; `{ template: id }`
 and `qr.graphs.templates()` are the old names for recipes and still work.
 
+An agent is a flow with at least one agent step. `qr.agents.list()` gives
+yours, each with a line on what it does, what it uses (memory, approvals,
+skills, helpers, apps), its last run and `memoryWaiting`, the memory changes
+waiting for a person. The Library is ready-made agents to copy:
+
+```ts
+const library = await qr.agents.library();                       // id, name, purpose, category, needsKey
+const mine = await qr.agents.use("research-assistant", { name: "Research" }); // a new flow
+await qr.flows.run(mine.id);
+```
+
+`qr.agents.libraryAgent(id)` gives one with its graph and guards. A Library
+agent that is a recipe is copied from the recipe, so the flow keeps its id.
+
 #### Flow JSON
 
 A flow as JSON is `{ name, graph, guards, layout }`: the same document the
@@ -264,7 +278,7 @@ if (job) {
 - Sandboxes: `qr.get(id)` / `qr.connect(id)`, `qr.list(status)`, `sbx.refresh()`,
   `sbx.setTimeout(sec)`, `sbx.setEgress({...})`, `sbx.metrics(hours)`,
   `sbx.executions()`, `sbx.audit()`, `sbx.destroy()`.
-- Create options: `template`, `region`, `cpus`, `memoryMb`, `timeoutSec`,
+- Create options: `template`, `region`, `cpus`, `memoryMb`, `diskGb` (8, 16 or 32), `timeoutSec`,
   `cpuClass`, `autoPauseSec`, `egress`, `secrets`, `secretBudgets`, `channels`, `env`, `snapshotId`, `name`, `ephemeral`,
   `durable`, `ifExists`, `volumes`. `timeoutSec: 0` (or `sbx.setTimeout(0)`) is no time limit: it runs until
   you destroy or pause it. It needs a card on file; Free allows sessions up to an hour.
@@ -289,6 +303,9 @@ if (job) {
   keys were used for), `qr.storage()` (everything stored, with its monthly cost),
   `qr.policy()` (your organization's rules, read-only), `qr.outboundCheck()`,
   `qr.audit()`, `qr.secrets`, `qr.volumes`, `qr.webhooks`.
+- Support: `qr.contactSupport({ message, topic, sandboxId })` asks a person at
+  Quiet Robot for help (we answer by email), `qr.supportRequests()`,
+  `qr.supportRequest(id)` (with the conversation), `qr.replyToSupport(id, message)`.
 - Live clones: `await sbx.clone({ count: 3 })` starts running copies with
   memory and programs as they are this instant; the original keeps running.
 - Flow triggers: `qr.flows.triggers(id)`, `qr.flows.addTrigger(id, { kind:
@@ -302,8 +319,9 @@ if (job) {
 - Templates: start from one of ours with `template: "code-interpreter"` (or
   `browser`, `desktop`, `coding-agent`, `fullstack-js`, `go`, `rust`,
   `postgres`, `github-runner`, `agent-frameworks`, `documents`,
-  `browser-agent`, `mcp-toolbox`, `reverse-engineering`), or build your own
-  from a Dockerfile. `reverse-engineering` has REA and Ghidra for taking apart
+  `browser-agent`, `mcp-toolbox`, `reverse-engineering`, `ubuntu`), or build your own
+  from a Dockerfile. `ubuntu` is Ubuntu 24.04 LTS with what `base` has
+  (`ubuntu:24.04` also works); the rest are Debian. `reverse-engineering` has REA and Ghidra for taking apart
   a program you don't trust, and starts with only the AI providers' APIs
   allowed unless you pass `egress`. Build your own:
   `await qr.createTemplate({ name: "my-agent", dockerfile })` waits for the

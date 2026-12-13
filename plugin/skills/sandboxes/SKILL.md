@@ -51,7 +51,8 @@ Playwright), `desktop` (a graphical desktop), `coding-agent`, `fullstack-js`,
 `go`, `rust`, `postgres`, `github-runner`, `agent-frameworks`, `documents`,
 `browser-agent`, `mcp-toolbox`, and `reverse-engineering` (REA and Ghidra, to
 take apart an untrusted program; starts with only the AI providers' APIs
-allowed). The organization may have its own templates too.
+allowed), and `ubuntu` (Ubuntu 24.04 LTS, like `base`; `ubuntu:24.04` also
+works). The rest are Debian. The organization may have its own templates too.
 Starting from the right template beats installing everything yourself.
 
 ## Network

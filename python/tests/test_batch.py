@@ -67,6 +67,14 @@ def test_create_still_sends_the_same_body() -> None:
     assert calls[0][3] is None
 
 
+def test_create_and_create_many_send_disk_gb() -> None:
+    qr, calls = client(lambda method, path, *_: {"sandboxes": [], "failed": []} if path.endswith("/batch") else {"id": "sbx_1", "status": "running"})
+    qr.create(disk_gb=16)
+    qr.create_many(2, disk_gb=32)
+    assert {k: v for k, v in calls[0][2].items() if v is not None} == {"diskGb": 16}
+    assert calls[1][2] == {"count": 2, "sandbox": {"diskGb": 32}}
+
+
 def test_destroy_many_never_sends_an_empty_request() -> None:
     qr, calls = client(lambda *_: {"destroyed": ["sbx_1"], "notFound": ["gone"], "failed": [], "more": False})
     assert qr.destroy_many(["sbx_1", "gone"]) == {"destroyed": ["sbx_1"], "notFound": ["gone"], "failed": [], "more": False}
@@ -155,6 +163,10 @@ def test_cli_create_count_and_rm(monkeypatch: pytest.MonkeyPatch, capsys: pytest
     assert "capacity" in out.err
     kind, count, options = _FakeClient.calls[0]
     assert (kind, count, options["name"], options["template"], options["metadata"]) == ("create_many", 2, "w", "base", {"batch": "b1"})
+    _FakeClient.calls = []
+    assert cli.main(["create", "--count", "2", "--disk-gb", "16"]) == 0
+    capsys.readouterr()
+    assert _FakeClient.calls[0][2]["disk_gb"] == 16
 
     assert cli.main(["rm", "--meta", "batch=b1"]) == 0
     assert capsys.readouterr().out.split() == ["sbx_1", "sbx_2"]

@@ -153,6 +153,23 @@ def test_simulate_a_flow_and_a_recipe(api, qr):
     assert err.value.status == 404
 
 
+def test_agents_list_library_and_use(api, qr):
+    assert qr.agents.list() == []
+    lib = qr.agents.library()
+    assert [a["id"] for a in lib] == ["note-taker", "fix-until-pass"] and "graph" not in lib[0]
+    assert qr.agents.library_agent("note-taker")["graph"]["nodes"][0]["kind"] == "agent"
+    own = qr.agents.use("note-taker")
+    assert own["name"] == "Note taker" and own["recipe"] is None and own["guards"]["maxLoops"] == 1
+    assert api.calls[-2:] == [("GET", "/agents/library/note-taker"), ("POST", "/flows")]
+    fixer = qr.agents.use("fix-until-pass", name="Fixer")
+    assert fixer["recipe"] == "fix-until-pass" and fixer["name"] == "Fixer", "a recipe agent is copied from its recipe"
+    (a,) = qr.agents.list()
+    assert a["id"] == own["id"] and a["memory"] is True and a["approvals"] == 1 and a["memoryWaiting"] == 0
+    with pytest.raises(SandboxesError) as err:
+        qr.agents.use("nope")
+    assert err.value.status == 404
+
+
 # -- the CLI -------------------------------------------------------------------
 
 
@@ -172,6 +189,24 @@ def test_cli_recipes_list(env, capsys):
     assert main(["recipes", "list", "--level", "advanced"]) == 0
     with pytest.raises(SystemExit):
         main(["recipes", "list", "--level", "expert"])
+
+
+def test_cli_agents(env, capsys):
+    assert main(["agents"]) == 0
+    assert "no agents yet" in capsys.readouterr().out
+    assert main(["agents", "library"]) == 0
+    out = capsys.readouterr().out
+    assert "note-taker" in out and "Writing" in out and "(needs a Claude key)" in out
+    assert "uses: memory, 1 approval" in out and "uses: helper reviewer, GitHub" in out
+    assert main(["agents", "use", "note-taker", "--name", "My notes"]) == 0
+    fid = capsys.readouterr().out.strip()
+    assert fid.startswith("flw_")
+    assert main(["agent", "ls"]) == 0
+    out = capsys.readouterr().out
+    assert fid in out and "My notes" in out and "never run" in out and "uses: memory, 1 approval" in out
+    assert main(["agents", "list", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)[0]["id"] == fid
+    assert main(["agents", "use", "nope"]) == 1
 
 
 def test_cli_flows_create_list_get_delete(env, tmp_path, capsys):

@@ -1,5 +1,3 @@
-> **Agent Playground is on Product Hunt today:** [come tell us what you'd build first](https://www.producthunt.com/products/quiet-robot-agent-playground?launch=quiet-robot-agent-playground).
-
 # n8n-nodes-quietrobot
 
 Run code, commands and browser tasks in [Quiet Robot Sandboxes](https://quietrobot.ai/sandboxes) from your n8n workflows, run your Agent Playground flows, and start workflows when something happens in Quiet Robot.

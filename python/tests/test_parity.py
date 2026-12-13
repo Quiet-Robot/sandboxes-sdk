@@ -37,6 +37,21 @@ def test_flow_triggers() -> None:
     ]
 
 
+def test_flow_memory() -> None:
+    qr, calls = client()
+    qr.request = (lambda m, p, b=None, **_: (calls.append((m, p, {k: v for k, v in (b or {}).items() if v is not None})), {"changes": []})[1])  # type: ignore[method-assign]
+    qr.flows.memory("flw_1")
+    qr.flows.update_memory("flw_1", content="- notes")
+    qr.flows.memory_changes("flw_1", status="pending")
+    qr.flows.decide_memory_change("flw_1", "mem_1", "approve", force=True)
+    assert calls == [
+        ("GET", "/flows/flw_1/memory", {}),
+        ("PUT", "/flows/flw_1/memory", {"content": "- notes"}),
+        ("GET", "/flows/flw_1/memory-changes?status=pending", {}),
+        ("POST", "/flows/flw_1/memory-changes/mem_1", {"decision": "approve", "force": True}),
+    ]
+
+
 def test_github_runners() -> None:
     qr, calls = client()
     assert qr.github_runners.list()[0]["id"] == "ghr_1"

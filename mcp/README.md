@@ -83,7 +83,7 @@ and run the tests".
 | `create_sandbox` | Starts a sandbox (template, including your own, region, size, CPU class, network rules, secrets, channels, or from a snapshot). Answers with what it got: template, CPU class, size, image, whether it came from the warm pool, and its deadline |
 | `create_sandboxes` | Starts up to 100 alike sandboxes in one call, with `create_sandbox`'s options and `metadata` to label them; answers the ones started and a `failed` entry for each that wasn't. Doesn't change the current sandbox. Can take up to three minutes |
 | `list_sandboxes` | Lists your running and paused sandboxes, newest first (`status: "all"` or `"stopped"` for the rest), as `{ sandboxes, shown, total }` |
-| `list_templates` | Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner, agent-frameworks, documents, browser-agent, mcp-toolbox, reverse-engineering, base, minimal) and your own |
+| `list_templates` | Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner, agent-frameworks, documents, browser-agent, mcp-toolbox, reverse-engineering, ubuntu, base, minimal) and your own |
 | `run_command` | Runs a shell command and returns exit code and output; `background: true` starts a server or long job |
 | `get_command` / `stop_command` | Reads a background command's new output, or stops it and everything it started; `stop_command` waits up to 10 s and returns the final exit code, or `stopping` if it hasn't ended yet |
 | `run_code` | Runs Python in a notebook-style kernel (variables persist; charts come back as images). Each cell is one command in the audit log, and a cell that raises counts as failed |
@@ -100,24 +100,30 @@ and run the tests".
 | `get_policy` | The organization's rules, read-only: defaults for new sandboxes, approval rules, Undo checkpoints, the outbound check |
 | `github_runners_report` | GitHub Actions jobs on Sandboxes: connections, 30-day jobs, minutes, cost, GitHub-hosted price for the same jobs and the saving, and the latest jobs |
 | `ai_key_usage` | What your own Claude and OpenAI keys were used for (Playground, flow drafting, sandboxes, hosted Kip): calls, tokens and estimated cost by key, use, model and day |
+| `contact_support` | Asks a person at Quiet Robot for help (account, billing, something not working); we answer by email |
+| `support_requests` | Your support requests, or one with its conversation, our answers included |
+| `reply_to_support` | Adds to a support request; a closed one opens again |
 | `destroy_sandbox` | Deletes it |
 | `destroy_sandboxes` | Deletes many: up to 200 by id, or the ones not yet stopped whose metadata matches (`more: true` means call again). Never all: ids or metadata is required |
 | `list_channels` | Your channels: message queues sandboxes use to pass work and results to each other |
 | `send_message` / `read_messages` | Sends a message (text or JSON, up to 64 KB) to a channel, or reads its messages after a number, waiting up to 25 s for one |
 | `take_message` | Takes the next message nobody has (a work queue), with an optional lease; `ackSeq` acks one |
 | `list_recipes` | Agent Playground recipes: ready-made flows to start from (everyday or advanced), with their default guards and links that open each in a person's Playground |
+| `list_agents` | Your flows with an agent step: what each one does, what it uses (memory, approvals, skills, helpers, apps), its last run and the memory changes waiting for a person |
+| `list_agent_library` | The Library: ready-made agents to copy, some of them recipes; with `id`, one with its graph and guards |
 | `list_flows` / `get_flow` | Your saved Playground flows; one as flow JSON (`{name, graph, guards, layout}`), the same document the Playground's JSON editor shows |
 | `draft_flow` | Drafts a flow from plain words with the organization's saved Claude key, checked like any other; returns a sentence per step and, with `save`, the new flow's id |
 | `validate_flow` | Checks flow JSON, a saved flow or a recipe without running it: the same checks as a run, your plan's sandboxes at once, and the steps your Policies will likely hold. Each problem points at its step and field |
 | `check_app` | Opens an app connection (a remote MCP server for an agent step) with a saved key, the way a run would, and lists the tools an agent gets |
-| `save_flow` | Saves flow JSON as a new flow or over one, or a new flow from a recipe |
+| `save_flow` | Saves flow JSON as a new flow or over one, or a new flow from a recipe or a Library agent (`agent`) |
 | `run_flow` / `get_run` / `cancel_run` | Runs a saved flow on real sandboxes (it stops at its guards: loops, time, spend), follows it step by step, or stops it |
 | `get_run_file` | Reads a file a finished run kept |
 | `get_run_activity` | Everything a run did, in order: steps, agent turns, commands, files, checks, holds for a person |
+| `rerun_from_step` | Rerun a finished run from one of its steps: the earlier steps don't run again (their checkpoint and results carry over) |
 | `run_link` / `open_run_preview` | A shareable result link for a run's files, or starts what a run built and shares its port for an hour |
 | `pin_run` | Keeps a run's step outputs past your plan's run history (or unpins it) |
 
-That's 51 tools. Every result carries `_meta["quietrobot/serverMs"]`, the time
+That's 54 tools. Every result carries `_meta["quietrobot/serverMs"]`, the time
 the server spent on the call, so you can tell it apart from time your client
 spends (approval prompts, the model thinking).
 
