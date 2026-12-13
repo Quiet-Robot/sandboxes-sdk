@@ -1931,10 +1931,11 @@ class Sandbox:
         cpu_class: Optional[str] = None,
         cpus: Optional[int] = None,
         memory_mb: Optional[int] = None,
+        disk_gb: Optional[int] = None,
         egress: Optional[Json] = None,
     ) -> Json:
         """Snapshots this sandbox (or uses snapshot_id) and starts up to 10 copies.
-        cpu_class, cpus and memory_mb give the copies a different size: this is how a
+        cpu_class, cpus, memory_mb and disk_gb give the copies a different size: this is how a
         sandbox is resized (fork, then destroy the original). egress replaces the network
         rules, for example wider than a locked original allows.
         Returns {"snapshot", "sandboxes": [Sandbox, ...], "errors"}."""
@@ -1950,6 +1951,7 @@ class Sandbox:
                 "cpuClass": cpu_class,
                 "cpus": cpus,
                 "memoryMb": memory_mb,
+                "diskGb": disk_gb,
                 "egress": egress,
             },
         )
@@ -1969,15 +1971,17 @@ class Sandbox:
         r.setdefault("errors", [])
         return r
 
-    def resize(self, *, cpu_class: Optional[str] = None, cpus: Optional[int] = None, memory_mb: Optional[int] = None) -> "Sandbox":
+    def resize(
+        self, *, cpu_class: Optional[str] = None, cpus: Optional[int] = None, memory_mb: Optional[int] = None, disk_gb: Optional[int] = None
+    ) -> "Sandbox":
         """Gives this sandbox a new size. A sandbox can't change size in place, so this
         copies it (fork with the new size), destroys the original and returns the copy:
         a new id, the same files, name and rules. Processes and memory aren't carried
         over. A paused original gives a paused copy."""
-        if not (cpu_class or cpus or memory_mb):
-            raise ValueError("resize: give cpu_class, cpus or memory_mb")
+        if not (cpu_class or cpus or memory_mb or disk_gb):
+            raise ValueError("resize: give cpu_class, cpus, memory_mb or disk_gb")
         was_paused = self.refresh()["status"] == "paused"
-        r = self.fork(name=self.info.get("name"), cpu_class=cpu_class, cpus=cpus, memory_mb=memory_mb)
+        r = self.fork(name=self.info.get("name"), cpu_class=cpu_class, cpus=cpus, memory_mb=memory_mb, disk_gb=disk_gb)
         if not r["sandboxes"]:
             raise SandboxesError(502, "fork_failed", "The resized copy couldn't be started; the original is unchanged")
         copy = r["sandboxes"][0]

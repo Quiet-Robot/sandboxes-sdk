@@ -39,7 +39,7 @@ export type EgressMode = "deny" | "allowlist" | "open";
 export type OfficialTemplate =
   | "base" | "minimal" | "code-interpreter" | "browser" | "desktop" | "coding-agent"
   | "fullstack-js" | "go" | "rust" | "postgres" | "github-runner" | "agent-frameworks"
-  | "documents" | "browser-agent" | "mcp-toolbox" | "reverse-engineering" | "ubuntu";
+  | "documents" | "browser-agent" | "mcp-toolbox" | "reverse-engineering" | "docker" | "ubuntu";
 
 /** A template you built from a Dockerfile (POST /templates). */
 export interface TemplateInfo {
@@ -2924,6 +2924,7 @@ export class Sandbox {
       cpuClass?: CreateOptions["cpuClass"];
       cpus?: CreateOptions["cpus"];
       memoryMb?: number;
+      diskGb?: CreateOptions["diskGb"];
       egress?: CreateOptions["egress"];
     } = {},
   ): Promise<{ snapshot: SnapshotInfo; sandboxes: Sandbox[]; errors: unknown[] }> {
@@ -2949,10 +2950,10 @@ export class Sandbox {
    * returns the copy: a new id, the same files, name and rules. Processes and memory
    * aren't carried over. A paused original gives a paused copy.
    */
-  async resize(size: { cpuClass?: CreateOptions["cpuClass"]; cpus?: CreateOptions["cpus"]; memoryMb?: number }): Promise<Sandbox> {
-    if (!size.cpuClass && !size.cpus && !size.memoryMb) throw new Error("resize: give cpuClass, cpus or memoryMb");
+  async resize(size: { cpuClass?: CreateOptions["cpuClass"]; cpus?: CreateOptions["cpus"]; memoryMb?: number; diskGb?: CreateOptions["diskGb"] }): Promise<Sandbox> {
+    if (!size.cpuClass && !size.cpus && !size.memoryMb && !size.diskGb) throw new Error("resize: give cpuClass, cpus, memoryMb or diskGb");
     const wasPaused = (await this.refresh()).status === "paused";
-    const fork = () => this.fork({ name: this.info.name ?? undefined, cpuClass: size.cpuClass, cpus: size.cpus, memoryMb: size.memoryMb });
+    const fork = () => this.fork({ name: this.info.name ?? undefined, cpuClass: size.cpuClass, cpus: size.cpus, memoryMb: size.memoryMb, diskGb: size.diskGb });
     let copy: Sandbox | undefined;
     try {
       // A copy that fails to boot is tried once more before giving up.
