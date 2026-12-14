@@ -313,7 +313,7 @@ if (job) {
   `"github"`), `updateTrigger`, `deleteTrigger`. Needs Pay as you go with a card.
 - GitHub Actions runners: `qr.githubRunners.create({ repository, token })`,
   then put `runs-on: quietrobot` in a workflow; also `list`, `get`, `update`,
-  `delete`, `rotateSecret`, and `cache(id)` / `purgeCache(id, repo)` for the runners' Actions cache. See [runners/](../runners/README.md).
+  `delete`, `rotateSecret`, and `cache(id)` / `purgeCache(id, repo)` for the runners' Actions cache, and `job(id)`, `jobLog(id)` and `rerunJob(id)` to read a job's steps and GitHub's log and run it again. See [runners/](../runners/README.md).
 - Recipes carry `links` (`open`, `simulate`, `run`): pages to hand a person
   that open the recipe in their Playground.
 - Templates: start from one of ours with `template: "code-interpreter"` (or

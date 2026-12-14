@@ -625,6 +625,19 @@ class GitHubRunners:
         q = {k: v for k, v in {"limit": limit, "pool": pool, "repo": repo, "status": status}.items() if v is not None}
         return self._c.request("GET", "/github-runners/jobs" + (f"?{urllib.parse.urlencode(q)}" if q else ""))["jobs"]
 
+    def job(self, job_id: str) -> Json:
+        """One job in full (steps, timings, size, peak use, cost, why it failed): {"job": ..., "connection": ...}."""
+        return self._c.request("GET", f"/github-runners/jobs/{_q(job_id)}")
+
+    def job_log(self, job_id: str, *, sections: bool = False) -> Json:
+        """GitHub's log of a job: the last 400,000 characters as `text`, or with sections=True split into the set-up, each step and the clean-up."""
+        return self._c.request("GET", f"/github-runners/jobs/{_q(job_id)}/logs" + ("?sections=1" if sections else ""))
+
+    def rerun_job(self, job_id: str, *, debug: bool = False) -> Json:
+        """Re-runs a finished job on GitHub, like its Re-run button. Needs the app's Actions: Read and write permission
+        (otherwise a 409 github_permission says what to approve). debug turns on GitHub's debug logging."""
+        return self._c.request("POST", f"/github-runners/jobs/{_q(job_id)}/rerun", {"debug": bool(debug)})
+
     def summary(self, days: Optional[int] = None) -> Json:
         """The last days (default 30): jobs, minutes, costUsd, githubUsd, savedUsd, savedPct, medianStartSec."""
         return self._c.request("GET", "/github-runners/summary" + (f"?days={int(days)}" if days else ""))

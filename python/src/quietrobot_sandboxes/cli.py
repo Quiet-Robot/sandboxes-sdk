@@ -718,6 +718,25 @@ def cmd_runners(qr: Sandboxes, a: argparse.Namespace) -> int:
             for j in rows
         )
         _print(a, rows, text or "No jobs yet. Put runs-on: quietrobot in a workflow.")
+    elif a.action == "job":
+        r = gr.job(a.job)
+        j = r["job"]
+        steps = "\n".join(f"  {(st.get('conclusion') or '-'):<10} {st.get('name', '')}  {st['seconds']} s" if st.get("seconds") is not None else f"  {(st.get('conclusion') or '-'):<10} {st.get('name', '')}" for st in j.get("steps") or [])
+        head = (
+            f"{j['repo']}  {j.get('workflow') or ''} {j.get('jobName') or ''}  [{j['status']}{'/' + j['conclusion'] if j.get('conclusion') else ''}]\n"
+            f"waited {j.get('waitSec')} s, billed {j.get('billedSec')} s, cost {_usd(j.get('costUsd'))}, GitHub-hosted {_usd(j.get('githubUsd'))}"
+            + (f"\n{j['failure']['message']}" if j.get("failure") else "")
+            + (f"\n{j['githubUrl']}" if j.get("githubUrl") else "")
+        )
+        if a.log:
+            lg = gr.job_log(a.job, sections=True)
+            body = "\n".join(f"\n== {sec['name']}{' (failed)' if sec['failed'] else ''}\n" + "\n".join(ln["t"] for ln in sec["lines"]) for sec in lg["sections"])
+            _print(a, {**r, "log": lg}, head + ("\n" + steps if steps else "") + "\n" + body)
+        else:
+            _print(a, r, head + ("\n" + steps if steps else ""))
+    elif a.action == "rerun":
+        r = gr.rerun_job(a.job, debug=a.debug)
+        _print(a, r, f"Started again. The new job shows up in `qr runners jobs` in a few seconds. {r['runUrl']}")
     elif a.action == "savings":
         s = gr.summary(days=a.days)
         pct = f" ({s['savedPct']}% less)" if s.get("savedPct") is not None else ""
@@ -1715,6 +1734,12 @@ def parser() -> argparse.ArgumentParser:
     rj.add_argument("--limit", type=int, help="how many jobs (up to 200)")
     rj.add_argument("--repo", help="only one repository, owner/name")
     rj.add_argument("--status", help="only one status, such as done, failed or skipped")
+    rjob = rua.add_parser("job", parents=[common], help="one job: status, steps, cost; --log adds GitHub's log split into steps")
+    rjob.add_argument("job", help="the job's id (qr runners jobs --json)")
+    rjob.add_argument("--log", action="store_true", help="also read GitHub's log of the job")
+    rre = rua.add_parser("rerun", parents=[common], help="re-run a finished job on GitHub, like its Re-run button")
+    rre.add_argument("job", help="the job's id")
+    rre.add_argument("--debug", action="store_true", help="turn on GitHub's debug logging for the new run")
     rua.add_parser("savings", parents=[common], help="spend, GitHub-hosted price for the same jobs, and the median wait").add_argument("--days", type=int)
     rc = rua.add_parser("cache", parents=[common], help="what a connection's Actions cache holds; --purge --repo clears one repository")
     rc.add_argument("connection", help="the connection's id (qr runners list)")
