@@ -929,6 +929,51 @@ export interface FlowPolicy {
   network?: { mode: "deny" | "allowlist" | "open"; allow?: string[]; lock?: boolean };
   /** Commands held for a person: up to 20 regular expressions (case-insensitive), each with why. */
   hold?: { pattern: string; description?: string }[];
+  /** Action rules (paid plans): if-then rules for what the flow's AI agents may do, worked out by code before each tool call. See `ActionRule`. */
+  rules?: ActionRule[];
+}
+
+/** A test in an action rule: a tool or app name, a test on one argument (exactly one comparison key), or all/any/not of tests. */
+export type ActionRuleTest =
+  | { all: ActionRuleTest[] }
+  | { any: ActionRuleTest[] }
+  | { not: ActionRuleTest }
+  | { tool: string | string[] }
+  | { app: string | string[] }
+  | { arg: string; is?: string | number | boolean; in?: (string | number | boolean)[]; contains?: string; startsWith?: string; endsWith?: string; matches?: string; over?: number; under?: number; atLeast?: number; atMost?: number; present?: boolean };
+
+/** One tool call written out, for a rule's examples and for `flows.testRules`. */
+export interface ActionRuleCall {
+  /** A built-in tool (Bash, Write, WebFetch...) or an app's own tool name. */
+  tool: string;
+  /** The app connection's id, for an app's tool. */
+  app?: string;
+  args?: Record<string, unknown>;
+}
+
+/**
+ * An action rule: worked out by code before an agent's tool call, so the same
+ * call gets the same answer whatever the model was told. ask holds the call
+ * for a person, block refuses it, allow lifts only the step's own ask
+ * permission mode (the organization's approval rules still apply). A value a
+ * rule can't read holds the call for a person.
+ */
+export interface ActionRule {
+  description: string;
+  if: ActionRuleTest;
+  then: "allow" | "ask" | "block";
+  /** Agent step ids it covers; every agent step when left out. */
+  steps?: string[];
+  /** Calls it must match and must not; checked when the flow is checked. */
+  examples?: { match?: ActionRuleCall[]; notMatch?: ActionRuleCall[] };
+}
+
+/** What `flows.testRules` answers: what the rules would do with one call. */
+export interface ActionRuleTestResult {
+  decision: "allow" | "ask" | "block" | "none";
+  rule?: { index: number | null; description: string; says: string | null };
+  slow?: boolean;
+  why: string;
 }
 
 /** One field of a flow's setup form (`Graph.setup`). */
@@ -2083,6 +2128,14 @@ export class Sandboxes {
      */
     validate: (opts: FlowDocument | { flow: string; size?: RunSize } | { recipe: string; guards?: Partial<Guards>; size?: RunSize }): Promise<FlowValidation> =>
       this.request<FlowValidation>("POST", "/flows/validate", opts),
+    /**
+     * Tries a flow's action rules on one tool call without saving or running
+     * anything: what they would do with it (allow, ask, block, or none when no
+     * rule has a say). Works on every plan; saving and running a flow with
+     * rules is for paid plans. `step` limits it to the rules that cover that agent step.
+     */
+    testRules: (opts: { rules: ActionRule[]; call: ActionRuleCall; step?: string }): Promise<ActionRuleTestResult> =>
+      this.request<ActionRuleTestResult>("POST", "/flows/rules/test", opts),
     /**
      * Opens an app connection (a remote MCP server) the way a run would, with
      * a saved secret's name as its key, and lists the tools an agent would

@@ -404,6 +404,17 @@ class Flows:
             body["size"] = size
         return self._c.request("POST", "/flows/validate", body)
 
+    def test_rules(self, rules: list, call: Json, *, step: Optional[str] = None) -> Json:
+        """Tries a flow's action rules on one tool call, without saving or running
+        anything: rules is the list a flow keeps in policy.rules, call is
+        {"tool": "create_refund", "app": "stripe", "args": {"amount": 750}}.
+        Returns {"decision": "allow" | "ask" | "block" | "none", "rule", "why"}.
+        Works on every plan; saving and running a flow with rules is for paid plans."""
+        body: Json = {"rules": rules, "call": call}
+        if step is not None:
+            body["step"] = step
+        return self._c.request("POST", "/flows/rules/test", body)
+
     def check_app(self, url: Optional[str] = None, *, key: Optional[str] = None, header: Optional[str] = None, kind: Optional[str] = None, account: Optional[str] = None) -> Json:
         """Opens an app connection (a remote MCP server) the way a run would, with a
         saved secret's name as its key, and lists the tools an agent would get.

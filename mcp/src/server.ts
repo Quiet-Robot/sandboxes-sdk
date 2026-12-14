@@ -11,7 +11,7 @@
  * server starts are destroyed when it exits, unless QR_MCP_KEEP=1.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { CommandDeniedError, type Execution, type FlowDocument, type Run, Sandbox, Sandboxes, SandboxesError } from "@quietrobot/sandboxes";
+import { type ActionRule, CommandDeniedError, type Execution, type FlowDocument, type Run, Sandbox, Sandboxes, SandboxesError } from "@quietrobot/sandboxes";
 import { z } from "zod";
 
 export const VERSION = "0.5.0";
@@ -1469,6 +1469,30 @@ export function createServer(opts: ServerOptions = {}) {
         if (given !== 1) return text("Give one of flow, yaml, flowId or recipe.", true);
         const v = a.yaml !== undefined ? await qr().flows.yaml.validate(a.yaml) : a.flow ? await qr().flows.validate(a.flow as unknown as FlowDocument) : a.flowId ? await qr().flows.validate({ flow: a.flowId }) : await qr().flows.validate({ recipe: a.recipe! });
         return json(v);
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "test_action_rules",
+    {
+      title: "Try a Playground flow's action rules",
+      description:
+        "Action rules are a flow's own if-then rules for what its AI agents may do, worked out by code before each tool call (so the same call always gets the same answer, whatever the model was told): ask holds the call for a person, block refuses it, allow lifts only the step's own ask mode (the organization's approval rules still apply). They live in graph.policy.rules, on paid plans. " +
+        "This tries them on one call without saving or running anything, and works on every plan: give rules (the list), and call {tool, app?, args?}, like {tool: \"create_refund\", app: \"stripe\", args: {amount: 750}}. It answers allow, ask, block or none (no rule has a say), with the rule that decided. " +
+        "A rule is {description, if, then: allow|ask|block, steps?: [agent step ids], examples?: {match?: [call], notMatch?: [call]}} (the examples are checked, and a rule that comes out differently is refused). A test is {tool: name or names}, {app: name or names}, {arg: path, <one of> is|in|contains|startsWith|endsWith|matches|over|under|atLeast|atMost|present: value} or {all: [tests]}, {any: [tests]}, {not: test}. arg paths use dots (lines.0.amount) and * for every item of a list. A value a rule can't read (an amount of \"call me\") holds the call for a person. Built-in tools: Bash {command}, Write {file_path, content}, Edit, Grep, Glob, WebFetch {url}, WebSearch, Browser, Notify; an app's tool is its own name with app set to the connection's id.",
+      inputSchema: {
+        rules: z.array(z.record(z.string(), z.unknown())).max(50).describe("The rules, as graph.policy.rules"),
+        call: z.object({ tool: z.string(), app: z.string().optional(), args: z.record(z.string(), z.unknown()).optional() }).describe("The tool call to try"),
+        step: z.string().optional().describe("An agent step's id: only the rules that cover it"),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        return json(await qr().flows.testRules({ rules: a.rules as unknown as ActionRule[], call: a.call, ...(a.step ? { step: a.step } : {}) }));
       } catch (e) {
         return failure(e);
       }

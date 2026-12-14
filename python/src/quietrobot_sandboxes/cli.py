@@ -16,6 +16,7 @@
     qr flows export flw_123 -o flow.json  # the flow as JSON; edit it, then:
     qr flows validate flow.json           # check it (plan limits, Policies) without running
     qr flows export flw_123 -o flow.yaml  # the same flow as YAML; create, update and validate take it back
+    qr flows rules-test rules.json --tool create_refund --args '{"amount": 750}'   # what the action rules do with a call
     qr flows draft "every Monday, summarize last week's issues and ask me before posting"
     qr flows memory flw_123               # what its agents remember between runs, and changes waiting
     qr agents                             # your flows with an agent step; qr agents library: ready-made ones
@@ -1336,6 +1337,24 @@ def cmd_flows(qr: Sandboxes, a: argparse.Namespace) -> int:
     if a.action in ("delete", "rm"):
         _print(a, qr.flows.delete(a.id), f"{a.id} deleted")
         return 0
+    if a.action == "rules-test":
+        data = json.loads(_text(a.file))
+        if isinstance(data, dict) and isinstance(data.get("graph"), dict):
+            data = data["graph"]
+        if isinstance(data, dict) and isinstance(data.get("policy"), dict):
+            data = data["policy"]
+        rules = data.get("rules") if isinstance(data, dict) else data
+        try:
+            args = json.loads(a.args) if a.args else {}
+        except ValueError:
+            raise SystemExit("qr: --args must be JSON, like '{\"amount\": 750}'")
+        call: dict = {"tool": a.tool, "args": args}
+        if a.app:
+            call["app"] = a.app
+        r = qr.flows.test_rules(rules or [], call, step=a.step)
+        rule = r.get("rule") or {}
+        _print(a, r, f"{r['decision']}: {r['why']}" + (f"\n  rule: {rule.get('description')}" if rule.get("description") else ""))
+        return 0
     if a.action == "validate":
         if bool(a.file) == bool(a.flow):
             raise SystemExit("qr: give a flow file or --flow ID")
@@ -1554,6 +1573,12 @@ def parser() -> argparse.ArgumentParser:
     fv = fa.add_parser("validate", aliases=["check"], parents=[common], help="check a flow file (JSON or YAML) or a saved flow without running it; exits 1 when it wouldn't run")
     fv.add_argument("file", nargs="?", help="a flow file, JSON or YAML (.yaml/.yml; - for stdin)")
     fv.add_argument("--flow", metavar="ID", help="a saved flow instead of a file")
+    fk = fa.add_parser("rules-test", parents=[common], help="try a flow's action rules on one tool call, without saving or running anything")
+    fk.add_argument("file", help="a JSON file of the rules (a list), a policy ({rules}) or a flow ({graph}); - for stdin")
+    fk.add_argument("--tool", required=True, help="the tool: Bash, WebFetch..., or an app's tool name")
+    fk.add_argument("--app", help="the app connection's id, for an app's tool")
+    fk.add_argument("--args", metavar="JSON", help="the call's arguments as JSON, like '{\"amount\": 750}'")
+    fk.add_argument("--step", help="only the rules that cover this agent step")
     fd = fa.add_parser("draft", aliases=["describe"], parents=[common], help="draft a flow from plain words with your saved Claude key, and save it")
     fd.add_argument("description", nargs="+", help="what the flow should do, in plain words")
     fd.add_argument("--key", metavar="SECRET", help="the saved Claude key to draft with (default ANTHROPIC_API_KEY)")
