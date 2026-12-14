@@ -607,7 +607,7 @@ class GitHubRunners:
 
     def update(self, pool_id: str, **options: Any) -> Json:
         """Changes the pool: token, labels, template, cpuClass, cpus, region, egress,
-        maxRunners, jobTimeoutSec, standbyRunners (0 to 5 fresh runners kept waiting per size), enabled, name; for an app pool, repositories ("all" or a
+        maxRunners, jobTimeoutSec, standbyRunners (0 to 2 fresh runners kept waiting per size; needs a card), enabled, name; for an app pool, repositories ("all" or a
         list of owner/name). forkPullRequests="allow" needs a signed-in person (dashboard)."""
         return self._c.request("PATCH", f"/github-runners/{_q(pool_id)}", options)
 

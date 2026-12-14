@@ -191,9 +191,10 @@ repository and job id in its metadata, and its network use in the audit log.
 Settings you can change with `PATCH`: `name`, `labels`, `template`,
 `cpuClass`, `cpus`, `region`, `egress`, `maxRunners` (runners at once, default
 5), `jobTimeoutSec` (default 3600, up to your plan's session length),
-`standbyRunners` (0 to 5 fresh, already registered runners kept waiting for each
-of the 2 and 4 vCPU sizes, so a job starts at once; each takes one job and is
-replaced; only some organizations may set it above 0), `enabled`, `allowSudo`
+`standbyRunners` (0 to 2 fresh, already registered runners kept waiting for each
+of the 2 and 4 vCPU sizes in your most recently active private repository, so a
+job starts in about a second; each takes one job and is replaced; needs a paid
+plan with a card; you are billed from when a job starts, not for the wait), `enabled`, `allowSudo`
 (dashboard only) and `token`.
 
 ## If a job stays queued
