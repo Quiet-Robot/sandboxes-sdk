@@ -1376,6 +1376,8 @@ export interface GitHubRunnerPool {
   allowSudo: boolean;
   maxRunners: number;
   jobTimeoutSec: number;
+  /** Fresh runners kept registered and waiting for each of the 2 and 4 vCPU sizes, so a job starts at once. 0 keeps none. */
+  standbyRunners?: number;
   enabled: boolean;
   /** A token pool's webhook: paste into GitHub's webhook settings. Null for an app pool. */
   webhookUrl: string | null;
@@ -1404,6 +1406,8 @@ export interface GitHubRunnerOptions {
   allowSudo?: boolean;
   maxRunners?: number;
   jobTimeoutSec?: number;
+  /** 0 to 5 fresh runners kept registered and waiting per size (2 and 4 vCPUs) in recently active private repositories. Each takes one job and is replaced. Only some organizations may set it above 0. */
+  standbyRunners?: number;
   enabled?: boolean;
   name?: string;
   /** An app pool only: "all" the app can see, or a list of owner/name. */
