@@ -394,6 +394,10 @@ export interface BrowserLoginInfo {
 export interface VolumeInfo {
   id: string;
   name: string;
+  /** exclusive: one sandbox at a time. shared: a live folder many sandboxes mount at once. */
+  mode?: "exclusive" | "shared";
+  /** Shared volumes only: peer (default) or local (faster, lost with its host until the bucket copy catches up). */
+  durability?: "peer" | "local";
   sizeBytes: number | null;
   createdAt: string;
   [k: string]: unknown;
@@ -1955,7 +1959,9 @@ export class Sandboxes {
   /** Folders kept between sandboxes. Attach one with create({ volumes: [{ name, path }] }). */
   readonly volumes = {
     list: async (): Promise<VolumeInfo[]> => (await this.request<{ volumes: VolumeInfo[] }>("GET", "/volumes")).volumes,
-    create: (name: string): Promise<VolumeInfo> => this.request<VolumeInfo>("POST", "/volumes", { name }),
+    /** mode "shared" is a live folder many sandboxes mount at once (refused while not offered). durability (shared only): "peer" (default) or "local". */
+    create: (name: string, opts: { mode?: "exclusive" | "shared"; durability?: "peer" | "local" } = {}): Promise<VolumeInfo> =>
+      this.request<VolumeInfo>("POST", "/volumes", { name, ...opts }),
     get: (id: string): Promise<VolumeInfo> => this.request<VolumeInfo>("GET", `/volumes/${enc(id)}`),
     delete: (id: string): Promise<VolumeInfo> => this.request<VolumeInfo>("DELETE", `/volumes/${enc(id)}`),
   };

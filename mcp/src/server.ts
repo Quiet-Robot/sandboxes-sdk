@@ -1101,6 +1101,46 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "list_volumes",
+    {
+      title: "List volumes",
+      description:
+        "Lists the organization's volumes: folders kept between sandboxes. mode exclusive is saved as an archive and held by one sandbox at a time; mode shared is a live folder many sandboxes mount at once (when offered). Attach one with create_sandbox's volumes.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      try {
+        const vols = await qr().volumes.list();
+        return json({ volumes: vols, total: vols.length });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "create_volume",
+    {
+      title: "Make a volume",
+      description:
+        "Makes an empty volume. mode exclusive (default) is held by one sandbox at a time. mode shared is a live folder many sandboxes mount at once; refused while shared volumes aren't offered. durability (shared only): peer (default, a write is on a second machine before fsync returns) or local (faster, lost with its host until the bucket copy catches up).",
+      inputSchema: {
+        name: z.string().describe("1 to 63 letters, digits, dots, dashes or underscores"),
+        mode: z.enum(["exclusive", "shared"]).optional(),
+        durability: z.enum(["peer", "local"]).optional().describe("Shared volumes only"),
+      },
+    },
+    async (a) => {
+      try {
+        return json(await qr().volumes.create(a.name, { mode: a.mode, durability: a.durability }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "list_snapshots",
     {
       title: "List snapshots",
