@@ -1475,7 +1475,7 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument(
             "--ephemeral",
             action="store_true",
-            help="delete it when it stops (sandboxes are saved by default: files kept, kept until you delete it on a paid plan, deleted after 7 days unused on Free)",
+            help="delete it when it stops (sandboxes are saved by default: files kept, deleted after 72 hours unused)",
         )
         # Saved is the default now; the old flag still works and changes nothing.
         c.add_argument("--durable", action="store_true", help=argparse.SUPPRESS)

@@ -171,8 +171,8 @@ result once a person decides.
 
 Sandboxes are saved by default: when the client closes, they are kept, so the
 next session can pick up where the last one stopped. A saved sandbox pauses at
-its time limit and is kept until you delete it on a paid plan (on Free, deleted after 7 days with no
-use); take a snapshot to keep its files longer. Ask for `ephemeral` for a throwaway sandbox.
+its time limit and is deleted after 72 hours with no use; take a snapshot to
+keep its files longer. Ask for `ephemeral` for a throwaway sandbox.
 
 When the client closes the server (it ends its stdin, or sends SIGINT or
 SIGTERM), the server destroys the ephemeral sandboxes it started, unless

@@ -44,8 +44,10 @@ before tagging.
 
 ## Every release
 
-1. Set the version everywhere with `scripts/set-sdk-version.sh 0.2.0`, add the
-   release's notes to `CHANGELOG.md`, open a pull request and merge it.
+1. Set the version everywhere with `scripts/set-sdk-version.sh 0.2.0` and add the
+   release's notes to `CHANGELOG.md`, in the repository this one is exported
+   from. Once that is merged there, its export opens a pull request here:
+   fast-forward `main` to it, with no squash and no merge commit.
 2. Optional dry run: Actions → "Release" → Run workflow. It builds and tests
    everything and publishes nothing.
 3. Tag `main` and push the tag:
@@ -68,7 +70,7 @@ The Linux binaries are built in Debian 11 (glibc 2.31), so they run on Ubuntu
 20.04+, Debian 11+ and RHEL 9+. Alpine (musl) users use `pipx`.
 
 When `install/install.sh` or `install/install.ps1` change, copy them to the
-site's `public/` folder (0xdevin/quietrobot) so quietrobot.ai serves the new
+site's `public/` folder so quietrobot.ai serves the new
 version.
 
 ## Check a release
