@@ -1406,7 +1406,7 @@ export interface GitHubRunnerOptions {
   allowSudo?: boolean;
   maxRunners?: number;
   jobTimeoutSec?: number;
-  /** 0 to 2 fresh runners kept registered and waiting per size (2 and 4 vCPUs) in your most recently active private repository. Each takes one job and is replaced. Needs a paid plan with a card; up to 2 per size. You pay for a standby per minute at the runner price while it waits ($0.002 a minute for 2 vCPUs, $0.004 for 4); off by default. */
+  /** 0 to 2 fresh runners kept registered and waiting per size (2 and 4 vCPUs) in your most recently active private repository. Each takes one job and is replaced. Needs a paid plan with a card; up to 2 per size. You pay for a standby by the second at the runner price while it waits ($0.002 a minute for 2 vCPUs, $0.004 for 4); off by default. */
   standbyRunners?: number;
   enabled?: boolean;
   name?: string;
