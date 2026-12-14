@@ -305,7 +305,7 @@ export const sandboxFields: INodeProperties[] = [
 				name: 'cpuClass',
 				type: 'options',
 				options: [
-					{ name: 'Standard', value: 'standard' },
+					{ name: 'Eco', value: 'standard' },
 					{
 						name: 'Performance',
 						value: 'performance',

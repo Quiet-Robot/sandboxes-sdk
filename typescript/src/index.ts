@@ -510,8 +510,8 @@ export interface CreateOptions {
   name?: string;
   /** One of ours ("base" by default, or "code-interpreter", "browser", ...) or the name of one you built. */
   template?: OfficialTemplate | (string & {});
-  /** standard = shared CPU (cheaper), performance = dedicated CPU (Pay as you go with a card). */
-  cpuClass?: "standard" | "performance";
+  /** eco = shared CPU (cheaper; "standard" is the old name), performance = faster CPU (Pay as you go with a card). */
+  cpuClass?: "eco" | "standard" | "performance";
   /** Defaults to 1 (Performance: 2). */
   cpus?: 1 | 2 | 4 | 8 | 16;
   /** Memory in MB, a multiple of 256 from 1024 (256 to 768 is raised to 1024). Defaults to 2048 (Performance: 4096 for 2 vCPU). */
@@ -960,7 +960,7 @@ export interface GraphSetup {
 /**
  * The run's sandboxes beside the template. The size, region and env go to
  * every sandbox the run makes; volumes, snapshotId and keep to the main one.
- * Left out: Standard, 1 vCPU and 2 GB. A size sent with one run wins for
+ * Left out: Eco, 1 vCPU and 2 GB. A size sent with one run wins for
  * that run. Sizes are within your plan's.
  */
 export interface GraphSandbox extends RunSize {
@@ -1188,9 +1188,9 @@ export interface Guards {
   waitSec?: number;
 }
 
-/** The size of the run's sandboxes; the plan's default (1 vCPU / 2 GB Standard) when left out. */
+/** The size of the run's sandboxes; the plan's default (1 vCPU / 2 GB Eco) when left out. */
 export interface RunSize {
-  cpuClass?: "standard" | "performance";
+  cpuClass?: "eco" | "standard" | "performance";
   cpus?: 1 | 2 | 4 | 8 | 16;
   memoryMb?: number;
 }
@@ -1402,7 +1402,7 @@ export interface GitHubRunnerOptions {
   labels?: string[];
   /** github-runner (default) or your own template built FROM quietrobot/github-runner. */
   template?: string;
-  cpuClass?: "standard" | "performance";
+  cpuClass?: "eco" | "standard" | "performance";
   cpus?: 1 | 2 | 4 | 8 | 16;
   region?: string | null;
   egress?: { mode: "allowlist" | "open"; allow?: string[] };
@@ -2381,7 +2381,7 @@ export class Sandboxes {
   /**
    * Builds your own template from a Dockerfile. Its last stage must start FROM
    * one of ours (quietrobot/base, quietrobot/browser, ...). There is no build
-   * context: fetch files with RUN or ADD a URL. Builds are billed at Standard
+   * context: fetch files with RUN or ADD a URL. Builds are billed at Eco
    * rates. wait: true (the default) waits until the build is ready or fails.
    */
   async createTemplate(opts: { name: string; dockerfile: string; description?: string; warmPool?: number; wait?: boolean; timeoutMs?: number }): Promise<TemplateInfo> {

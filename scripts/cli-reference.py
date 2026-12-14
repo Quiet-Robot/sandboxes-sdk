@@ -44,7 +44,7 @@ def subparsers(p: argparse.ArgumentParser):
 
 OPTION_HELP = {
     "--template": "start from this template (qr templates lists them)",
-    "--cpu-class": "Standard or Performance CPUs",
+    "--cpu-class": "Eco or Performance CPUs (standard is the old name for eco)",
     "--cpus": "how many vCPUs",
     "--memory-mb": "memory in MB",
     "--region": "where it runs",

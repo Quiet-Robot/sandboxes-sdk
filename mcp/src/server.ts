@@ -595,7 +595,7 @@ export function createServer(opts: ServerOptions = {}) {
     cpus: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8), z.literal(16)]).optional().describe("vCPUs; the plan sets the maximum"),
     memoryMb: z.number().int().optional().describe("Memory in MB, a multiple of 256 from 1024 (default 2048; less is raised to 1024)"),
     diskGb: z.union([z.literal(8), z.literal(16), z.literal(32)]).optional().describe("Disk in GB: 8 (default), 16 or 32. Ask for 16 or more for CI jobs, Docker images or big datasets (a CI runner has 14 GB free). Bigger disks need a card on file and don't start from a warm spare, so they take a few seconds longer. Standard and performance only"),
-    cpuClass: z.enum(["standard", "performance"]).optional().describe("standard (default) or performance; the plan decides which you can use"),
+    cpuClass: z.enum(["eco", "standard", "performance"]).optional().describe("eco (default; shared vCPUs, lowest price; \"standard\" is the old name for it) or performance (faster vCPUs, needs a card on file); the plan decides which you can use"),
     timeoutSec: z
       .number()
       .int()
@@ -1198,7 +1198,7 @@ export function createServer(opts: ServerOptions = {}) {
         cpus: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8), z.literal(16)]).optional(),
         memoryMb: z.number().int().optional(),
         diskGb: z.union([z.literal(8), z.literal(16), z.literal(32)]).optional().describe("Disk in GB: 8, 16 or 32"),
-        cpuClass: z.enum(["standard", "performance"]).optional(),
+        cpuClass: z.enum(["eco", "standard", "performance"]).optional(),
       },
       annotations: { destructiveHint: true },
     },
@@ -1283,7 +1283,7 @@ export function createServer(opts: ServerOptions = {}) {
     "flow {flow: a saved flow's id, version?, input?: what it reads as {{trigger}}, maxUsd?} (Use another flow: runs it as one step in this run's sandbox; its Output's result is this step's output; a flow can't use itself, nesting stops at 3 deep), " +
     "agent subagents?: [{name, description, instructions, tools?, model?, maxTurns?, maxUsd?, skills?}] (helpers it hands work to with its Task tool, same sandbox, one at a time; their spend counts toward its maxUsd), agent skills?: names from graph.skills: [{name, description, instructions, files?}] (it loads one with its Skill tool; files land in .skills/<name>/), " +
     "Arrows: {from, to, when: pass (default) | fail | always | choice:<label>}; an arrow back to an earlier step makes a loop. " +
-    "graph.sandbox {cpuClass?: standard|performance, cpus?, memoryMb?, region?, env?: plain variables (never keys), volumes?: [{name, path}] kept between runs, snapshotId?, keep?: true to leave the main sandbox paused with its files after the run instead of deleting it}: the size, region and env of every sandbox the run makes (volumes, snapshotId and keep go to the main one); left out, Standard with 1 vCPU and 2 GB. A fanout may set size {cpuClass, cpus, memoryMb} for each new sandbox; a fork with lanesFrom: new may set laneTemplates {<lane>: template} and laneSizes {<lane>: {cpus, memoryMb}}. Sizes are within the plan's. " +
+    "graph.sandbox {cpuClass?: eco|performance, cpus?, memoryMb?, region?, env?: plain variables (never keys), volumes?: [{name, path}] kept between runs, snapshotId?, keep?: true to leave the main sandbox paused with its files after the run instead of deleting it}: the size, region and env of every sandbox the run makes (volumes, snapshotId and keep go to the main one); left out, Standard with 1 vCPU and 2 GB. A fanout may set size {cpuClass, cpus, memoryMb} for each new sandbox; a fork with lanesFrom: new may set laneTemplates {<lane>: template} and laneSizes {<lane>: {cpus, memoryMb}}. Sizes are within the plan's. " +
     "graph.sandboxes {<Name>: {template?, cpuClass?, cpus?, memoryMb?, region?, env?, volumes?, snapshotId?, keep?, start?: step|run, service?: {cmd, port?, ready?}, ports?: [port]}}: up to 10 more named sandboxes in the same run, each with its own size and settings; a step works in one with sandbox: <Name>, and steps in different sandboxes run side by side. A sandbox with ports starts with the run, and the other sandboxes' commands get QR_<NAME>_URL and QR_<NAME>_TOKEN (send it as the X-QR-Preview-Token header) to reach it. " +
     "Guards: maxLoops (1-50), timeSec (10-3600, working time only), budgetUsd (0.01-5), waitSec (60-604800, time waiting for people). Model and agent steps need their key's secret name in graph.secrets. " +
     "The full JSON Schema is at GET /api/v1/flows/schema.";

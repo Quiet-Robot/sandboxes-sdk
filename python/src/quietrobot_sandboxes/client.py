@@ -1355,7 +1355,7 @@ class Sandboxes:
     ) -> Json:
         """Builds your own template from a Dockerfile. Its last stage must start FROM one of
         ours (quietrobot/base, quietrobot/browser, ...). There is no build context: fetch files
-        with RUN or ADD a URL. Builds are billed at Standard rates. wait=True (the default)
+        with RUN or ADD a URL. Builds are billed at Eco rates. wait=True (the default)
         waits until the build is ready, or raises with the build's error."""
         t = self.request("POST", "/templates", {"name": name, "dockerfile": dockerfile, "description": description, "warmPool": warm_pool})
         return self.wait_for_template(t["id"], timeout_sec) if wait else t

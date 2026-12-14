@@ -24,7 +24,7 @@ QR_API_KEY=... npx @quietrobot/e2e template
 
 It builds from [`template/Dockerfile`](template/Dockerfile): `quietrobot/browser`
 (Playwright and Chromium), plus `e2e`, `@e2e-dev/web` and `qr-cdp`, which serves
-Chromium over CDP. A build takes a few minutes and is billed at Standard rates.
+Chromium over CDP. A build takes a few minutes and is billed at Eco rates.
 
 Set the target's `browser` to `quietrobot()`:
 
