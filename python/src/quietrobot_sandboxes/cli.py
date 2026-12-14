@@ -770,7 +770,7 @@ def cmd_runners(qr: Sandboxes, a: argparse.Namespace) -> int:
 
 def cmd_volumes(qr: Sandboxes, a: argparse.Namespace) -> int:
     rows = qr.volumes()
-    text = "\n".join(f"{v['id']:<24} {v['name']:<20} {(v.get('sizeBytes') or 0) / 1e6:.1f} MB" for v in rows)
+    text = "\n".join(f"{v['id']:<24} {v['name']:<20} {v.get('mode', 'exclusive'):<10} {(v.get('sizeBytes') or 0) / 1e6:.1f} MB" for v in rows)
     _print(a, rows, text or "No volumes.")
     return 0
 

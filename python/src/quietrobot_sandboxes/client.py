@@ -1406,8 +1406,15 @@ class Sandboxes:
         """Folders kept between sandboxes. Attach one with create(volumes=[{"name": ..., "path": ...}])."""
         return self.request("GET", "/volumes")["volumes"]
 
-    def create_volume(self, name: str) -> Json:
-        return self.request("POST", "/volumes", {"name": name})
+    def create_volume(self, name: str, mode: Optional[str] = None, durability: Optional[str] = None) -> Json:
+        """mode "shared" is a live folder many sandboxes mount at once (refused while not offered).
+        durability (shared only): "peer" (default) or "local" (faster, lost with its host until the bucket copy catches up)."""
+        body: Json = {"name": name}
+        if mode is not None:
+            body["mode"] = mode
+        if durability is not None:
+            body["durability"] = durability
+        return self.request("POST", "/volumes", body)
 
     def get_volume(self, volume_id: str) -> Json:
         return self.request("GET", f"/volumes/{_q(volume_id)}")
