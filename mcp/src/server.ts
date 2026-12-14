@@ -316,6 +316,50 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "github_runners_job",
+    {
+      title: "See one GitHub Actions runner job",
+      description:
+        "One job that ran on Sandboxes: status and why it failed, the timeline of its wait, its steps with their times, the runner's size and peak use, what it cost against GitHub's price, and, with log true, GitHub's own log of the job split into steps (the last 400,000 characters). Get the job id from github_runners_report.",
+      inputSchema: {
+        job: z.string().describe("The job's id (the id in github_runners_report's jobs, not GitHub's job number)"),
+        log: z.boolean().optional().describe("Also read GitHub's log of the job, split into the set-up, each step and the clean-up"),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        const c = qr();
+        const [job, log] = await Promise.all([c.githubRunners.job(a.job), a.log ? c.githubRunners.jobLog(a.job, { sections: true }) : Promise.resolve(undefined)]);
+        return json({ ...job, ...(log ? { log } : {}) });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "github_runners_rerun",
+    {
+      title: "Re-run a GitHub Actions job",
+      description:
+        "Re-runs a finished job on GitHub, like its Re-run button: the job and the jobs that need it run again on new runners, and show up in github_runners_report. Fails with github_permission until the GitHub account's owner has approved the Quiet Robot app's Actions: Read and write permission.",
+      inputSchema: {
+        job: z.string().describe("The job's id from github_runners_report"),
+        debug: z.boolean().optional().describe("Turn on GitHub's debug logging for the new run"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    async (a) => {
+      try {
+        return json(await qr().githubRunners.rerunJob(a.job, { debug: a.debug }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "github_runners_cache",
     {
       title: "See what the runners' Actions cache holds",

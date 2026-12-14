@@ -53,6 +53,9 @@ test("GitHub runner pools", async () => {
   await client.githubRunners.jobs({ limit: 5, repo: "acme/app" });
   await client.githubRunners.cache("ghr_1", { repository: "acme/app" });
   await client.githubRunners.purgeCache("ghr_1", "acme/app");
+  await client.githubRunners.job("ghj_1");
+  await client.githubRunners.jobLog("ghj_1", { sections: true });
+  await client.githubRunners.rerunJob("ghj_1", { debug: true });
   await client.githubRunners.summary({ days: 7 });
   await client.githubRunners.app();
   await client.githubRunners.repos("ghr_1");
@@ -66,6 +69,9 @@ test("GitHub runner pools", async () => {
     "GET /github-runners/jobs?limit=5&repo=acme%2Fapp",
     "GET /github-runners/ghr_1/cache?repository=acme%2Fapp",
     "DELETE /github-runners/ghr_1/cache?repository=acme%2Fapp",
+    "GET /github-runners/jobs/ghj_1",
+    "GET /github-runners/jobs/ghj_1/logs?sections=1",
+    "POST /github-runners/jobs/ghj_1/rerun",
     "GET /github-runners/summary?days=7",
     "GET /github-runners/app",
     "GET /github-runners/ghr_1/repos",

@@ -99,6 +99,8 @@ and run the tests".
 | `storage_report` | What the organization stores, item by item with size and monthly cost, plus this month's storage bill |
 | `get_policy` | The organization's rules, read-only: defaults for new sandboxes, approval rules, Undo checkpoints, the outbound check |
 | `github_runners_report` | GitHub Actions jobs on Sandboxes: connections, 30-day jobs, minutes, cost, GitHub-hosted price for the same jobs and the saving, and the latest jobs |
+| `github_runners_job` | One runner job: status, why it failed, steps with times, size, cost; with `log` GitHub's own log split into steps |
+| `github_runners_rerun` | Re-runs a finished job on GitHub (needs the app's Actions: Read and write) |
 | `github_runners_cache` | What a runner connection's Actions cache holds: size per repository, newest entries, limits |
 | `github_runners_cache_purge` | Clears one repository's runner cache (destructive) |
 | `ai_key_usage` | What your own Claude and OpenAI keys were used for (Playground, flow drafting, sandboxes, hosted Kip): calls, tokens and estimated cost by key, use, model and day |

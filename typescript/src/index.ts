@@ -2176,6 +2176,13 @@ export class Sandboxes {
     /** Jobs across every pool, newest first, each with its cost and GitHub's price for the same. */
     jobs: async (opts: { limit?: number; pool?: string; repo?: string; status?: string } = {}): Promise<GitHubRunnerJob[]> =>
       (await this.request<{ jobs: GitHubRunnerJob[] }>("GET", `/github-runners/jobs${query(opts)}`)).jobs,
+    /** One job in full: steps with their times, timings, size, peak use, cost and why it failed. `id` is the job's id from jobs(). */
+    job: async (id: string): Promise<{ job: GitHubRunnerJob; connection: { id: string; name: string } | null }> => this.request("GET", `/github-runners/jobs/${enc(id)}`),
+    /** GitHub's log of a job: the last 400,000 characters, and with `sections` split into the set-up, each step and the clean-up. */
+    jobLog: (id: string, opts: { sections?: boolean } = {}): Promise<{ truncated: boolean; text?: string; sections?: { name: string; failed: boolean; lines: { t: string; k?: string }[] }[] }> =>
+      this.request("GET", `/github-runners/jobs/${enc(id)}/logs${query({ sections: opts.sections ? "1" : undefined })}`),
+    /** Re-runs a finished job on GitHub, like its Re-run button (`debug` turns on GitHub's debug logging). Needs the app's Actions: Read and write; otherwise a 409 github_permission says what to approve. */
+    rerunJob: (id: string, opts: { debug?: boolean } = {}): Promise<{ ok: boolean; runUrl: string }> => this.request("POST", `/github-runners/jobs/${enc(id)}/rerun`, { debug: opts.debug === true }),
     /** The last `days` (default 30) of jobs: count, minutes, cost, GitHub's price, the saving and the median wait to start. */
     summary: (opts: { days?: number } = {}): Promise<GitHubRunnerSummary> => this.request<GitHubRunnerSummary>("GET", `/github-runners/summary${query(opts)}`),
     /** The GitHub App: whether it's offered, the browser link that installs it, and the connected installations. */
