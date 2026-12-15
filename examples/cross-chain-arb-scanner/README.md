@@ -78,3 +78,7 @@ check the wallet, the signer's limits and the swap step end to end. You supply t
 addresses, and list the router and both tokens in the signer's policy. `python3 -m unittest test_chain` tests the
 encoding and the sequence on a fake chain. **Not built:** bridging between chains. The scanner can find a gap across
 chains, but nothing here moves funds from one chain to another, so it cannot yet act on one.
+
+#### Ethereum Sepolia, ready to use
+
+`signer/policy.sepolia.json` allows the Uniswap V2 router on Sepolia (`0xeE56…CfE3`), WETH and the Sepolia LINK token, with approve and swap only. I checked on-chain that the router has code, answers `factory()`, and that a WETH/LINK pool exists. Use the free RPC `https://ethereum-sepolia-rpc.publicnode.com` (chain id 11155111). Testnet pools can be nearly empty, so the quote and minimum-out will show it: keep amounts small.
