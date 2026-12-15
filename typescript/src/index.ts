@@ -128,7 +128,7 @@ export interface SandboxInfo {
   lastActiveAt: string | null;
   /**
    * Saved (the default): kept through pauses, the time limit and a lost host,
-   * and deleted 72 hours after its last use or when destroyed. false: ephemeral,
+   * and, on a paid plan, kept until destroyed (Free: deleted 7 days after its last use). false: ephemeral,
    * deleted when it stops.
    */
   durable?: boolean;
@@ -533,8 +533,8 @@ export interface CreateOptions {
   pool?: boolean;
   /**
    * Sandboxes are saved by default: the files are kept through pauses, the
-   * time limit and a lost host, and the sandbox is deleted 72 hours after its
-   * last use (take a snapshot to keep files longer). A saved sandbox's name
+   * time limit and a lost host, and on a paid plan the sandbox is kept until you
+   * delete it (Free: deleted 7 days after its last use; a snapshot keeps files longer). A saved sandbox's name
    * also works as its id. true insists on it (an error if it can't be saved);
    * false is the same as ephemeral: true.
    */
