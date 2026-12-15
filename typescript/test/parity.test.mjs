@@ -57,6 +57,7 @@ test("GitHub runner pools", async () => {
   await client.githubRunners.jobLog("ghj_1", { sections: true });
   await client.githubRunners.rerunJob("ghj_1", { debug: true });
   await client.githubRunners.summary({ days: 7 });
+  await client.githubRunners.setup({ size: "eco-2" });
   await client.githubRunners.app();
   await client.githubRunners.repos("ghr_1");
   assert.deepEqual(calls.map((c) => `${c.method} ${c.path}`), [
@@ -73,6 +74,7 @@ test("GitHub runner pools", async () => {
     "GET /github-runners/jobs/ghj_1/logs?sections=1",
     "POST /github-runners/jobs/ghj_1/rerun",
     "GET /github-runners/summary?days=7",
+    "GET /github-runners/setup?size=eco-2",
     "GET /github-runners/app",
     "GET /github-runners/ghr_1/repos",
   ]);

@@ -2248,6 +2248,8 @@ export class Sandboxes {
     rerunJob: (id: string, opts: { debug?: boolean } = {}): Promise<{ ok: boolean; runUrl: string }> => this.request("POST", `/github-runners/jobs/${enc(id)}/rerun`, { debug: opts.debug === true }),
     /** The last `days` (default 30) of jobs: count, minutes, cost, GitHub's price, the saving and the median wait to start. */
     summary: (opts: { days?: number } = {}): Promise<GitHubRunnerSummary> => this.request<GitHubRunnerSummary>("GET", `/github-runners/summary${query(opts)}`),
+    /** The guided setup as data: checklist and next step, machines with prices, the credit check for `size` (like `eco-2`), the runs-on label, the workflow change and agent instructions. */
+    setup: (opts: { size?: string } = {}): Promise<Record<string, unknown>> => this.request("GET", `/github-runners/setup${query(opts)}`),
     /** The GitHub App: whether it's offered, the browser link that installs it, and the connected installations. */
     app: (): Promise<{ available: boolean; installUrl: string | null; installations: Record<string, unknown>[] }> => this.request("GET", "/github-runners/app"),
     /** An app pool's repositories and which ones run jobs. Change them with update(id, { repositories }). */

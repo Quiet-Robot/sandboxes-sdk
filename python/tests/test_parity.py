@@ -67,6 +67,7 @@ def test_github_runners() -> None:
     qr.github_runners.job_log("ghj_1", sections=True)
     qr.github_runners.rerun_job("ghj_1", debug=True)
     qr.github_runners.summary(days=7)
+    qr.github_runners.setup(size="eco-2")
     qr.github_runners.app()
     qr.github_runners.repos("ghr_1")
     assert [(m, p) for m, p, _ in calls] == [
@@ -83,6 +84,7 @@ def test_github_runners() -> None:
         ("GET", "/github-runners/jobs/ghj_1/logs?sections=1"),
         ("POST", "/github-runners/jobs/ghj_1/rerun"),
         ("GET", "/github-runners/summary?days=7"),
+        ("GET", "/github-runners/setup?size=eco-2"),
         ("GET", "/github-runners/app"),
         ("GET", "/github-runners/ghr_1/repos"),
     ]

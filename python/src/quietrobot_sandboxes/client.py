@@ -653,6 +653,10 @@ class GitHubRunners:
         """The last days (default 30): jobs, minutes, costUsd, githubUsd, savedUsd, savedPct, medianStartSec."""
         return self._c.request("GET", "/github-runners/summary" + (f"?days={int(days)}" if days else ""))
 
+    def setup(self, size: Optional[str] = None) -> Json:
+        """The guided setup: checklist and next step, sizes with prices, credit check for size (like "eco-2"), runsOn, workflowDiff, agentInstructions."""
+        return self._c.request("GET", "/github-runners/setup" + (f"?size={size}" if size else ""))
+
     def app(self) -> Json:
         """The GitHub App: available, installUrl (open it in a browser), installations."""
         return self._c.request("GET", "/github-runners/app")

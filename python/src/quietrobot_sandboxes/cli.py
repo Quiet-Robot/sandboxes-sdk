@@ -749,6 +749,14 @@ def cmd_runners(qr: Sandboxes, a: argparse.Namespace) -> int:
             f"GitHub-hosted runners would have charged {_usd(s['githubUsd'])} for the same jobs: saved {_usd(s['savedUsd'])}{pct}.\n"
             f"Median wait to start: {wait}.",
         )
+    elif a.action == "setup":
+        r = gr.setup(size=a.size)
+        todo = r["checklist"]["current"]
+        lines = [f"{'x' if i['done'] else ' '} {i['title']}: {i['detail']}" for i in r["checklist"]["items"]]
+        text = "\n".join(lines) + f"\n\nNext: {todo or 'all done'}. Credit: {r['credit']['message']}\nruns-on: {r['runsOn']}"
+        if a.agent:
+            text = r["agentInstructions"]
+        _print(a, r, text)
     elif a.action == "cache":
         if a.purge:
             if not a.repo:
@@ -1766,6 +1774,9 @@ def parser() -> argparse.ArgumentParser:
     rre.add_argument("job", help="the job's id")
     rre.add_argument("--debug", action="store_true", help="turn on GitHub's debug logging for the new run")
     rua.add_parser("savings", parents=[common], help="spend, GitHub-hosted price for the same jobs, and the median wait").add_argument("--days", type=int)
+    rsu = rua.add_parser("setup", parents=[common], help="the guided setup: next step, machines with prices, credit check, the runs-on label")
+    rsu.add_argument("--size", help="a size id like eco-2 or performance-4")
+    rsu.add_argument("--agent", action="store_true", help="print the instructions to paste into a coding agent")
     rc = rua.add_parser("cache", parents=[common], help="what a connection's Actions cache holds; --purge --repo clears one repository")
     rc.add_argument("connection", help="the connection's id (qr runners list)")
     rc.add_argument("--repo", help="one repository, owner/name")
