@@ -69,3 +69,12 @@ python3 -m unittest test_signer                        # the rules, tested witho
 swap's data, so it does not cap token amounts. The real cap on what can be lost is what you put in the wallet:
 fund it with an amount you accept losing, never more. Start on a testnet with a throwaway key. A smart account with a
 capped, expiring session key is the next step if you want the chain itself to enforce token limits.
+
+### Testnet round trip
+
+`chain.py` builds the swap (approve the exact amount, then swap with a minimum out set from a quote) and sends it
+through the signer; `smoke.py` runs a swap from token A to B and back on a testnet with test tokens, so you can
+check the wallet, the signer's limits and the swap step end to end. You supply the testnet's RPC, router and token
+addresses, and list the router and both tokens in the signer's policy. `python3 -m unittest test_chain` tests the
+encoding and the sequence on a fake chain. **Not built:** bridging between chains. The scanner can find a gap across
+chains, but nothing here moves funds from one chain to another, so it cannot yet act on one.
