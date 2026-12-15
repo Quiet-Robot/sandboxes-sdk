@@ -1427,6 +1427,8 @@ export interface GitHubRunnerPool {
   jobTimeoutSec: number;
   /** Fresh runners kept registered and waiting for each of the 2 and 4 vCPU sizes, so a job starts at once. 0 keeps none. */
   standbyRunners?: number;
+  /** Read-only: true when your plan (Pro) includes one paused standby runner for your most recently active private repository, woken when a job is queued. Not billed while it waits. */
+  pausedStandby?: boolean;
   enabled: boolean;
   /** A token pool's webhook: paste into GitHub's webhook settings. Null for an app pool. */
   webhookUrl: string | null;
