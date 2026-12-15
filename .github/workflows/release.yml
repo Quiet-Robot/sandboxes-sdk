@@ -29,7 +29,7 @@ jobs:
     outputs:
       version: ${{ steps.check.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: check
         name: Versions, tag and default address
         run: |
@@ -44,13 +44,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Build and pack the SDK, the MCP server and the adapters
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm run build
           mkdir -p packs
           for d in typescript mcp ai cli-npm; do (cd $d && npm pack --pack-destination ../packs); done
@@ -58,13 +58,13 @@ jobs:
       - name: Install the packs the way a user would, and load each one
         run: |
           mkdir /tmp/try && cd /tmp/try && npm init -y >/dev/null
-          npm install --no-audit --no-fund "$GITHUB_WORKSPACE"/packs/*.tgz
+          npm ci --no-audit --no-fund "$GITHUB_WORKSPACE"/packs/*.tgz
           node -e "import('@quietrobot/sandboxes').then(m => { if (!m.Sandboxes || !m.DEFAULT_BASE_URL) process.exit(1); console.log('sdk ok', m.DEFAULT_BASE_URL) })"
           node -e "import('@quietrobot/sandboxes-mcp').then(m => { if (!m.createServer) process.exit(1); console.log('mcp ok') })"
           node -e "import('@quietrobot/sandboxes-ai').then(m => { if (!Object.keys(m).length) process.exit(1); console.log('ai ok') })"
           # The MCP server starts over stdio and lists its tools without an API key.
           node "$GITHUB_WORKSPACE"/tests/mcp-handshake.mjs node_modules/.bin/quietrobot-sandboxes-mcp
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm-package
           path: packs/*.tgz
@@ -75,8 +75,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Build and check
@@ -89,7 +89,7 @@ jobs:
           python -m venv /tmp/qr-venv
           /tmp/qr-venv/bin/pip install --quiet dist/*.whl
           /tmp/qr-venv/bin/qr --version
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-dist
           path: dist/*
@@ -110,8 +110,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Build qr
@@ -123,7 +123,7 @@ jobs:
           ext=""; [[ "${{ matrix.target }}" == windows-* ]] && ext=".exe"
           ./bin/qr$ext --version
           mkdir -p out && cp "bin/qr$ext" "out/qr-${{ matrix.target }}$ext"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: qr-${{ matrix.target }}
           path: out/*
@@ -143,7 +143,7 @@ jobs:
     container: python:3.12-slim-bullseye
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build qr
         run: |
           apt-get update -qq && apt-get install -y -qq binutils >/dev/null
@@ -153,7 +153,7 @@ jobs:
         run: |
           ./bin/qr --version
           mkdir -p out && cp bin/qr "out/qr-${{ matrix.target }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: qr-${{ matrix.target }}
           path: out/*
@@ -169,10 +169,10 @@ jobs:
       contents: read
       id-token: write # npm trusted publishing
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: npm-package
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
@@ -210,15 +210,14 @@ jobs:
       contents: read
       id-token: write # PyPI trusted publishing
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: python-dist
           path: dist
       - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
-          # Empty unless a token was added; trusted publishing is preferred.
-          password: ${{ secrets.PYPI_API_TOKEN }}
+          # OIDC trusted publishing only (no API token fallback) so PEP 740 attestations are always attached.
           # Lets a failed release be re-run after PyPI already took the files.
           skip-existing: true
 
@@ -229,24 +228,30 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: qr-*
           path: out
           merge-multiple: true
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: npm-package
           path: out
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: python-dist
           path: out
       - name: Checksums
         working-directory: out
         run: sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
-      - uses: actions/checkout@v4
+      - name: Attest standalone binaries
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/qr-*
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: src
       - name: Homebrew formula (qr.rb)

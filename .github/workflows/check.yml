@@ -17,17 +17,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Versions and default address agree
         run: scripts/check-sdk-release.sh
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: The kernel copy in the TypeScript SDK matches the Python one
         run: scripts/sync-kernel.sh --check
       - name: TypeScript SDK, MCP server and adapters build and pack
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm run build
           for d in typescript mcp ai cli-npm e2e; do (cd $d && npm pack --dry-run); done
       - name: TypeScript SDK tests
@@ -46,7 +46,7 @@ jobs:
         run: bash -n action/run.sh
       - name: The agent plugins, marketplaces and skills agree
         run: node scripts/check-agent-packages.mjs
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Python SDK builds, installs and runs
