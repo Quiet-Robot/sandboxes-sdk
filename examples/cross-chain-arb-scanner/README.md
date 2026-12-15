@@ -50,10 +50,22 @@ class MyWallet(Wallet):
 python run.py --wallet-file mywallet.py --wallet mywallet:MyWallet
 ```
 
-### Real tokens: keep the key out of the sandbox
+### Real tokens: the signer
 
-Do not put a private key in the sandbox or in your wallet class. Run a **signer** somewhere you control that holds the
-key, knows the allowed chains, tokens and caps, and signs only trades inside them; `execute` sends it the
-unsigned swap over HTTPS and it replies with a transaction hash. The sandbox's egress list then needs that one host
-added. This example does not ship a signer: start on a testnet with a throwaway key, and use a smart account with a
-capped, expiring session key if you want the chain itself to enforce the limits.
+`signer/` is a small reference signer. It holds one key (from the environment, never returned), and signs a
+transaction only if `policy.json` allows it: the chain, the exact contract and function, the native value per
+transaction and per day, and a count of transactions per day. Everything not listed is refused. A `STOP` file, or
+`POST /stop`, pauses it until you delete the file. Run it on a machine you control, behind HTTPS, and give the
+sandbox only its bearer token (as a secret) and its host (in the allowed hosts). Your `Wallet.execute` builds the
+swap, asks `signer.client.Signer.sign` for the signed bytes and sends them to an RPC.
+
+```bash
+cd signer && cp policy.example.json policy.json        # edit chains, router, function
+SIGNER_KEY=0x... SIGNER_TOKEN=<24+ characters> python3 server.py --policy policy.json
+python3 -m unittest test_signer                        # the rules, tested without any key of yours
+```
+
+**What the signer does not do.** It cannot see how many tokens a swap moves, because that amount sits inside the
+swap's data, so it does not cap token amounts. The real cap on what can be lost is what you put in the wallet:
+fund it with an amount you accept losing, never more. Start on a testnet with a throwaway key. A smart account with a
+capped, expiring session key is the next step if you want the chain itself to enforce token limits.
