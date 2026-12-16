@@ -1570,6 +1570,12 @@ class Sandboxes:
     def delete_volume(self, volume_id: str) -> Json:
         return self.request("DELETE", f"/volumes/{_q(volume_id)}")
 
+    def browser_purchases(self, status: Optional[str] = None) -> List[Json]:
+        """Purchases browser agents asked to make, across the organization, newest first. A person
+        approves them on the Approvals page; sandbox.request_purchase makes one."""
+        q = f"?status={_q(status)}" if status else ""
+        return self.request("GET", f"/browser-purchases{q}")["data"]
+
     # -- saved logins (Quiet Robot Agent Browser) ---------------------------
 
     def browser_logins(self) -> List[Json]:
@@ -2288,7 +2294,7 @@ class Sandbox:
 
     def ask_for_help(self, reason: str = "captcha", message: Optional[str] = None, url: Optional[str] = None, wait_sec: float = 1800) -> Json:
         """Asks a person for help with this sandbox's browser: a CAPTCHA ("captcha"), a
-        sign-in step ("sign_in") or anything only a person should do ("other"). The people
+        sign-in step ("sign_in"), a bank or text-message code ("code") or anything only a person should do ("other"). The people
         who get approval emails are told; one takes control in the live view, hands back
         and presses Done. Waits up to wait_sec (default 30 minutes; 0 returns at once) and
         returns the request: status "done" means carry on, "cancelled" or "expired" means
@@ -2317,6 +2323,59 @@ class Sandbox:
         if note is not None:
             body["note"] = note
         return self._client.request("POST", f"/sandboxes/{_q(self.id)}/browser-help/{_q(help_id)}/done", body)
+
+    def request_purchase(self, url: str, items: List[Json], total_cents: int, currency: str = "USD", merchant: Optional[str] = None, note: Optional[str] = None, screenshot: Optional[str] = None, wait_sec: float = 1800) -> Json:
+        """Before the browser agent presses Pay, says what it is buying. The sandbox's budget
+        answers: status "approved" (check out), "pending" (a person decides on the Approvals
+        page, who sees the cart and the screenshot) or "blocked". Waits for a person (up to
+        wait_sec, default 30 minutes; 0 returns at once) and returns the purchase: only status
+        "approved" means pay. items is [{"name", "quantity", "priceCents"}]; screenshot is a
+        base64 PNG, JPEG or WebP of the checkout page. Never include a card number. After
+        checkout, call purchase_receipt."""
+        body: Dict[str, Any] = {"url": url, "items": items, "totalCents": total_cents, "currency": currency}
+        for k, v in (("merchant", merchant), ("note", note), ("screenshot", screenshot)):
+            if v is not None:
+                body[k] = v
+        p = self._client.request("POST", f"/sandboxes/{_q(self.id)}/browser-purchase", body)
+        until = time.monotonic() + wait_sec
+        while p.get("status") == "pending" and time.monotonic() < until:
+            wait = max(1, min(55, int(until - time.monotonic() + 0.999)))
+            p = self.purchase(p["id"], wait)
+        return p
+
+    def purchase(self, purchase_id: str, wait_sec: int = 0) -> Json:
+        """A purchase by id; wait_sec (up to 55) holds while a person decides."""
+        q = f"?wait={int(wait_sec)}" if wait_sec else ""
+        return self._client.request("GET", f"/sandboxes/{_q(self.id)}/browser-purchase/{_q(purchase_id)}{q}")
+
+    def purchase_receipt(self, purchase_id: str, total_cents: int, currency: str = "USD", order_id: Optional[str] = None, last4: Optional[str] = None, confirmation_url: Optional[str] = None, note: Optional[str] = None) -> Json:
+        """After checkout: the order number, what was charged and the card's last four digits.
+        A total over what was approved is flagged and a person is emailed."""
+        body: Dict[str, Any] = {"totalCents": total_cents, "currency": currency}
+        for k, v in (("orderId", order_id), ("last4", last4), ("confirmationUrl", confirmation_url), ("note", note)):
+            if v is not None:
+                body[k] = v
+        return self._client.request("POST", f"/sandboxes/{_q(self.id)}/browser-purchase/{_q(purchase_id)}/receipt", body)
+
+    def cancel_purchase(self, purchase_id: str) -> Json:
+        """The agent decided not to buy: cancels a pending or approved purchase."""
+        return self._client.request("POST", f"/sandboxes/{_q(self.id)}/browser-purchase/{_q(purchase_id)}/cancel", {})
+
+    def purchases(self, status: Optional[str] = None) -> List[Json]:
+        """This sandbox's purchases, newest first."""
+        q = f"?status={_q(status)}" if status else ""
+        return self._client.request("GET", f"/sandboxes/{_q(self.id)}/browser-purchase{q}")["data"]
+
+    def browser_budget(self) -> Json:
+        """What this sandbox's browser may buy, and what it has spent."""
+        return self._client.request("GET", f"/sandboxes/{_q(self.id)}/browser-budget")
+
+    def set_browser_budget(self, limit_cents: Optional[int] = None, auto_under_cents: Optional[int] = None, merchants: Optional[List[str]] = None, other_merchants: str = "ask") -> Json:
+        """Sets what the browser may buy: a limit for the whole session, an amount that needs no
+        approval, and the sites it may buy from (other_merchants "ask" or "block" for any other).
+        With no budget every purchase asks a person. A key can only tighten a budget."""
+        body: Dict[str, Any] = {"limitCents": limit_cents, "autoUnderCents": auto_under_cents, "merchants": merchants or [], "otherMerchants": other_merchants}
+        return self._client.request("PUT", f"/sandboxes/{_q(self.id)}/browser-budget", body)
 
     def open_editor(self, execution_id: Optional[str] = None) -> Json:
         """Opens the code editor in this sandbox (files, terminals, Run, a preview).

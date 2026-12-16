@@ -2254,6 +2254,15 @@ export class Sandboxes {
     delete: (id: string): Promise<BrowserProxyInfo> => this.request<BrowserProxyInfo>("DELETE", `/browser-proxies/${enc(id)}`),
   };
 
+  /**
+   * Purchases browser agents asked to make, across the organization (a person
+   * approves them on the Approvals page). sandbox.requestPurchase makes one.
+   */
+  readonly browserPurchases = {
+    list: async (status?: BrowserPurchase["status"]): Promise<BrowserPurchase[]> =>
+      (await this.request<{ data: BrowserPurchase[] }>("GET", `/browser-purchases${query({ status })}`)).data,
+  };
+
   readonly browserLogins = {
     list: async (): Promise<BrowserLoginInfo[]> => (await this.request<{ logins: BrowserLoginInfo[] }>("GET", "/browser-logins")).logins,
     create: (name: string, sites: string[]): Promise<BrowserLoginInfo> => this.request<BrowserLoginInfo>("POST", "/browser-logins", { name, sites }),
@@ -2938,7 +2947,7 @@ export type EditorLink =
 export type BrowserHelp = {
   id: string;
   sandboxId: string;
-  reason: "captcha" | "sign_in" | "other";
+  reason: "captcha" | "sign_in" | "code" | "other";
   message: string | null;
   url: string | null;
   status: "open" | "done" | "cancelled" | "expired";
@@ -2949,6 +2958,45 @@ export type BrowserHelp = {
   finishedAt: string | null;
   expiresAt: string | null;
   created?: boolean;
+};
+
+/** What a browser agent said it was about to buy (sandbox.requestPurchase). */
+export type BrowserPurchase = {
+  id: string;
+  sandboxId: string;
+  merchant: string | null;
+  host: string;
+  url: string;
+  items: { name: string; quantity: number; priceCents: number | null }[];
+  totalCents: number;
+  currency: string;
+  note: string | null;
+  hasScreenshot: boolean;
+  /** approved: go ahead and pay. pending: a person decides. blocked, denied, cancelled, expired: don't buy. completed: the receipt is in. */
+  status: "pending" | "approved" | "denied" | "expired" | "completed" | "blocked" | "cancelled";
+  reason: string;
+  requestedBy: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  receipt: { orderId: string | null; totalCents: number; currency: string; last4: string | null; confirmationUrl: string | null; note: string | null } | null;
+  /** Set when the receipt was more than what was approved. */
+  mismatch: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  expiresAt: string | null;
+};
+
+/** What a sandbox's browser may buy (sandbox.browserBudget). */
+export type BrowserBudget = {
+  sandboxId: string;
+  set: boolean;
+  limitCents: number | null;
+  autoUnderCents: number | null;
+  merchants: string[];
+  otherMerchants: "ask" | "block";
+  spentCents: number;
+  remainingCents: number | null;
 };
 
 export class Sandbox {
@@ -3210,7 +3258,7 @@ export class Sandbox {
    * returns the request: status "done" means carry on; "cancelled" or
    * "expired" means nobody helped. waitMs: 0 returns at once.
    */
-  async askForHelp(opts: { reason?: "captcha" | "sign_in" | "other"; message?: string; url?: string; waitMs?: number } = {}): Promise<BrowserHelp> {
+  async askForHelp(opts: { reason?: "captcha" | "sign_in" | "code" | "other"; message?: string; url?: string; waitMs?: number } = {}): Promise<BrowserHelp> {
     const { waitMs = 30 * 60_000, ...body } = opts;
     let h = await this.client.request<BrowserHelp>("POST", this.path("/browser-help"), body);
     const until = Date.now() + waitMs;
@@ -3229,6 +3277,69 @@ export class Sandbox {
   /** Finishes a help request: the agent got past the page itself (cancel: true), or a person did it. */
   async finishHelp(id: string, opts: { cancel?: boolean; note?: string } = {}): Promise<BrowserHelp> {
     return this.client.request<BrowserHelp>("POST", this.path(`/browser-help/${enc(id)}/done`), opts);
+  }
+
+  /**
+   * Before the browser agent presses Pay, say what it is buying. The sandbox's
+   * budget answers: status "approved" (check out), "pending" (a person decides
+   * on the Approvals page, who sees the cart and the screenshot) or "blocked".
+   * Waits for a person (up to waitMs, default 30 minutes; 0 returns at once) and
+   * returns the purchase: only status "approved" means pay. Never include a card
+   * number. After checkout, call purchaseReceipt.
+   */
+  async requestPurchase(opts: {
+    url: string;
+    items: { name: string; quantity?: number; priceCents?: number }[];
+    totalCents: number;
+    currency?: string;
+    merchant?: string;
+    note?: string;
+    /** A base64 PNG, JPEG or WebP of the checkout page (up to about 500 KB). */
+    screenshot?: string;
+    waitMs?: number;
+  }): Promise<BrowserPurchase> {
+    const { waitMs = 30 * 60_000, ...body } = opts;
+    let p = await this.client.request<BrowserPurchase>("POST", this.path("/browser-purchase"), body);
+    const until = Date.now() + waitMs;
+    while (p.status === "pending" && Date.now() < until) {
+      const wait = Math.max(1, Math.min(55, Math.ceil((until - Date.now()) / 1000)));
+      p = await this.client.request<BrowserPurchase>("GET", this.path(`/browser-purchase/${enc(p.id)}${query({ wait })}`));
+    }
+    return p;
+  }
+
+  /** A purchase by id; waitS (up to 55) holds while a person decides. */
+  async purchase(id: string, waitS = 0): Promise<BrowserPurchase> {
+    return this.client.request<BrowserPurchase>("GET", this.path(`/browser-purchase/${enc(id)}${query({ wait: waitS || undefined })}`));
+  }
+
+  /** After checkout: the order number, what was charged and the card's last four digits. A total over what was approved is flagged. */
+  async purchaseReceipt(id: string, receipt: { totalCents: number; currency?: string; orderId?: string; last4?: string; confirmationUrl?: string; note?: string }): Promise<BrowserPurchase> {
+    return this.client.request<BrowserPurchase>("POST", this.path(`/browser-purchase/${enc(id)}/receipt`), receipt);
+  }
+
+  /** The agent decided not to buy: cancels a pending or approved purchase. */
+  async cancelPurchase(id: string): Promise<BrowserPurchase> {
+    return this.client.request<BrowserPurchase>("POST", this.path(`/browser-purchase/${enc(id)}/cancel`), {});
+  }
+
+  /** This sandbox's purchases, newest first. */
+  async purchases(status?: BrowserPurchase["status"]): Promise<BrowserPurchase[]> {
+    return (await this.client.request<{ data: BrowserPurchase[] }>("GET", this.path(`/browser-purchase${query({ status })}`))).data;
+  }
+
+  /** What this sandbox's browser may buy and has spent. */
+  async browserBudget(): Promise<BrowserBudget> {
+    return this.client.request<BrowserBudget>("GET", this.path("/browser-budget"));
+  }
+
+  /**
+   * Sets the budget: a limit for the whole session, an amount that needs no approval,
+   * and the sites it may buy from (otherMerchants: "ask" or "block" for any other).
+   * With no budget every purchase asks a person. A key can only tighten a budget.
+   */
+  async setBrowserBudget(budget: { limitCents?: number | null; autoUnderCents?: number | null; merchants?: string[]; otherMerchants?: "ask" | "block" }): Promise<BrowserBudget> {
+    return this.client.request<BrowserBudget>("PUT", this.path("/browser-budget"), budget);
   }
 
   async openEditor(opts: { executionId?: string } = {}): Promise<EditorLink> {

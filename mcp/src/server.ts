@@ -1079,7 +1079,7 @@ export function createServer(opts: ServerOptions = {}) {
         "When the sandbox's Quiet Robot Agent Browser meets a CAPTCHA, a sign-in step or anything else only a person should do, ask for help instead of trying to get around it. The people who get approval emails are told; one opens the live view, takes control, does it, hands back and presses Done. Returns the request at once (status open); then call check_help with its id to wait. Asking again while one is open returns the open one. A request nobody answers expires after 30 minutes.",
       inputSchema: {
         sandboxId: sid,
-        reason: z.enum(["captcha", "sign_in", "other"]).optional().describe("What it's stuck on (default captcha)"),
+        reason: z.enum(["captcha", "sign_in", "code", "other"]).optional().describe("What it's stuck on (default captcha)"),
         message: z.string().max(500).optional().describe("A short note for the person"),
         url: z.string().optional().describe("The page it's stuck on (the email shows only its host)"),
       },
@@ -1105,6 +1105,116 @@ export function createServer(opts: ServerOptions = {}) {
     async (a) => {
       try {
         return json(await (await sandbox(a.sandboxId)).help(a.helpId, a.waitSeconds ?? 55));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  const itemsSchema = z
+    .array(z.object({ name: z.string().max(200), quantity: z.number().int().min(1).optional(), priceCents: z.number().int().min(0).optional() }))
+    .min(1)
+    .max(50)
+    .describe("What is in the cart");
+
+  server.registerTool(
+    "request_purchase",
+    {
+      title: "Ask before buying something",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      description:
+        "Call this at a checkout BEFORE pressing Pay, with the cart and the total. The sandbox's budget answers at once: status approved (you may pay), pending (a person is deciding on the Approvals page, where they see the cart and your screenshot: call check_purchase to wait) or blocked (over the limit or a site you may not buy from: don't buy). With no budget set, every purchase asks. Only pay when status is approved, and pay no more than totalCents. Never put a card number anywhere in the request: it is refused. After paying, call purchase_receipt.",
+      inputSchema: {
+        sandboxId: sid,
+        url: z.string().describe("The checkout page"),
+        items: itemsSchema,
+        totalCents: z.number().int().min(0).describe("The total you are about to pay, in cents (1999 is $19.99)"),
+        currency: z.string().length(3).optional().describe("Default USD"),
+        merchant: z.string().max(100).optional(),
+        note: z.string().max(500).optional().describe("Why you are buying this"),
+        screenshot: z.string().optional().describe("A base64 PNG, JPEG or WebP of the checkout page, up to about 500 KB"),
+      },
+    },
+    async (a) => {
+      try {
+        const { sandboxId, ...rest } = a;
+        return json(await (await sandbox(sandboxId)).requestPurchase({ ...rest, waitMs: 0 }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "check_purchase",
+    {
+      title: "Wait for a person to decide a purchase",
+      annotations: { readOnlyHint: true },
+      description:
+        "Waits up to 55 seconds for a person to approve or deny a purchase from request_purchase, and returns it. status approved: you may pay (within an hour, no more than totalCents). pending: call again. denied, blocked, cancelled or expired: don't buy.",
+      inputSchema: { sandboxId: sid, purchaseId: z.string().describe("The id request_purchase returned"), waitSeconds: z.number().int().min(0).max(55).optional().describe("Default 55") },
+    },
+    async (a) => {
+      try {
+        return json(await (await sandbox(a.sandboxId)).purchase(a.purchaseId, a.waitSeconds ?? 55));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "purchase_receipt",
+    {
+      title: "Record what was bought",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      description:
+        "After checkout, record the order number, the total actually charged and the last four digits of the card (nothing more: never the number). Only an approved purchase takes a receipt, once. A total over what was approved is flagged and a person is emailed. If you decided not to buy after all, pass cancel true instead.",
+      inputSchema: {
+        sandboxId: sid,
+        purchaseId: z.string(),
+        totalCents: z.number().int().min(0).optional().describe("What was charged, in cents (required unless cancel)"),
+        currency: z.string().length(3).optional(),
+        orderId: z.string().max(120).optional(),
+        last4: z.string().regex(/^\d{4}$/).optional(),
+        confirmationUrl: z.string().optional(),
+        note: z.string().max(500).optional(),
+        cancel: z.boolean().optional().describe("Cancel the purchase instead of recording a receipt"),
+      },
+    },
+    async (a) => {
+      try {
+        const sbx = await sandbox(a.sandboxId);
+        if (a.cancel) return json(await sbx.cancelPurchase(a.purchaseId));
+        if (a.totalCents === undefined) return failure(new Error("totalCents is what was charged, in cents"));
+        const { sandboxId: _s, purchaseId, cancel: _c, ...receipt } = a;
+        return json(await sbx.purchaseReceipt(purchaseId, { ...receipt, totalCents: a.totalCents }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "browser_budget",
+    {
+      title: "See or tighten what the browser may buy",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      description:
+        "Shows what this sandbox's browser may buy and what it has spent. Pass any of limitCents, autoUnderCents, merchants or otherMerchants to set it: a key can only tighten a budget (a lower limit, a lower no-approval amount, fewer sites), so an agent can't raise its own. People loosen it on the dashboard.",
+      inputSchema: {
+        sandboxId: sid,
+        limitCents: z.number().int().min(0).nullable().optional().describe("The most the session may spend in all"),
+        autoUnderCents: z.number().int().min(0).nullable().optional().describe("Purchases at or under this need no approval"),
+        merchants: z.array(z.string()).max(100).optional().describe("Sites it may buy from, such as shop.example.com"),
+        otherMerchants: z.enum(["ask", "block"]).optional().describe("What any other site gets"),
+      },
+    },
+    async (a) => {
+      try {
+        const { sandboxId, ...b } = a;
+        const sbx = await sandbox(sandboxId);
+        return json(Object.keys(b).length ? await sbx.setBrowserBudget(b) : await sbx.browserBudget());
       } catch (e) {
         return failure(e);
       }

@@ -237,3 +237,24 @@ def test_ask_for_help() -> None:
     qr.request = lambda m, p, b=None, **_: (calls.append((m, p, b)), {"id": "hlp_1", "status": "cancelled"})[1]  # type: ignore[method-assign]
     sbx.finish_help("hlp_1", cancel=True)
     assert calls == [("POST", "/sandboxes/sbx_1/browser-help/hlp_1/done", {"cancel": True})]
+
+
+def test_request_purchase() -> None:
+    qr, calls = client()
+    answers = iter([{"id": "sbx_1", "status": "running"}, {"id": "pur_1", "status": "pending"}, {"id": "pur_1", "status": "approved"}])
+    qr.request = lambda m, p, b=None, **_: (calls.append((m, p, b)), next(answers))[1]  # type: ignore[method-assign]
+    sbx = qr.get("sbx_1")
+    p = sbx.request_purchase("https://shop.example.com/checkout", [{"name": "USB cable", "quantity": 1, "priceCents": 899}], 899, wait_sec=600)
+    assert p["status"] == "approved"
+    assert calls[1] == ("POST", "/sandboxes/sbx_1/browser-purchase", {"url": "https://shop.example.com/checkout", "items": [{"name": "USB cable", "quantity": 1, "priceCents": 899}], "totalCents": 899, "currency": "USD"})
+    assert calls[2][0] == "GET" and calls[2][1] == "/sandboxes/sbx_1/browser-purchase/pur_1?wait=55"
+    calls.clear()
+    qr.request = lambda m, p, b=None, **_: (calls.append((m, p, b)), {"id": "pur_1", "status": "completed"})[1]  # type: ignore[method-assign]
+    sbx.purchase_receipt("pur_1", 899, order_id="112-9", last4="4242")
+    sbx.cancel_purchase("pur_1")
+    sbx.set_browser_budget(limit_cents=5000, auto_under_cents=1500, merchants=["shop.example.com"])
+    assert calls == [
+        ("POST", "/sandboxes/sbx_1/browser-purchase/pur_1/receipt", {"totalCents": 899, "currency": "USD", "orderId": "112-9", "last4": "4242"}),
+        ("POST", "/sandboxes/sbx_1/browser-purchase/pur_1/cancel", {}),
+        ("PUT", "/sandboxes/sbx_1/browser-budget", {"limitCents": 5000, "autoUnderCents": 1500, "merchants": ["shop.example.com"], "otherMerchants": "ask"}),
+    ]

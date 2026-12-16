@@ -928,6 +928,66 @@ def cmd_ask_help(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0 if st in ("open", "done") else 1
 
 
+def _cents(text: str) -> int:
+    """19.99 or $19.99 -> 1999."""
+    t = text.strip().lstrip("$").replace(",", "")
+    try:
+        return int(round(float(t) * 100))
+    except ValueError:
+        raise SystemExit(f"{text!r} isn't an amount. Use dollars, such as 19.99")
+
+
+def cmd_buy(qr: Sandboxes, a: argparse.Namespace) -> int:
+    """Says what the browser agent is about to buy and waits for the budget or a person to answer."""
+    items = []
+    for it in a.item:
+        name, sep, price = it.rpartition(":")
+        if sep and price.strip().lstrip("$").replace(",", "").replace(".", "", 1).isdigit():
+            items.append({"name": name, "quantity": 1, "priceCents": _cents(price)})
+        else:
+            items.append({"name": it, "quantity": 1})
+    shot = None
+    if a.screenshot:
+        import base64
+
+        with open(a.screenshot, "rb") as f:
+            shot = base64.b64encode(f.read()).decode()
+    r = qr.get(a.id).request_purchase(a.url, items, _cents(a.total), currency=a.currency, merchant=a.merchant, note=a.note, screenshot=shot, wait_sec=0 if a.no_wait else a.wait)
+    st = r.get("status")
+    text = {
+        "approved": f"approved ({r['id']}): {r['reason']} Check out, then: qr receipt {a.id} {r['id']} --total AMOUNT",
+        "pending": f"asked ({r['id']}): waiting for a person to approve it on the Approvals page. Check with: qr buy {a.id} --no-wait ...",
+    }.get(st, f"{st}: don't buy. {r.get('reason') or ''}")
+    _print(a, r, text)
+    return 0 if st in ("approved", "pending") else 1
+
+
+def cmd_receipt(qr: Sandboxes, a: argparse.Namespace) -> int:
+    """After checkout: the order number, the total charged and the card's last four digits."""
+    r = qr.get(a.id).purchase_receipt(a.purchase, _cents(a.total), currency=a.currency, order_id=a.order_id, last4=a.last4, confirmation_url=a.confirmation_url, note=a.note)
+    _print(a, r, "recorded" + (f". WARNING: {r['mismatch']}" if r.get("mismatch") else ""))
+    return 1 if r.get("mismatch") else 0
+
+
+def cmd_budget(qr: Sandboxes, a: argparse.Namespace) -> int:
+    """Shows or sets what a sandbox's browser may buy."""
+    sbx = qr.get(a.id)
+    if a.limit is None and a.auto_under is None and not a.merchant and a.other is None:
+        b = sbx.browser_budget()
+    else:
+        b = sbx.set_browser_budget(
+            limit_cents=_cents(a.limit) if a.limit is not None else None,
+            auto_under_cents=_cents(a.auto_under) if a.auto_under is not None else None,
+            merchants=a.merchant,
+            other_merchants=a.other or "ask",
+        )
+    lim = "no limit" if b.get("limitCents") is None else f"limit ${b['limitCents'] / 100:.2f}"
+    auto = "every purchase asks" if b.get("autoUnderCents") is None else f"no approval under ${b['autoUnderCents'] / 100:.2f}"
+    sites = ", ".join(b.get("merchants") or []) or "any site"
+    _print(a, b, f"{lim}; {auto}; sites: {sites} (others: {b.get('otherMerchants')}); spent ${b.get('spentCents', 0) / 100:.2f}")
+    return 0
+
+
 def cmd_templates(qr: Sandboxes, a: argparse.Namespace) -> int:
     r = qr.templates()
     lines = ["Ours:"] + [f"  {t['name']:<18} {t.get('title') or ''}" for t in r.get("official", [])]
@@ -1795,11 +1855,40 @@ def parser() -> argparse.ArgumentParser:
 
     ah = add("ask-help", cmd_ask_help, "ask a person to solve a CAPTCHA or sign-in step in a sandbox's browser, and wait")
     ah.add_argument("id", help="the sandbox")
-    ah.add_argument("--reason", choices=["captcha", "sign_in", "other"], default="captcha")
+    ah.add_argument("--reason", choices=["captcha", "sign_in", "code", "other"], default="captcha")
     ah.add_argument("--message", help="a short note for the person")
     ah.add_argument("--url", help="the page it's stuck on")
     ah.add_argument("--wait", type=float, default=1800, help="seconds to wait for the person (default 1800)")
     ah.add_argument("--no-wait", action="store_true", help="ask and return at once")
+
+    by = add("buy", cmd_buy, "say what the browser agent is about to buy and wait for the budget or a person to approve it")
+    by.add_argument("id", help="the sandbox")
+    by.add_argument("--url", required=True, help="the checkout page")
+    by.add_argument("--total", required=True, help="the total in dollars, such as 19.99")
+    by.add_argument("--item", action="append", default=[], required=True, metavar="NAME[:PRICE]", help='something in the cart; repeat for more, such as --item "USB cable:8.99"')
+    by.add_argument("--currency", default="USD")
+    by.add_argument("--merchant", help="the shop's name")
+    by.add_argument("--note", help="why it is buying this")
+    by.add_argument("--screenshot", metavar="FILE", help="a PNG, JPEG or WebP of the checkout page")
+    by.add_argument("--wait", type=float, default=1800, help="seconds to wait for a person (default 1800)")
+    by.add_argument("--no-wait", action="store_true", help="ask and return at once")
+
+    rc = add("receipt", cmd_receipt, "record what was bought after checkout")
+    rc.add_argument("id", help="the sandbox")
+    rc.add_argument("purchase", help="the purchase id qr buy printed")
+    rc.add_argument("--total", required=True, help="what was charged, in dollars")
+    rc.add_argument("--currency", default="USD")
+    rc.add_argument("--order-id")
+    rc.add_argument("--last4", help="the last four digits of the card, nothing more")
+    rc.add_argument("--confirmation-url")
+    rc.add_argument("--note")
+
+    bd = add("budget", cmd_budget, "show or set what a sandbox's browser may buy")
+    bd.add_argument("id", help="the sandbox")
+    bd.add_argument("--limit", help="the most it may spend in all, in dollars")
+    bd.add_argument("--auto-under", help="purchases at or under this need no approval, in dollars")
+    bd.add_argument("--merchant", action="append", help="a site it may buy from (repeat for more)")
+    bd.add_argument("--other", choices=["ask", "block"], help="what any other site gets (default ask)")
 
     chp = sub.add_parser(
         "channels",
