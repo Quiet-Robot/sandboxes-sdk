@@ -1024,6 +1024,23 @@ def cmd_budget(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_identity(qr: Sandboxes, a: argparse.Namespace) -> int:
+    """Shows what the browser presents against where its traffic leaves, and what disagrees."""
+    r = qr.get(a.id).browser_identity()
+    if not r.get("configured"):
+        _print(a, r, r["notes"][0])
+        return 0
+    p, l = r["presents"], r["leaves"]
+    exit_ = {"region": f"the {l['region']} region", "residential": f"residential {l['country']}", "your_proxy": "your proxy"}[l["via"]]
+    lines = [
+        f"presents: {p['mode']} Chrome, {p['timezone']}, {p['locale']}, {p['screen']}" + (", signed" if p["signed"] else ""),
+        f"leaves from: {exit_}" + (f" (expects {r['expected']['timezone']}, {r['expected']['locale']})" if r.get("expected") else ""),
+        "consistent" if r["consistent"] else "NOT consistent",
+    ] + [f"- {n}" for n in r["notes"]]
+    _print(a, r, "\n".join(lines))
+    return 0 if r["consistent"] else 1
+
+
 def cmd_templates(qr: Sandboxes, a: argparse.Namespace) -> int:
     r = qr.templates()
     lines = ["Ours:"] + [f"  {t['name']:<18} {t.get('title') or ''}" for t in r.get("official", [])]
@@ -1927,6 +1944,9 @@ def parser() -> argparse.ArgumentParser:
     rc.add_argument("--last4", help="the last four digits of the card, nothing more")
     rc.add_argument("--confirmation-url")
     rc.add_argument("--note")
+
+    idn = add("identity", cmd_identity, "show what the browser presents against where its traffic leaves")
+    idn.add_argument("id", help="the sandbox")
 
     bd = add("budget", cmd_budget, "show or set what a sandbox's browser may buy")
     bd.add_argument("id", help="the sandbox")

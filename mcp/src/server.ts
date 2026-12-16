@@ -1246,6 +1246,24 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "browser_identity",
+    {
+      title: "Check the browser's identity is consistent",
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      description:
+        "Shows what the sandbox's browser presents (time zone, language, screen, mode) against where its traffic leaves, and whatever disagrees. Sites compare these, so a browser that says Berlin and arrives from Quebec reads as a script. Read only.",
+      inputSchema: { sandboxId: sid },
+    },
+    async (a) => {
+      try {
+        return json(await (await sandbox(a.sandboxId)).browserIdentity());
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "list_browser_logins",
     {
       title: "List saved logins",

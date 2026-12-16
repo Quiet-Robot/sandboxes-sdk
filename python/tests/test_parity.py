@@ -258,6 +258,9 @@ def test_request_purchase() -> None:
         ("POST", "/sandboxes/sbx_1/browser-purchase/pur_1/cancel", {}),
         ("PUT", "/sandboxes/sbx_1/browser-budget", {"limitCents": 5000, "autoUnderCents": 1500, "merchants": ["shop.example.com"], "otherMerchants": "ask"}),
     ]
+    calls.clear()
+    sbx.browser_identity()
+    assert calls == [("GET", "/sandboxes/sbx_1/browser-identity", None)]
 
 
 def test_fill_card() -> None:

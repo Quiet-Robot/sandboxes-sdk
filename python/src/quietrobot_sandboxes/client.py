@@ -2376,6 +2376,10 @@ class Sandbox:
         q = f"?status={_q(status)}" if status else ""
         return self._client.request("GET", f"/sandboxes/{_q(self.id)}/browser-purchase{q}")["data"]
 
+    def browser_identity(self) -> Json:
+        """What the browser presents (time zone, language, screen) against where its traffic leaves, and what disagrees."""
+        return self._client.request("GET", f"/sandboxes/{_q(self.id)}/browser-identity")
+
     def browser_budget(self) -> Json:
         """What this sandbox's browser may buy, and what it has spent."""
         return self._client.request("GET", f"/sandboxes/{_q(self.id)}/browser-budget")

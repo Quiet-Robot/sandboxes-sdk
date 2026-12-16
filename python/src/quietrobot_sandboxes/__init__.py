@@ -3,6 +3,7 @@
 __version__ = "0.5.1"
 
 from .docs import search_docs
+from .humanize import AsyncHumanizer, Humanizer, humanize, mouse_path, scroll_plan, typing_plan
 from .client import (
     Channels,
     Wallet,
@@ -22,6 +23,12 @@ from .client import (
 )
 
 __all__ = [
+    "AsyncHumanizer",
+    "Humanizer",
+    "humanize",
+    "mouse_path",
+    "scroll_plan",
+    "typing_plan",
     "Sandboxes",
     "Sandbox",
     "Files",

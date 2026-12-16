@@ -4,8 +4,24 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## Unreleased
 
+### Card autofill
 - Type a Privacy card into a checkout page without seeing the number: `sandbox.fillCard(secret, card)` /
   `sandbox.fill_card`, `qr fill-card`, MCP tool `fill_card`. The saved key's spending rules decide first.
+
+### Browser purchases
+- `requestPurchase`, `purchase`, `purchaseReceipt`, `cancelPurchase`, `purchases`, `browserBudget` and `setBrowserBudget`
+  (Python `request_purchase` and so on), `qr buy`, `qr receipt`, `qr budget` and the MCP tools `request_purchase`,
+  `check_purchase`, `purchase_receipt` and `browser_budget`: a browser agent asks before it pays, and a person approves.
+  `askForHelp` takes a new reason, `code`, for a bank or text-message code only a person can read.
+
+### Browser identity
+- `browserIdentity()` / `browser_identity()`, `qr identity` and the MCP tool `browser_identity` show what the browser
+  presents (time zone, language, screen, mode) against where its traffic leaves, and what disagrees. Read only.
+
+### Human-like input
+- `humanize(page)` (TypeScript and Python, Playwright-style pages) moves the mouse along a curved path, clicks inside the
+  element, types at an uneven pace and scrolls in small steps. `mousePath`, `typingPlan` and `scrollPlan` give the plans
+  alone. One seed is one consistent person for the whole session. Off by default.
 
 ## 0.5.1
 

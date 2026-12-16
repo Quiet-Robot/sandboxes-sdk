@@ -2988,6 +2988,16 @@ export type BrowserPurchase = {
 };
 
 /** What a sandbox's browser may buy (sandbox.browserBudget). */
+export type BrowserIdentity = {
+  sandboxId: string;
+  configured: boolean;
+  presents: { mode: "light" | "chrome"; timezone: string; locale: string; screen: string; signed: boolean } | null;
+  leaves: { via: "region" | "residential" | "your_proxy"; region: string | null; country: string | null };
+  expected: { timezone: string; locale: string } | null;
+  consistent: boolean;
+  notes: string[];
+};
+
 export type BrowserBudget = {
   sandboxId: string;
   set: boolean;
@@ -3337,6 +3347,11 @@ export class Sandbox {
     return (await this.client.request<{ data: BrowserPurchase[] }>("GET", this.path(`/browser-purchase${query({ status })}`))).data;
   }
 
+  /** What the browser presents (time zone, language, screen) against where its traffic leaves, and what disagrees. */
+  async browserIdentity(): Promise<BrowserIdentity> {
+    return this.client.request<BrowserIdentity>("GET", this.path("/browser-identity"));
+  }
+
   /** What this sandbox's browser may buy and has spent. */
   async browserBudget(): Promise<BrowserBudget> {
     return this.client.request<BrowserBudget>("GET", this.path("/browser-budget"));
@@ -3582,3 +3597,5 @@ export async function searchDocs(
   if (!r.ok) throw new Error(`docs search answered ${r.status}`);
   return (await r.json()) as { query: string; count: number; results: DocsHit[]; didYouMean?: string };
 }
+
+export * from "./humanize.js";
