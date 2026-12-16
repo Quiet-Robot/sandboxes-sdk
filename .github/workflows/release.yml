@@ -174,29 +174,40 @@ jobs:
           name: npm-package
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
-          registry-url: https://registry.npmjs.org
+          node-version: 24
+          package-manager-cache: false
       - name: Publish to npm
         env:
-          # Only needed for the first publish of each package; after that npm
-          # trusted publishing (OIDC) is used and this secret can be deleted.
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           VERSION: ${{ needs.check.outputs.version }}
           PRIVATE_REPO: ${{ github.event.repository.private }}
         run: |
-          npm install -g npm@11
-          args=(--access public)
+          unset NPM_TOKEN NODE_AUTH_TOKEN NPM_CONFIG_USERCONFIG
+
+          npm_ver=$(npm --version)
+          npm_major="${npm_ver%%.*}"
+          if [[ ! "$npm_major" =~ ^[0-9]+$ ]] || (( npm_major < 11 )); then
+            echo "::error::npm >= 11 is required for OIDC trusted publishing (got ${npm_ver})"
+            exit 1
+          fi
+
+          registry="https://registry.npmjs.org/"
+          args=(--access public --registry "$registry")
           [[ "$VERSION" == *-* ]] && args+=(--tag next)
           # npm can only attach provenance to builds from a public repository.
           [[ "$PRIVATE_REPO" != "true" ]] && args+=(--provenance)
+
           # The SDK first: the MCP server and the adapters depend on it.
           # A package already at this version is skipped, so a failed run can be re-run.
           for name in sandboxes sandboxes-mcp sandboxes-ai cli; do
             tgz="quietrobot-$name-$VERSION.tgz"
-            if npm view "@quietrobot/$name@$VERSION" version >/dev/null 2>&1; then
+            if view_err=$(npm view "@quietrobot/$name@$VERSION" version --registry "$registry" 2>&1 >/dev/null); then
               echo "@quietrobot/$name@$VERSION is already on npm, skipping"
               continue
+            elif [[ "$view_err" != *E404* ]]; then
+              printf '%s\n' "$view_err" >&2
+              exit 1
             fi
+            echo "Publishing @quietrobot/$name@$VERSION with npm OIDC trusted publishing"
             npm publish "./$tgz" "${args[@]}"
           done
 
