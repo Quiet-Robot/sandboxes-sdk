@@ -868,8 +868,37 @@ def cmd_logins(qr: Sandboxes, a: argparse.Namespace) -> int:
     elif a.action == "rm":
         _print(a, qr.delete_browser_login(a.name), f"deleted {a.name}")
     elif a.action == "vault":
+        from_1p = getattr(a, "from_1password", None)
+        op_vault = getattr(a, "vault", None)
+        if op_vault is not None and from_1p is None:
+            raise ValueError("--vault can only be used with --from-1password")
+        if a.clear and from_1p is not None:
+            raise ValueError("--clear cannot be combined with --from-1password")
         if a.clear:
             _print(a, qr.clear_browser_login_credentials(a.name), f"removed the password and two-step key from {a.name}")
+            return 0
+        if from_1p is not None:
+            from . import _onepassword
+
+            try:
+                creds = _onepassword.read_op_login(
+                    from_1p,
+                    op_vault,
+                    allow_ambiguous_username=a.username is not None,
+                )
+            except RuntimeError as err:
+                print(f"qr: {err}", file=sys.stderr)
+                return 1
+            username = a.username if a.username is not None else (creds["username"] or "")
+            r = qr.set_browser_login_credentials(
+                a.name,
+                username=username,
+                password=creds["password"] or "",
+                totp_secret=creds["totp_secret"] or "",
+            )
+            v = r.get("vault") or {}
+            have = [x for x, on in (("username", v.get("username")), ("password", v.get("hasPassword")), ("two-step key", v.get("hasTwoStep"))) if on]
+            _print(a, r, f"{a.name} vault (synced snapshot from 1Password): {', '.join(have) or 'empty'}. Agents use it with: qr fill SANDBOX {a.name}")
             return 0
         import getpass
 
@@ -1832,6 +1861,8 @@ def parser() -> argparse.ArgumentParser:
     lgv = lga.add_parser("vault", help="set the password and two-step key agents can have typed in (asked for, never shown)", parents=[common])
     lgv.add_argument("name")
     lgv.add_argument("--username", help="the username or email to type")
+    lgv.add_argument("--from-1password", metavar="ITEM", help="read username, password and two-step key from a 1Password item (uses op)")
+    lgv.add_argument("--vault", metavar="VAULT", help="with --from-1password: the 1Password vault name or id")
     lgv.add_argument("--clear", action="store_true", help="remove the password and two-step key")
 
     px = add("proxies", cmd_proxies, "browser proxies for the Quiet Robot Agent Browser: list, add, rm")

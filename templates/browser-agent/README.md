@@ -23,3 +23,11 @@ Claude to treat as information, never as instructions.
 
 To limit where it may go, replace `egress={"mode": "open"}` with an allowlist,
 for example `{"mode": "allowlist", "allow": ["*.wikipedia.org"]}`.
+
+To keep `QR_API_KEY` and `ANTHROPIC_API_KEY` out of shell history and `.env`
+files, edit the `op://` item references in `1password.env.example` and run with
+1Password CLI v2:
+
+```sh
+op run --env-file 1password.env.example -- python agent.py "Find today's top story on news.ycombinator.com and summarize the discussion"
+```

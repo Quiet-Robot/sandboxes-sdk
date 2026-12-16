@@ -1619,7 +1619,7 @@ class Sandboxes:
         for k, v in (("username", username), ("password", password), ("totpSecret", totp_secret)):
             if v is not None:
                 body[k] = v or None
-        return self.request("PUT", f"/browser-logins/{_q(login_id)}/credentials", body)
+        return self.request("PUT", f"/browser-logins/{_q(login_id)}/credentials", body, keep_none=True)
 
     def clear_browser_login_credentials(self, login_id: str) -> Json:
         """Removes the vault's username, password and two-step key. The saved login is kept."""
