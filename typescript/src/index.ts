@@ -2769,20 +2769,28 @@ export class Sandbox {
       if (p.execution.status !== "running") return p.execution;
       return p.wait(opts);
     }
-    const e = await this.client.request<Execution>(
-      "POST",
-      this.path("/exec"),
-      {
-        cmd,
-        cwd: homePath(opts.cwd),
-        env: opts.env,
-        timeoutMs: opts.timeoutMs,
-        stdin: opts.stdin,
-      },
-      false,
-      undefined,
-      idemHeader(opts.idempotencyKey),
-    );
+    let e: Execution;
+    try {
+      e = await this.client.request<Execution>(
+        "POST",
+        this.path("/exec"),
+        {
+          cmd,
+          cwd: homePath(opts.cwd),
+          env: opts.env,
+          timeoutMs: opts.timeoutMs,
+          stdin: opts.stdin,
+        },
+        false,
+        undefined,
+        idemHeader(opts.idempotencyKey),
+      );
+    } catch (err) {
+      // A retry with the same key: the server keeps no command output, only the execution's id, so read the result from it.
+      const id = err instanceof SandboxesError && err.code === "idempotency_replay_not_stored" ? /\/executions\/([\w-]+)/.exec(err.message)?.[1] : undefined;
+      if (!id) throw err;
+      e = await this.client.execution(id);
+    }
     // "running" means the API answered before a long command finished; always wait for it.
     return this.client.settle(e, opts, "finished");
   }

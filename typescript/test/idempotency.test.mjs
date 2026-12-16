@@ -61,3 +61,22 @@ test("runCode: the second cell run gets its own key, the kernel copy none", asyn
   const keys = calls.filter((c) => c.path.endsWith("/exec")).map((c) => c.key);
   assert.deepEqual(keys, ["k-code", undefined, "k-code:cell-2"]);
 });
+
+test("exec: a retry whose first answer is not kept reads the execution by id", async () => {
+  const calls = [];
+  const fetch = async (url, init = {}) => {
+    const path = new URL(url).pathname.replace(/^\/api\/v1/, "");
+    calls.push(`${init.method ?? "GET"} ${path}`);
+    if (path.endsWith("/exec")) {
+      const err = { error: { code: "idempotency_replay_not_stored", message: "The first request finished. Read it at GET /v1/executions/exe_7.", executionId: "exe_7" } };
+      return new Response(JSON.stringify(err), { status: 409, headers: { "content-type": "application/json" } });
+    }
+    if (path === "/executions/exe_7") return new Response(JSON.stringify({ id: "exe_7", status: "completed", exitCode: 0, stdout: "hi\n", stderr: "" }), { status: 200, headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify({ id: "sbx_1", status: "running" }), { status: 201, headers: { "content-type": "application/json" } });
+  };
+  const client = new Sandboxes({ apiKey: "qr_test", baseUrl: "http://fake", fetch });
+  const s = await client.create({ name: "a" });
+  const e = await s.exec("echo hi", { idempotencyKey: "k" });
+  assert.equal(e.stdout, "hi\n");
+  assert.ok(calls.includes("GET /executions/exe_7"));
+});

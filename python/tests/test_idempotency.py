@@ -93,3 +93,39 @@ def test_run_code_gives_the_second_run_its_own_key(monkeypatch: pytest.MonkeyPat
     finally:
         srv.shutdown()
     assert [k for _, p, k, _ in SEEN if p.endswith("/exec")] == ["k-code", None, "k-code:cell-2"]
+
+
+def test_exec_retry_reads_the_execution_when_the_answer_is_not_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NO_PROXY", "*")
+    seen: List[str] = []
+
+    class _Held(_Api):
+        def _send(self, status: int, out: Dict[str, Any]) -> None:
+            data = json.dumps(out).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self) -> None:
+            seen.append("GET " + self.path)
+            self._send(200, {"id": "exe_7", "status": "completed", "exitCode": 0, "stdout": "hi\n", "stderr": ""})
+
+        def do_POST(self) -> None:  # type: ignore[override]
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            if self.path.endswith("/exec"):
+                self._send(409, {"error": {"code": "idempotency_replay_not_stored", "message": "Read it at GET /v1/executions/exe_7.", "executionId": "exe_7"}})
+            else:
+                self._send(201, {"id": "sbx_1", "status": "running"})
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), _Held)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        qr = Sandboxes(api_key="qr_live_x", base_url=f"http://127.0.0.1:{srv.server_port}", timeout=5)
+        s = qr.create(name="a")
+        e = s.exec("echo hi", idempotency_key="k")
+    finally:
+        srv.shutdown()
+    assert e["stdout"] == "hi\n"
+    assert any(x.endswith("/executions/exe_7") for x in seen)

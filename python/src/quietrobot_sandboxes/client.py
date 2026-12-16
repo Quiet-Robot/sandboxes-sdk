@@ -18,6 +18,7 @@ import hashlib
 import hmac
 import http.client
 import inspect
+import re
 import json
 import os
 import threading
@@ -1876,12 +1877,19 @@ class Sandbox:
             if p.execution["status"] != "running":
                 return p.execution
             return p.wait(on_stdout, on_stderr)
-        e = self._client.request(
-            "POST",
-            f"/sandboxes/{_q(self.id)}/exec",
-            {"cmd": cmd, "cwd": _home_path(cwd), "env": env, "timeoutMs": timeout_ms, "stdin": stdin},
-            idempotency_key=idempotency_key,
-        )
+        try:
+            e = self._client.request(
+                "POST",
+                f"/sandboxes/{_q(self.id)}/exec",
+                {"cmd": cmd, "cwd": _home_path(cwd), "env": env, "timeoutMs": timeout_ms, "stdin": stdin},
+                idempotency_key=idempotency_key,
+            )
+        except SandboxesError as err:
+            # A retry with the same key: the server keeps no command output, only the execution's id, so read the result from it.
+            m = re.search(r"/executions/([\w-]+)", err.message) if err.code == "idempotency_replay_not_stored" else None
+            if not m:
+                raise
+            e = self._client.execution(m.group(1))
         # "running" means the API answered before a long command finished; always wait for it.
         return self._client._settle(e, True, **approval)
 
