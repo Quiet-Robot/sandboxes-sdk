@@ -47,7 +47,7 @@ under `tests/` need `QR_API_KEY` and create real sandboxes.
   MCP, `ai`, and `cli-npm` packages share one version, set at release time with
   `scripts/set-sdk-version.sh`; the default API address is set with
   `scripts/set-sdk-base-url.sh`. `e2e`, `langgraph`, `managed-agents`, and `n8n`
-  carry their own versions (see [RELEASING.md](RELEASING.md)).
+  carry their own versions.
 * No secrets, API keys, personal addresses, or customer data in code, tests,
   examples, or commit messages.
 

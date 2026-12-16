@@ -74,10 +74,14 @@ jobs:
         run: |
           unset NPM_TOKEN NODE_AUTH_TOKEN NPM_CONFIG_USERCONFIG
 
-          npm_ver=$(npm --version)
-          npm_major="${npm_ver%%.*}"
-          if [[ ! "$npm_major" =~ ^[0-9]+$ ]] || (( npm_major < 11 )); then
-            echo "::error::npm >= 11 is required for OIDC trusted publishing (got ${npm_ver})"
+          npm_ok() {
+            node -e 'const [a,b,c]=(process.argv[1]||"").split(".").map(Number); process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$(npm --version 2>/dev/null || true)"
+          }
+          if ! npm_ok; then
+            npm install -g "npm@^11.5.1"
+          fi
+          if ! npm_ok; then
+            echo "::error::npm >= 11.5.1 is required for OIDC trusted publishing (got $(npm --version))"
             exit 1
           fi
 

@@ -125,8 +125,6 @@ npm install && npm run build      # the TypeScript SDK, the MCP server and the a
 python -m build python --outdir dist-py && python -m twine check --strict dist-py/*
 ```
 
-How releases are made is in [RELEASING.md](RELEASING.md).
-
 ## License
 
 Apache 2.0. See [LICENSE](LICENSE).

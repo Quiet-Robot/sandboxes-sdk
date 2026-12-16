@@ -1,8 +1,14 @@
 # Changelog
 
-Every package in this repository ships at one version (see [RELEASING.md](RELEASING.md)).
+The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship together at one version.
 
-## Unreleased
+## 0.5.1
+
+### 1Password CLI login vault sync
+- `qr logins vault <name> --from-1password <item> [--vault <vault>]` copies a website login's username, password and
+  `otpauth://` two-step setup key from 1Password CLI v2 (`op`) into the Agent Browser's encrypted vault without printing
+  secrets or writing temporary files, and `templates/browser-agent/1password.env.example` provides `op run` secret
+  references.
 
 ### Card autofill
 - Type a Privacy card into a checkout page without seeing the number: `sandbox.fillCard(secret, card)` /
@@ -23,10 +29,9 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
   element, types at an uneven pace and scrolls in small steps. `mousePath`, `typingPlan` and `scrollPlan` give the plans
   alone. One seed is one consistent person for the whole session. Off by default.
 
-## 0.5.1
-
+### Retention docs
 - Help text and docs say how long saved sandboxes are kept: never deleted on a paid plan (until you delete them),
-  deleted 7 days after last use on Free. No code changes.
+  deleted 7 days after last use on Free.
 
 ## 0.5.0
 
