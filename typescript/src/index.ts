@@ -124,6 +124,8 @@ export interface SandboxInfo {
   identity: { hosts: string[] };
   /** Channels it may use from inside, or ["*"] for all. */
   channels?: string[];
+  /** Wallets it may ask to sign transactions from inside (see Wallets). */
+  wallets?: string[];
   autoPauseSec: number | null;
   lastActiveAt: string | null;
   /**
@@ -285,6 +287,131 @@ export interface ChannelInfo {
   waiting: number;
   createdAt: string;
   lastMessageAt: string | null;
+}
+
+/** What a wallet may sign. Deny by default; amounts are wei (or a token's smallest unit) as decimal strings. */
+export interface WalletRules {
+  /** Chain ids it may sign for: 11155111 Sepolia, 8453 Base, 1 Ethereum. None: nothing is signed. */
+  chains: number[];
+  /** Contracts it may call. With `token`, ERC-20 transfer, approve and transferFrom are read and limited. */
+  contracts?: { address: string; label?: string; token?: { symbol: string; decimals: number; perTx?: string; perDay?: string } }[];
+  /** Addresses it may send to without asking. */
+  recipients?: string[];
+  /** Native coin signed at once, in wei; above it a person approves. */
+  autoApprove?: { perTx: string; perDay: string };
+  /** Native coin never signed, even with a person's approval. */
+  hardMax?: { perTx?: string; perDay?: string };
+  /** The most one transaction's fee may cost, in wei. Default 0.02 ETH. */
+  maxFee?: string;
+  /** What to do with a contract or recipient not listed. Default "hold". */
+  unknown?: "hold" | "refuse";
+}
+
+export interface WalletInfo {
+  name: string;
+  /** Send funds here. The private key is never returned by any call. */
+  address: string;
+  source: "generated" | "imported";
+  rules: WalletRules;
+  createdAt: string;
+  updatedAt: string;
+  lastSignedAt: string | null;
+}
+
+export interface WalletRequestInfo {
+  id: string;
+  wallet?: string;
+  sandboxId: string | null;
+  status: "signed" | "held" | "approved" | "denied" | "expired" | "refused";
+  summary: string;
+  reasons: string[];
+  chainId: number;
+  to: string;
+  valueWei: string;
+  token?: string;
+  tokenAmount?: string;
+  txHash: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+  expiresAt: string;
+}
+
+/** A transaction to sign. Quantities are decimal strings, 0x hex strings or whole numbers. Send maxFeePerGas (EIP-1559) or gasPrice (legacy). */
+export interface WalletTx {
+  chainId: number | string;
+  nonce: number | string;
+  gas: number | string;
+  to: string;
+  value?: number | string;
+  data?: string;
+  maxFeePerGas?: number | string;
+  maxPriorityFeePerGas?: number | string;
+  gasPrice?: number | string;
+}
+
+/** What asking a wallet to sign comes back with. Only "signed" has rawTransaction, ready for eth_sendRawTransaction. */
+export type SignResult =
+  | { status: "signed"; requestId: string; from: string; hash: string; rawTransaction: string }
+  | { status: "held"; requestId: string; summary: string; reasons: string[]; expiresAt: string }
+  | { status: "refused"; requestId: string; reasons: string[] }
+  | { status: "denied" | "expired"; requestId: string };
+
+/**
+ * Wallets whose private keys never leave Quiet Robot. Inside a sandbox started
+ * with { wallets: ["NAME"] }, `Wallet.inSandbox()` asks for one transaction to
+ * be signed at a time, with no key and no login. The wallet's rules sign it,
+ * hold it until a person approves it on the dashboard, or refuse it. Only
+ * transactions are signed, never raw messages or typed data.
+ */
+export class Wallet {
+  private constructor(private base: string, private f: typeof fetch) {}
+
+  static inSandbox(opts: { url?: string; fetch?: typeof fetch } = {}): Wallet {
+    const env = typeof process !== "undefined" && process ? process.env : ({} as Record<string, string | undefined>);
+    const base = (opts.url ?? env.QR_WALLET_URL ?? "").replace(/\/$/, "");
+    if (!base) throw new Error("No QR_WALLET_URL: start this sandbox with { wallets: [\"<NAME>\"] } to use a wallet from inside it");
+    return new Wallet(base, opts.fetch ?? fetch);
+  }
+
+  private async req<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const res = await this.f(this.base + path, {
+      method,
+      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const j = (await res.json().catch(() => null)) as { error?: { code: string; message: string } } | null;
+      throw new SandboxesError(res.status, j?.error?.code ?? "http_error", j?.error?.message ?? `HTTP ${res.status}`);
+    }
+    return (await res.json()) as T;
+  }
+
+  /** The wallets this sandbox was started with, with their addresses and chains. */
+  async list(): Promise<{ name: string; address: string; chains: number[] }[]> {
+    return (await this.req<{ wallets: { name: string; address: string; chains: number[] }[] }>("GET", "/wallets")).wallets;
+  }
+
+  /** Asks the wallet to sign one transaction. Check `status`: only "signed" carries rawTransaction. */
+  sign(name: string, tx: WalletTx): Promise<SignResult> {
+    return this.req("POST", `/${enc(name)}/sign`, tx);
+  }
+
+  /** What became of a request that was held: still held, denied, expired, or signed once a person approved it. */
+  request(requestId: string): Promise<SignResult> {
+    return this.req("GET", `/requests/${enc(requestId)}`);
+  }
+
+  /** Signs, and when the transaction is held for a person, waits (up to timeoutMs, default 10 minutes) for the answer. */
+  async signAndWait(name: string, tx: WalletTx, opts: { timeoutMs?: number; pollMs?: number } = {}): Promise<SignResult> {
+    let r = await this.sign(name, tx);
+    const until = Date.now() + (opts.timeoutMs ?? 600_000);
+    while (r.status === "held" && Date.now() < until) {
+      await new Promise((ok) => setTimeout(ok, opts.pollMs ?? 3000));
+      r = await this.request(r.requestId);
+    }
+    return r;
+  }
 }
 
 type ChannelRequest = <T>(method: string, path: string, body?: unknown) => Promise<T>;
@@ -581,6 +708,8 @@ export interface CreateOptions {
   identity?: { hosts: string[] };
   /** Channels this sandbox may send to and read from with Channels.inSandbox() (or $QR_CHANNELS_URL), or ["*"] for all. */
   channels?: string[];
+  /** Wallets (by name) the sandbox may ask to sign transactions at $QR_WALLET_URL; the key never enters it. Make them on the dashboard's Wallets page. */
+  wallets?: string[];
   /** Pause after this many seconds (60 to 86400) with no calls. Any command or file call wakes it again. */
   autoPauseSec?: number;
   metadata?: Record<string, string>;
@@ -2059,6 +2188,27 @@ export class Sandboxes {
     test: (name: string, value?: string): Promise<SecretTest> =>
       this.request<SecretTest>("POST", `/secrets/${enc(name)}/test`, value === undefined ? {} : { value }),
     delete: (name: string): Promise<SecretInfo> => this.request<SecretInfo>("DELETE", `/secrets/${enc(name)}`),
+  };
+
+  /** Wallets whose private keys never leave Quiet Robot (see Wallet for use from inside a sandbox). */
+  readonly wallets = {
+    list: async (): Promise<WalletInfo[]> => (await this.request<{ wallets: WalletInfo[] }>("GET", "/wallets")).wallets,
+    get: (name: string): Promise<WalletInfo> => this.request<WalletInfo>("GET", `/wallets/${enc(name)}`),
+    /**
+     * Makes a wallet whose key is generated on Quiet Robot's servers and never shown. Only an
+     * owner or admin signed in to the dashboard can (an API key gets 403). It signs nothing until rules are set.
+     */
+    create: (name: string, opts: { rules?: WalletRules; privateKey?: string } = {}): Promise<WalletInfo> =>
+      this.request<WalletInfo>("POST", "/wallets", { name, ...opts }),
+    /** Replaces the wallet's rules (a person signed in to the dashboard only). */
+    setRules: (name: string, rules: WalletRules): Promise<WalletInfo> => this.request<WalletInfo>("PATCH", `/wallets/${enc(name)}`, { rules }),
+    delete: (name: string): Promise<WalletInfo> => this.request<WalletInfo>("DELETE", `/wallets/${enc(name)}`),
+    /** What sandboxes asked wallets to sign, newest first. status: "held" for those waiting for a person. */
+    requests: async (opts: { status?: WalletRequestInfo["status"]; wallet?: string; limit?: number } = {}): Promise<WalletRequestInfo[]> => {
+      const q = new URLSearchParams(Object.entries(opts).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]));
+      return (await this.request<{ requests: WalletRequestInfo[] }>("GET", `/wallet-requests${q.size ? `?${q}` : ""}`)).requests;
+    },
+    request: (id: string): Promise<WalletRequestInfo> => this.request<WalletRequestInfo>("GET", `/wallet-requests/${enc(id)}`),
   };
 
   /**

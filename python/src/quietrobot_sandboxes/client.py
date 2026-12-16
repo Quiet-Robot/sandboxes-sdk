@@ -124,6 +124,65 @@ def _graph_body(
     return {"graph": graph, "recipe": recipe, "flow": flow, "template": template, **rest}
 
 
+class Wallet:
+    """Wallets whose private keys never leave Quiet Robot. Inside a sandbox
+    started with ``wallets=["NAME"]``, ``Wallet.in_sandbox()`` asks for one
+    transaction to be signed at a time, with no key and no login. The wallet's
+    rules sign it, hold it until a person approves it on the dashboard, or
+    refuse it. Only transactions are signed, never raw messages or typed data.
+    """
+
+    def __init__(self, request: Callable[..., Any]) -> None:
+        self._request = request
+
+    @classmethod
+    def in_sandbox(cls, url: Optional[str] = None, timeout: float = 60) -> "Wallet":
+        """The wallets of this sandbox, through $QR_WALLET_URL (no key)."""
+        base = (url if url is not None else os.environ.get("QR_WALLET_URL", "")).rstrip("/")
+        if not base:
+            raise RuntimeError('No QR_WALLET_URL: start this sandbox with wallets=["<NAME>"] to use a wallet from inside it')
+
+        def request(method: str, path: str, body: Any = None) -> Any:
+            data = None if body is None else json.dumps(body).encode()
+            req = urllib.request.Request(base + path, data=data, method=method)
+            if data is not None:
+                req.add_header("Content-Type", "application/json")
+            try:
+                with urllib.request.urlopen(req, timeout=timeout, context=_tls.context()) as r:
+                    raw = r.read()
+            except urllib.error.HTTPError as e:
+                try:
+                    err = json.loads(e.read()).get("error") or {}
+                except (ValueError, AttributeError):
+                    err = {}
+                raise SandboxesError(e.code, err.get("code", "http_error"), err.get("message", f"HTTP {e.code}")) from None
+            return json.loads(raw) if raw else None
+
+        return cls(request)
+
+    def list(self) -> List[Json]:
+        """The wallets this sandbox was started with: name, address, chains."""
+        return self._request("GET", "/wallets")["wallets"]
+
+    def sign(self, name: str, tx: Json) -> Json:
+        """Asks the wallet to sign one transaction (chainId, nonce, gas, to, value, data and
+        maxFeePerGas or gasPrice). Check ``status``: only "signed" has ``rawTransaction``."""
+        return self._request("POST", f"/{_q(name)}/sign", tx)
+
+    def request(self, request_id: str) -> Json:
+        """What became of a held request: held, denied, expired, or signed once a person approved it."""
+        return self._request("GET", f"/requests/{_q(request_id)}")
+
+    def sign_and_wait(self, name: str, tx: Json, timeout: float = 600, poll: float = 3) -> Json:
+        """Signs, and when the transaction is held for a person, waits for the answer."""
+        r = self.sign(name, tx)
+        end = time.time() + timeout
+        while r["status"] == "held" and time.time() < end:
+            time.sleep(poll)
+            r = self.request(r["requestId"])
+        return r
+
+
 class Channels:
     """Channels: messages between your sandboxes, and between them and your
     own code. Sending to a new name makes a channel. Every reader sees every
@@ -846,6 +905,7 @@ def _create_body(o: Dict[str, Any]) -> Json:
         "secretBudgets": o.get("secret_budgets"),
         "identity": {"hosts": o["identity_hosts"]} if o.get("identity_hosts") else None,
         "channels": o.get("channels"),
+        "wallets": o.get("wallets"),
         "autoPauseSec": o.get("auto_pause_sec"),
         "durable": o.get("durable"),
         "ephemeral": o.get("ephemeral"),
@@ -1065,6 +1125,7 @@ class Sandboxes:
         secret_budgets: Optional[Dict[str, Json]] = None,
         identity_hosts: Optional[List[str]] = None,
         channels: Optional[List[str]] = None,
+        wallets: Optional[List[str]] = None,
         auto_pause_sec: Optional[int] = None,
         durable: Optional[bool] = None,
         ephemeral: Optional[bool] = None,
@@ -1100,6 +1161,10 @@ class Sandboxes:
         channels names channels (or ["*"] for all) programs in the sandbox may
         send to and read from with Channels.in_sandbox(), at $QR_CHANNELS_URL,
         with no key. Needs egress mode allowlist or open.
+        wallets names wallets (made on the dashboard's Wallets page) the sandbox
+        may ask to sign transactions with Wallet.in_sandbox(), at
+        $QR_WALLET_URL. The private key never enters the sandbox. Needs egress
+        mode allowlist or open.
         auto_pause_sec pauses the sandbox after that many idle seconds; any
         command or file call wakes it again.
 
@@ -1230,6 +1295,38 @@ class Sandboxes:
 
     def delete_snapshot(self, snapshot_id: str) -> Json:
         return self.request("DELETE", f"/snapshots/{_q(snapshot_id)}")
+
+    def wallets(self) -> List[Json]:
+        """The organization's wallets: name, address, rules. The private key never comes back."""
+        return self.request("GET", "/wallets")["wallets"]
+
+    def wallet(self, name: str) -> Json:
+        return self.request("GET", f"/wallets/{_q(name)}")
+
+    def create_wallet(self, name: str, rules: Optional[Json] = None, private_key: Optional[str] = None) -> Json:
+        """Makes a wallet whose key is generated on our servers and never shown. Only an owner or
+        admin signed in to the dashboard can; an API key gets 403. It signs nothing until rules are set."""
+        body: Json = {"name": name}
+        if rules is not None:
+            body["rules"] = rules
+        if private_key is not None:
+            body["privateKey"] = private_key
+        return self.request("POST", "/wallets", body)
+
+    def set_wallet_rules(self, name: str, rules: Json) -> Json:
+        """Replaces the wallet's rules (a person signed in to the dashboard only)."""
+        return self.request("PATCH", f"/wallets/{_q(name)}", {"rules": rules})
+
+    def delete_wallet(self, name: str) -> Json:
+        return self.request("DELETE", f"/wallets/{_q(name)}")
+
+    def wallet_requests(self, status: Optional[str] = None, wallet: Optional[str] = None, limit: Optional[int] = None) -> List[Json]:
+        """What sandboxes asked wallets to sign, newest first. status="held" for those waiting for a person."""
+        q = urllib.parse.urlencode({k: v for k, v in {"status": status, "wallet": wallet, "limit": limit}.items() if v is not None})
+        return self.request("GET", "/wallet-requests" + (f"?{q}" if q else ""))["requests"]
+
+    def wallet_request(self, request_id: str) -> Json:
+        return self.request("GET", f"/wallet-requests/{_q(request_id)}")
 
     def secrets(self) -> List[Json]:
         """Names, hosts and last use of the organization's secrets. Values never come back."""

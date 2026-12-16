@@ -5,6 +5,7 @@ __version__ = "0.5.1"
 from .docs import search_docs
 from .client import (
     Channels,
+    Wallet,
     CommandDeniedError,
     Files,
     Flows,
@@ -26,6 +27,7 @@ __all__ = [
     "Files",
     "Graphs",
     "Channels",
+    "Wallet",
     "Recipes",
     "Flows",
     "Runs",

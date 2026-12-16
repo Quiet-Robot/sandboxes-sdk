@@ -210,6 +210,44 @@ export function createServer(opts: ServerOptions = {}) {
   // Channels: messages between sandboxes, and between them and the agent.
   const channel = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,62}$/).describe("Channel name: lowercase letters, digits, dots, dashes or underscores, like jobs or results");
   server.registerTool(
+    "list_wallets",
+    {
+      title: "List wallets",
+      description: "The organization's wallets: each has an address people can fund and rules that decide what it signs. The private key is never shown to anyone. Sandboxes started with `wallets` ask the vault to sign a transaction from inside (at $QR_WALLET_URL, no key); anything over the wallet's limits waits for a person. Wallets are made and their rules set on the dashboard's Wallets page by an owner or admin.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      try {
+        return json(await qr().wallets.list());
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "wallet_requests",
+    {
+      title: "Wallet signing requests",
+      description: "What sandboxes asked wallets to sign, newest first, with each one's outcome: signed, held for a person's approval, denied or refused, and why. Approving or denying is for a person on the dashboard, never an agent.",
+      inputSchema: {
+        status: z.enum(["signed", "held", "approved", "denied", "refused", "expired"]).optional().describe("Only requests in this state; held are the ones waiting for a person"),
+        wallet: z.string().optional().describe("Only this wallet's requests"),
+        limit: z.number().int().min(1).max(200).optional(),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        return json(await qr().wallets.requests({ status: a.status as never, wallet: a.wallet, limit: a.limit }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "list_channels",
     {
       title: "List channels",
@@ -631,6 +669,11 @@ export function createServer(opts: ServerOptions = {}) {
         'How the Quiet Robot Agent Browser presents itself. {"mode": "chrome"} runs it as a normal Chrome with the time zone, language and screen of the region its traffic leaves from (or the ones given), so it works on sites that turn away headless browsers. Needs template browser-agent or browser. browser-agent is chrome when this is left out; browser is light (fastest start) unless chrome is asked. CAPTCHAs are never solved automatically: ask a person to Take control in the live view',
       ),
     secrets: z.array(z.string()).optional().describe("Names of stored secrets the sandbox may use without holding them"),
+    wallets: z
+      .array(z.string())
+      .max(10)
+      .optional()
+      .describe("Names of wallets (see list_wallets) programs in the sandbox may ask to sign a transaction, at $QR_WALLET_URL with no key. The private key never enters the sandbox; the wallet's rules decide what is signed, and anything over its limits waits for a person"),
     channels: z
       .array(z.string())
       .max(20)
@@ -660,6 +703,7 @@ export function createServer(opts: ServerOptions = {}) {
     secrets: a.secrets,
     secretBudgets: a.secretBudgets,
     channels: a.channels,
+    wallets: a.wallets,
     timeoutSec: a.timeoutSec ?? defaults.timeoutSec,
     region: a.region,
     snapshotId: a.snapshotId,

@@ -120,6 +120,32 @@ def _describe_limit(lim: Optional[dict]) -> str:
     return " / ".join(parts)
 
 
+def cmd_wallets(qr: Sandboxes, a: argparse.Namespace) -> int:
+    action = a.action or "list"
+    out: Any
+    if action in ("list", "ls"):
+        rows = qr.wallets()
+        text = "\n".join(f"{w['name']:<16} {w['address']}  chains {', '.join(map(str, w['rules'].get('chains', []))) or 'none (set rules)'}" for w in rows) or "no wallets yet (make one on the dashboard's Wallets page, or: qr wallets create NAME)"
+        _cli_account._print(a, rows, text)
+    elif action == "create":
+        rules = json.loads(open(a.rules).read()) if a.rules else None
+        out = qr.create_wallet(a.name, rules=rules)
+        _cli_account._print(a, out, f"made {out['name']}: {out['address']}\nit signs nothing until its rules are set: qr wallets rules {out['name']} --set rules.json")
+    elif action == "rules":
+        out = qr.set_wallet_rules(a.name, json.loads(open(a.set).read())) if a.set else qr.wallet(a.name)
+        _cli_account._print(a, out["rules"], json.dumps(out["rules"], indent=2))
+    elif action == "requests":
+        rows = qr.wallet_requests(status=a.status, wallet=a.wallet_name)
+        text = "\n".join(f"{r['createdAt'][:19]}  {r['status']:<8} {r.get('wallet', ''):<12} {r['summary']}" for r in rows) or "no requests"
+        _cli_account._print(a, rows, text)
+    elif action == "delete":
+        out = qr.delete_wallet(a.name)
+        _cli_account._print(a, out, f"deleted {out['name']} and its key")
+    else:
+        raise SystemExit(f"qr wallets: unknown action {action}")
+    return 0
+
+
 def cmd_secrets(qr: Sandboxes, a: argparse.Namespace) -> int:
     if a.action == "limits":
         return cmd_secret_limits(qr, a)
@@ -221,6 +247,7 @@ def _create_options(a: argparse.Namespace) -> dict:
         secrets=a.secret,
         secret_budgets=_secret_budgets(a.secret_budget),
         channels=a.channel,
+        wallets=getattr(a, "wallet", None),
         ephemeral=a.ephemeral or None,
         auto_pause_sec=a.auto_pause,
         browser_login=a.login,
@@ -1523,6 +1550,7 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument("--env", action="append", metavar="KEY=VALUE")
         c.add_argument("--meta", action="append", metavar="KEY=VALUE")
         c.add_argument("--secret", action="append", metavar="NAME", help="a stored secret the sandbox may use (repeatable)")
+        c.add_argument("--wallet", action="append", metavar="NAME", help="a wallet the sandbox may ask to sign transactions, at $QR_WALLET_URL; its key never enters the sandbox (repeatable)")
         c.add_argument(
             "--channel",
             action="append",
@@ -1851,6 +1879,27 @@ def parser() -> argparse.ArgumentParser:
     spt.add_argument("--event", metavar="JSON", help='like {"kind": "charge", "amountCents": 4200, "merchant": "Acme"}')
     spt.add_argument("--call", metavar="JSON", help='a call to Privacy\'s API, like {"method": "POST", "path": "/v1/cards", "body": {"type": "SINGLE_USE", "spend_limit": 2500}}')
     _cli_account.add_approvals_parser(sub, common, _cli_account.cmd_approvals)
+    wl = sub.add_parser(
+        "wallets",
+        aliases=["wallet"],
+        parents=[common],
+        help="wallets whose keys sign for sandboxes but never leave: list, create, rules, requests",
+        description="Wallets whose private keys never leave Quiet Robot. A sandbox started with --wallet NAME asks one for each transaction; the rules sign it, hold it for a person, or refuse it.",
+    )
+    wl.set_defaults(fn=cmd_wallets, action=None)
+    wa = wl.add_subparsers(dest="action")
+    wa.add_parser("list", aliases=["ls"], parents=[common], help="your wallets with addresses and rules (never keys)")
+    wc = wa.add_parser("create", parents=[common], help="make a wallet whose key is generated on our servers (an owner or admin signed in to the dashboard; with a key, use the dashboard)")
+    wc.add_argument("name")
+    wc.add_argument("--rules", metavar="FILE", help="a JSON file of rules to start with")
+    wr = wa.add_parser("rules", parents=[common], help="show a wallet's rules, or replace them from a JSON file")
+    wr.add_argument("name")
+    wr.add_argument("--set", metavar="FILE", help="replace the rules with this JSON file")
+    wq = wa.add_parser("requests", aliases=["requests"], parents=[common], help="what sandboxes asked wallets to sign")
+    wq.add_argument("--status", choices=["signed", "held", "approved", "denied", "expired", "refused"])
+    wq.add_argument("--wallet", dest="wallet_name")
+    wd = wa.add_parser("delete", parents=[common], help="delete a wallet and its key for good")
+    wd.add_argument("name")
     _cli_account.add_account_parsers(sub, common)
 
     for name, method, help in [("pause", "pause", "pause a sandbox"), ("resume", "resume", "resume a paused sandbox")]:

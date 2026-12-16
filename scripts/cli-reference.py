@@ -26,6 +26,7 @@ GROUPS = [
     ("Keys (secrets)", ["secrets", "secret-limits", "spend"]),
     ("Approvals", ["approvals"]),
     ("Channels", ["channels"]),
+    ("Wallets", ["wallets"]),
     ("GitHub runners", ["runners"]),
     ("Flows and runs", ["flows", "agents", "recipes", "graph"]),
     ("Templates", ["templates", "template-build", "template", "template-rm"]),
