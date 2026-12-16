@@ -2,6 +2,11 @@
 
 Every package in this repository ships at one version (see [RELEASING.md](RELEASING.md)).
 
+## 0.5.1
+
+- Help text and docs say how long saved sandboxes are kept: never deleted on a paid plan (until you delete them),
+  deleted 7 days after last use on Free. No code changes.
+
 ## 0.5.0
 
 ### Claude Managed Agents

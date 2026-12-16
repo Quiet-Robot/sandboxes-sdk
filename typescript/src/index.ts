@@ -14,7 +14,7 @@ declare const process: { env: Record<string, string | undefined> } | undefined;
 /** The hosted service. Change it with scripts/set-sdk-base-url.sh so both SDKs stay in step. */
 export const DEFAULT_BASE_URL = "https://api.quietrobot.ai";
 /** This package's version, sent as the User-Agent (scripts/set-sdk-version.sh keeps it in step). */
-export const SDK_VERSION = "0.5.0";
+export const SDK_VERSION = "0.5.1";
 /** Browsers refuse a User-Agent from page code, so it is only sent from Node.js, Bun and Deno. */
 const USER_AGENT: Record<string, string> =
   typeof (globalThis as { window?: unknown }).window === "undefined" ? { "User-Agent": `quietrobot-sandboxes-js/${SDK_VERSION}` } : {};
@@ -128,7 +128,7 @@ export interface SandboxInfo {
   lastActiveAt: string | null;
   /**
    * Saved (the default): kept through pauses, the time limit and a lost host,
-   * and deleted 72 hours after its last use or when destroyed. false: ephemeral,
+   * and, on a paid plan, kept until destroyed (Free: deleted 7 days after its last use). false: ephemeral,
    * deleted when it stops.
    */
   durable?: boolean;
@@ -533,8 +533,8 @@ export interface CreateOptions {
   pool?: boolean;
   /**
    * Sandboxes are saved by default: the files are kept through pauses, the
-   * time limit and a lost host, and the sandbox is deleted 72 hours after its
-   * last use (take a snapshot to keep files longer). A saved sandbox's name
+   * time limit and a lost host, and on a paid plan the sandbox is kept until you
+   * delete it (Free: deleted 7 days after its last use; a snapshot keeps files longer). A saved sandbox's name
    * also works as its id. true insists on it (an error if it can't be saved);
    * false is the same as ephemeral: true.
    */

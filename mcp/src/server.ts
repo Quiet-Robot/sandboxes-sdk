@@ -7,14 +7,14 @@
  * blocking the client; the agent can check it with get_command.
  *
  * Sandboxes are saved by default: kept when this server exits, paused at
- * their time limit and deleted after 72 hours unused. Ephemeral ones this
+ * their time limit and, on Free, deleted after 7 days unused (kept until deleted on a paid plan). Ephemeral ones this
  * server starts are destroyed when it exits, unless QR_MCP_KEEP=1.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { type ActionRule, CommandDeniedError, type Execution, type FlowDocument, type Run, Sandbox, Sandboxes, SandboxesError } from "@quietrobot/sandboxes";
 import { z } from "zod";
 
-export const VERSION = "0.5.0";
+export const VERSION = "0.5.1";
 const MAX = 30_000;
 
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -96,7 +96,7 @@ function sandboxView(i: Sandbox["info"]) {
     egress: i.egress,
     ...(i.channels?.length ? { channels: i.channels } : {}),
     deadlineAt: i.deadlineAt,
-    // Saved (kept, deleted 72 hours after its last use) or ephemeral (deleted when it stops).
+    // Saved (kept until deleted on a paid plan, 7 days after its last use on Free) or ephemeral (deleted when it stops).
     keep: i.durable ? "saved" : "ephemeral",
     fromSnapshotId: i.fromSnapshotId ?? undefined,
     warmStart: i.warmStart,
@@ -638,7 +638,7 @@ export function createServer(opts: ServerOptions = {}) {
       .boolean()
       .optional()
       .describe(
-        "Sandboxes are saved by default: files kept through pauses and the time limit, deleted after 72 hours unused (take a snapshot to keep them longer). true = a throwaway sandbox, deleted when it stops or when this server exits",
+        "Sandboxes are saved by default: files kept through pauses and the time limit, kept until you delete the sandbox on a paid plan, deleted after 7 days unused on Free (a snapshot keeps them longer). true = a throwaway sandbox, deleted when it stops or when this server exits",
       ),
   };
   type CreateArgs = { [K in keyof typeof createShape]: z.infer<(typeof createShape)[K]> };
