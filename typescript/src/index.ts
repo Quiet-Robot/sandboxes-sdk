@@ -3223,3 +3223,31 @@ export type SandboxCheck = {
   /** The sandbox's image is too old for the check: nothing was checked. */
   skipped?: boolean;
 };
+
+/** One section of the docs that matched a search. */
+export interface DocsHit {
+  title: string;
+  product: string;
+  heading: string;
+  url: string;
+  /** The page as Markdown: read it whole. */
+  markdown: string;
+  snippet: string;
+}
+
+/**
+ * Searches the Quiet Robot docs; needs no API key. `product` is sandboxes, runners, playground,
+ * kip, sithu or insights. The index of every page is https://www.quietrobot.ai/docs/llms.txt.
+ */
+export async function searchDocs(
+  query: string,
+  opts: { product?: string; limit?: number; site?: string; fetch?: typeof fetch } = {},
+): Promise<{ query: string; count: number; results: DocsHit[]; didYouMean?: string }> {
+  const u = new URL("/api/docs/search", opts.site ?? "https://www.quietrobot.ai");
+  u.searchParams.set("q", query);
+  if (opts.product && opts.product !== "all") u.searchParams.set("product", opts.product);
+  if (opts.limit) u.searchParams.set("limit", String(opts.limit));
+  const r = await (opts.fetch ?? fetch)(u, { headers: { accept: "application/json" } });
+  if (!r.ok) throw new Error(`docs search answered ${r.status}`);
+  return (await r.json()) as { query: string; count: number; results: DocsHit[]; didYouMean?: string };
+}

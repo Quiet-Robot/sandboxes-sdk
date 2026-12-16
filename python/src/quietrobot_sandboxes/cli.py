@@ -42,6 +42,7 @@ from typing import Any, List, Optional
 
 from . import __version__
 from . import _cli_account
+from .docs import search_docs
 from .client import Channels, CommandDeniedError, Sandbox, Sandboxes, SandboxesError
 
 
@@ -951,6 +952,16 @@ def cmd_learn(qr: Sandboxes, a: argparse.Namespace) -> int:
         _print(a, sbx.apply_learned_egress(a.allow or None), f"{sbx.id}: now allows only what it reached")
     else:
         _print(a, sbx.stop_learning_egress(), f"{sbx.id}: old rules back")
+    return 0
+
+
+def cmd_docs(qr: Optional[Sandboxes], a: argparse.Namespace) -> int:
+    """Search the docs. Needs no key."""
+    r = search_docs(" ".join(a.query), product=a.product, limit=a.limit)
+    text = "\n\n".join(
+        f"{h['title']}{': ' + h['heading'] if h['heading'] else ''}\n  {h['markdown']}\n  {h['snippet']}" for h in r["results"]
+    ) or (f"Nothing found. Did you mean: {r['didYouMean']}?" if r.get("didYouMean") else "Nothing found. The index is https://www.quietrobot.ai/docs/llms.txt")
+    _print(a, r, text)
     return 0
 
 
@@ -1870,6 +1881,10 @@ def parser() -> argparse.ArgumentParser:
     le.add_argument("id")
     le.add_argument("action", choices=["start", "show", "apply", "stop"])
     le.add_argument("--allow", action="append", metavar="HOST", help="with apply: allow only these (default: everything seen)")
+    dc = add("docs", cmd_docs, "search the docs (no key needed); each answer links its Markdown page")
+    dc.add_argument("query", nargs="+", help="what you want to know, in plain words")
+    dc.add_argument("--product", choices=["sandboxes", "runners", "playground", "kip", "sithu", "insights"], help="only this product's docs")
+    dc.add_argument("--limit", type=int, default=6, help="how many sections (default 6)")
     sc = add("spend-cap", cmd_spend_cap, "cap what a sandbox may spend (an API key may only lower it)")
     sc.add_argument("id")
     sc.add_argument("dollars", help="a dollar amount, or none")
@@ -1895,6 +1910,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         if getattr(a, "account", None):
             return a.account(a)
         # Inside a sandbox started with channels: no key, the sandbox's own address.
+        if getattr(a, "fn", None) is cmd_docs:
+            return a.fn(None, a)
         if getattr(a, "fn", None) is cmd_channels and os.environ.get("QR_CHANNELS_URL") and not (a.api_key or os.environ.get("QR_API_KEY")):
             return a.fn(None, a)
         qr = Sandboxes(api_key=a.api_key, base_url=a.base_url)

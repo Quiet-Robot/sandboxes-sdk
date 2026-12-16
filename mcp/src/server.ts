@@ -13,6 +13,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { type ActionRule, CommandDeniedError, type Execution, type FlowDocument, type Run, Sandbox, Sandboxes, SandboxesError } from "@quietrobot/sandboxes";
 import { z } from "zod";
+import { DOCS_PRODUCTS, DOCS_SITE, INTENTS, matchIntents, searchDocs } from "./docs.js";
 
 export const VERSION = "0.5.1";
 const MAX = 30_000;
@@ -1783,6 +1784,57 @@ export function createServer(opts: ServerOptions = {}) {
       } catch (e) {
         return failure(e);
       }
+    },
+  );
+
+  // Docs for the agent itself: search them, or say a goal and get the way to it. No sandbox needed.
+  server.registerTool(
+    "search_docs",
+    {
+      title: "Search the Quiet Robot docs",
+      description:
+        "Searches the developer docs (Sandboxes, GitHub runners, Agent Playground, Kip, Sithu) and the guides, and returns the best sections with their text and a link to each page's Markdown. " +
+        `Use it before guessing at an option, an endpoint or a limit. Every page is also at its address plus .md; the index is ${DOCS_SITE}/docs/llms.txt.`,
+      inputSchema: {
+        query: z.string().min(2).max(300).describe("What you want to know, in plain words, like 'pause a sandbox when idle'"),
+        product: z.enum(["all", ...DOCS_PRODUCTS]).optional().describe("Narrow to one product (default all)"),
+        limit: z.number().int().min(1).max(20).optional().describe("How many sections (default 6)"),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async (a) => {
+      try {
+        const r = await searchDocs(a.query, { product: a.product, limit: a.limit ?? 6 });
+        if (!r.results.length) return json({ query: a.query, results: [], ...(r.didYouMean ? { didYouMean: r.didYouMean } : {}), hint: `Nothing matched. Try other words, or read the index: ${DOCS_SITE}/docs/llms.txt` });
+        return json(r);
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "intent",
+    {
+      title: "Say your goal, get the way to it",
+      description:
+        "Tell it what you are trying to do, in plain words ('run my tests on every push', 'keep an agent from touching the internet', 'what did the agent do'). " +
+        "It answers with the tools to call and in what order, an example call, the matching qr command and the docs pages to read, plus the best docs sections for anything the catalog doesn't cover. " +
+        "Use it first when you are not sure which tool fits.",
+      inputSchema: { goal: z.string().min(3).max(500).describe("The goal in your own words") },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async (a) => {
+      const ways = matchIntents(a.goal).map((i) => ({ goal: i.title, tools: i.tools, steps: i.steps, example: i.example, cli: i.cli, docs: i.docs }));
+      let docs: unknown = undefined;
+      try {
+        const r = await searchDocs(a.goal, { limit: ways.length ? 3 : 6 });
+        docs = r.results.map((h) => ({ title: h.title, section: h.heading, markdown: h.markdown, snippet: h.snippet }));
+      } catch {
+        // The docs site being unreachable never hides the catalog's answer.
+      }
+      if (!ways.length && !docs) return text(`No match for that goal here. Browse the tools (${INTENTS.length} common goals are covered) or read ${DOCS_SITE}/docs/llms.txt.`, true);
+      return json({ goal: a.goal, ways, ...(docs ? { docs } : {}), note: ways.length ? "Tools run under your organization's policy; a held command waits for a person." : "No catalog match; these are the best docs sections." });
     },
   );
 

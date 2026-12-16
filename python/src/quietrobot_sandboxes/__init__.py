@@ -2,6 +2,7 @@
 
 __version__ = "0.5.1"
 
+from .docs import search_docs
 from .client import (
     Channels,
     CommandDeniedError,
@@ -34,5 +35,6 @@ __all__ = [
     "SandboxesError",
     "CommandDeniedError",
     "verify_webhook",
+    "search_docs",
     "__version__",
 ]
