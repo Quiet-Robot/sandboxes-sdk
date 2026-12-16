@@ -258,3 +258,11 @@ def test_request_purchase() -> None:
         ("POST", "/sandboxes/sbx_1/browser-purchase/pur_1/cancel", {}),
         ("PUT", "/sandboxes/sbx_1/browser-budget", {"limitCents": 5000, "autoUnderCents": 1500, "merchants": ["shop.example.com"], "otherMerchants": "ask"}),
     ]
+
+
+def test_fill_card() -> None:
+    qr, calls = client()
+    qr.request = lambda m, p, b=None, **_: (calls.append((m, p, b)), {"id": "sbx_1", "status": "running"})[1]  # type: ignore[method-assign]
+    sbx = qr.get("sbx_1")
+    sbx.fill_card("privacy", "tok_1", sites=["shop.example.com"])
+    assert calls[-1] == ("POST", "/sandboxes/sbx_1/browser-fill-card", {"secret": "privacy", "card": "tok_1", "submit": False, "sites": ["shop.example.com"]})

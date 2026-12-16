@@ -2292,6 +2292,16 @@ class Sandbox:
         call again on the next page when a site asks for them one at a time."""
         return self._client.request("POST", f"/sandboxes/{_q(self.id)}/browser-fill", {"login": login, "submit": submit})
 
+    def fill_card(self, secret: str, card: str, sites: Optional[List[str]] = None, submit: bool = False) -> Json:
+        """Types a Privacy card (its token, with a saved key that has spending rules) into the
+        checkout page open in this sandbox's browser. Your code never receives the number. Returns
+        {"filled", "host", "last4", "submitted"}. The key's rules decide first: a held fill raises
+        409 approval_required, a refused one 403 spend_blocked."""
+        body: Dict[str, Any] = {"secret": secret, "card": card, "submit": submit}
+        if sites:
+            body["sites"] = sites
+        return self._client.request("POST", f"/sandboxes/{_q(self.id)}/browser-fill-card", body)
+
     def ask_for_help(self, reason: str = "captcha", message: Optional[str] = None, url: Optional[str] = None, wait_sec: float = 1800) -> Json:
         """Asks a person for help with this sandbox's browser: a CAPTCHA ("captcha"), a
         sign-in step ("sign_in"), a bank or text-message code ("code") or anything only a person should do ("other"). The people

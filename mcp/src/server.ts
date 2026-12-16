@@ -1071,6 +1071,30 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "fill_card",
+    {
+      title: "Type a card into the checkout page",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      description:
+        "Types a Privacy card's number, expiry and security code into the checkout page open in the sandbox's Quiet Robot Agent Browser, so you can pay without ever seeing the number. The saved Privacy key's spending rules decide first: a small card goes, a bigger one waits for a person (approval_required: send the same call again after they approve), an unlimited or too large one is refused. It types only into an https page (sites narrows it to given hosts) and shows the fields as dots. Open the payment step first (no_card_fields otherwise).",
+      inputSchema: {
+        sandboxId: sid,
+        secret: z.string().describe("The saved Privacy key's name"),
+        card: z.string().describe("The card's token"),
+        sites: z.array(z.string()).optional().describe("Only type into a page on one of these hosts"),
+        submit: z.boolean().optional().describe("Press Enter after the last field (default false)"),
+      },
+    },
+    async (a) => {
+      try {
+        return json(await (await sandbox(a.sandboxId)).fillCard(a.secret, a.card, { ...(a.sites ? { sites: a.sites } : {}), ...(a.submit === undefined ? {} : { submit: a.submit }) }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "ask_for_help",
     {
       title: "Ask a person for help with the browser",

@@ -3241,6 +3241,15 @@ export class Sandbox {
    * once a person approves it, call again with that executionId.
    */
   /**
+   * Types a Privacy card (by its token, with a saved key that has spending rules) into the checkout page
+   * open in this sandbox's browser. Your code never receives the number: only which fields were filled and
+   * the card's last four. The key's rules decide first (a held fill throws 409 approval_required).
+   */
+  async fillCard(secret: string, card: string, opts: { sites?: string[]; submit?: boolean } = {}): Promise<{ filled: string[]; host: string | null; last4: string; submitted: boolean }> {
+    return this.client.request("POST", this.path("/browser-fill-card"), { secret, card, ...opts });
+  }
+
+  /**
    * Types a saved login's username, password and current two-step code into
    * this sandbox's Quiet Robot Agent Browser, on an https page of the login's
    * sites only (409 wrong_site otherwise). Your code never receives the values.

@@ -2,6 +2,11 @@
 
 Every package in this repository ships at one version (see [RELEASING.md](RELEASING.md)).
 
+## Unreleased
+
+- Type a Privacy card into a checkout page without seeing the number: `sandbox.fillCard(secret, card)` /
+  `sandbox.fill_card`, `qr fill-card`, MCP tool `fill_card`. The saved key's spending rules decide first.
+
 ## 0.5.1
 
 - Help text and docs say how long saved sandboxes are kept: never deleted on a paid plan (until you delete them),

@@ -916,6 +916,13 @@ def cmd_fill(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_fill_card(qr: Sandboxes, a: argparse.Namespace) -> int:
+    """Types a Privacy card into the checkout page in a sandbox's browser; the number is never shown."""
+    r = qr.get(a.id).fill_card(a.secret, a.card, sites=a.site or None, submit=a.submit)
+    _print(a, r, f"typed {', '.join(r.get('filled') or []) or 'nothing'} (card ending {r.get('last4')}) on {r.get('host')}")
+    return 0
+
+
 def cmd_ask_help(qr: Sandboxes, a: argparse.Namespace) -> int:
     """Asks a person to solve a CAPTCHA or sign-in step in a sandbox's browser, and waits."""
     r = qr.get(a.id).ask_for_help(a.reason, message=a.message, url=a.url, wait_sec=0 if a.no_wait else a.wait)
@@ -1852,6 +1859,13 @@ def parser() -> argparse.ArgumentParser:
     fl.add_argument("id", help="the sandbox")
     fl.add_argument("login", help="the saved login")
     fl.add_argument("--no-submit", action="store_true", help="don't press Enter after the last field")
+
+    fc = add("fill-card", cmd_fill_card, "type a Privacy card into the checkout page in a sandbox's browser (the number is never shown)")
+    fc.add_argument("id", help="the sandbox whose browser has the checkout page open")
+    fc.add_argument("secret", help="the saved Privacy key")
+    fc.add_argument("card", help="the card's token")
+    fc.add_argument("--site", action="append", help="only type into a page on this host (repeatable)")
+    fc.add_argument("--submit", action="store_true", help="press Enter after the last field")
 
     ah = add("ask-help", cmd_ask_help, "ask a person to solve a CAPTCHA or sign-in step in a sandbox's browser, and wait")
     ah.add_argument("id", help="the sandbox")
