@@ -880,10 +880,15 @@ def cmd_logins(qr: Sandboxes, a: argparse.Namespace) -> int:
         if from_1p is not None:
             from . import _onepassword
 
+            # Validate CLI args before any network call, then verify the saved
+            # login exists before invoking `op` (so typos don't trigger Touch ID).
+            clean_item = _onepassword.validate_op_arg(from_1p, "1Password item")
+            clean_vault = _onepassword.validate_op_arg(op_vault, "1Password vault") if op_vault is not None else None
+            qr.get_browser_login(a.name)
             try:
                 creds = _onepassword.read_op_login(
-                    from_1p,
-                    op_vault,
+                    clean_item,
+                    clean_vault,
                     allow_ambiguous_username=a.username is not None,
                 )
             except RuntimeError as err:

@@ -9,8 +9,11 @@ files, or terminal output.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from typing import Callable, Dict, List, Optional
+
+_ANSI_CSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
 def _has_control_chars(value: str) -> bool:
@@ -53,7 +56,8 @@ def extract_login_credentials(
     fallback_users: List[str] = []
     primary_passwords: List[str] = []
     fallback_passwords: List[str] = []
-    totp_keys: List[str] = []
+    primary_otps: List[str] = []
+    fallback_otps: List[str] = []
 
     for entry in data["fields"]:
         if not isinstance(entry, dict):
@@ -68,8 +72,11 @@ def extract_login_credentials(
         fid = str(entry.get("id") or "").lower()
         label = str(entry.get("label") or "").strip().lower()
 
-        if ftype in ("OTP", "TOTP") or fid == "totp" or raw_val.strip().lower().startswith("otpauth://"):
-            totp_keys.append(raw_val.strip())
+        if ftype in ("OTP", "TOTP") or fid == "totp":
+            primary_otps.append(raw_val.strip())
+            continue
+        if raw_val.strip().lower().startswith("otpauth://"):
+            fallback_otps.append(raw_val.strip())
             continue
 
         if purpose == "USERNAME":
@@ -85,8 +92,8 @@ def extract_login_credentials(
             fallback_passwords.append(raw_val)
 
     users = _distinct(primary_users or fallback_users)
-    passwords = _distinct(primary_passwords + fallback_passwords)
-    totps = _distinct(totp_keys)
+    passwords = _distinct(primary_passwords or fallback_passwords)
+    totps = _distinct(primary_otps or fallback_otps)
 
     if len(users) > 1 and not allow_ambiguous_username:
         raise ValueError(
@@ -113,7 +120,8 @@ def extract_login_credentials(
 def _clean_stderr_reason(stderr: Optional[str], returncode: int) -> str:
     cleaned_lines: List[str] = []
     for raw_line in (stderr or "").splitlines():
-        stripped = "".join(ch for ch in raw_line.strip() if ord(ch) >= 32 and ch != "\x7f")
+        no_ansi = _ANSI_CSI_RE.sub("", raw_line)
+        stripped = "".join(ch for ch in no_ansi.strip() if ord(ch) >= 32 and ch != "\x7f")
         if stripped:
             cleaned_lines.append(stripped)
         if len(cleaned_lines) >= 4:
@@ -162,7 +170,7 @@ def read_op_login(
     if res.returncode != 0:
         reason = _clean_stderr_reason(stderr_text, res.returncode)
         lowered = reason.lower()
-        if "unknown flag" in lowered or "not a valid subcommand" in lowered:
+        if "unknown flag" in lowered or "not a valid subcommand" in lowered or "unknown command" in lowered:
             raise RuntimeError("1Password CLI v2 is required (`op --version` must be 2.x).")
         raise RuntimeError(f"1Password CLI couldn't read {clean_item!r}: {reason}")
 

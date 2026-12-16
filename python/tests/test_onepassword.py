@@ -23,13 +23,39 @@ class VaultApi:
     """Minimal local API standing in for `PUT /api/v1/browser-logins/<name>/credentials`."""
 
     def __init__(self) -> None:
+        self.gets: List[str] = []
         self.puts: List[Dict[str, Any]] = []
         self.deletes: List[str] = []
+        self.known_logins = {"acme-crm"}
         api = self
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args: Any) -> None:
                 pass
+
+            def do_GET(self) -> None:
+                if self.headers.get("Authorization") != "Bearer qr_test":
+                    self._reply(401, {"error": {"code": "unauthorized", "message": "Invalid API key"}})
+                    return
+                parts = urllib.parse.urlsplit(self.path).path.removeprefix("/api/v1").split("/")
+                if len(parts) == 3 and parts[1] == "browser-logins":
+                    login_name = urllib.parse.unquote(parts[2])
+                    api.gets.append(login_name)
+                    if login_name in api.known_logins:
+                        self._reply(
+                            200,
+                            {
+                                "id": "bl_1",
+                                "name": login_name,
+                                "sites": ["app.acme.com"],
+                                "signedIn": False,
+                                "vault": {"username": None, "hasPassword": False, "hasTwoStep": False, "fills": 0},
+                            },
+                        )
+                        return
+                    self._reply(404, {"error": {"code": "not_found", "message": f"No saved login {login_name}"}})
+                    return
+                self._reply(404, {"error": {"code": "not_found", "message": self.path}})
 
             def do_DELETE(self) -> None:
                 if self.headers.get("Authorization") != "Bearer qr_test":
@@ -176,7 +202,8 @@ def test_extract_login_credentials_fails_closed_on_ambiguous_missing_or_malforme
         _onepassword.extract_login_credentials(dup_pw)
 
     # Built-in LOGIN password + custom concealed "password" field must also fail closed.
-    mixed_dup_pw = json.dumps(
+    # Primary PURPOSE=PASSWORD wins over a secondary concealed field labeled "password" in another section.
+    mixed_primary_pw = json.dumps(
         {
             "fields": [
                 {"id": "password", "type": "CONCEALED", "purpose": "PASSWORD", "label": "password", "value": SECRET_PW},
@@ -184,8 +211,39 @@ def test_extract_login_credentials_fails_closed_on_ambiguous_missing_or_malforme
             ]
         }
     )
+    assert _onepassword.extract_login_credentials(mixed_primary_pw) == {
+        "username": None,
+        "password": SECRET_PW,
+        "totp_secret": None,
+    }
+
+    # Two fallback password fields with no primary still fail closed.
+    dup_fallback_pw = json.dumps(
+        {
+            "fields": [
+                {"id": "custom_1", "type": "CONCEALED", "label": "password", "value": SECRET_PW},
+                {"id": "custom_2", "type": "CONCEALED", "label": "password", "value": "secondary-custom-secret"},
+            ]
+        }
+    )
     with pytest.raises(ValueError, match="multiple password fields"):
-        _onepassword.extract_login_credentials(mixed_dup_pw)
+        _onepassword.extract_login_credentials(dup_fallback_pw)
+
+    # Primary OTP field wins over a custom backup STRING field containing an otpauth:// URI.
+    mixed_primary_otp = json.dumps(
+        {
+            "fields": [
+                {"id": "password", "type": "CONCEALED", "purpose": "PASSWORD", "value": SECRET_PW},
+                {"id": "otp_1", "type": "OTP", "value": SECRET_URI},
+                {"id": "backup_uri", "type": "STRING", "label": "backup", "value": "otpauth://totp/Backup?" + "sec" + "ret=AAAAAAAAAAAAAAAA"},
+            ]
+        }
+    )
+    assert _onepassword.extract_login_credentials(mixed_primary_otp) == {
+        "username": None,
+        "password": SECRET_PW,
+        "totp_secret": SECRET_URI,
+    }
 
     # Ambiguous fallback username + email fields fail closed unless --username overrides.
     ambiguous_users = json.dumps(
@@ -374,13 +432,43 @@ def test_qr_logins_vault_option_conflicts_and_op_runtime_errors(
     assert "couldn't read 'Acme CRM'" in captured.err
     assert SECRET_PW not in captured.out + captured.err
 
-    # Legacy `op` v1 unknown flag -> explicit v2 upgrade guidance.
+    # Legacy `op` v1 unknown flag or Cobra `unknown command "item"` -> explicit v2 upgrade guidance.
     def op_v1(cmd: List[str], **kwargs: Any) -> subprocess.CompletedProcess:
         return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="unknown flag: --format\n")
 
     monkeypatch.setattr(subprocess, "run", op_v1)
     assert main(["logins", "vault", "acme-crm", "--from-1password", "Acme CRM"]) == 1
     assert "1Password CLI v2 is required" in capsys.readouterr().err
+
+    def op_v1_cobra(cmd: List[str], **kwargs: Any) -> subprocess.CompletedProcess:
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr='Error: unknown command "item" for "op"\n')
+
+    monkeypatch.setattr(subprocess, "run", op_v1_cobra)
+    assert main(["logins", "vault", "acme-crm", "--from-1password", "Acme CRM"]) == 1
+    assert "1Password CLI v2 is required" in capsys.readouterr().err
+
+    # ANSI CSI color escapes in stderr are stripped cleanly.
+    def op_ansi_err(cmd: List[str], **kwargs: Any) -> subprocess.CompletedProcess:
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="\x1b[31m[ERROR]\x1b[0m item missing\n")
+
+    monkeypatch.setattr(subprocess, "run", op_ansi_err)
+    assert main(["logins", "vault", "acme-crm", "--from-1password", "Acme CRM"]) == 1
+    ansi_err = capsys.readouterr().err
+    assert "[ERROR] item missing" in ansi_err
+    assert "[31m" not in ansi_err and "[0m" not in ansi_err
+
+    # Unknown saved login fails on API lookup before invoking `op` (avoids wasted Touch ID prompt).
+    op_called = False
+
+    def should_not_run(cmd: List[str], **kwargs: Any) -> subprocess.CompletedProcess:
+        nonlocal op_called
+        op_called = True
+        raise AssertionError("op should not run for a missing login")
+
+    monkeypatch.setattr(subprocess, "run", should_not_run)
+    assert main(["logins", "vault", "no-such-login", "--from-1password", "Acme CRM"]) == 1
+    assert op_called is False
+    assert "No saved login no-such-login" in capsys.readouterr().err
 
     # Multi-line `op` duplicate-item error preserves the candidate item IDs from lines 2..3.
     def op_dup(cmd: List[str], **kwargs: Any) -> subprocess.CompletedProcess:
