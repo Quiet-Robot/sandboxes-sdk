@@ -1,6 +1,7 @@
-# Builds the TypeScript SDK, the MCP server, the adapters, the Python SDK and the qr CLI on every pull
-# request and every push to main, the same way a release does, so a release
-# never finds a broken build. Publishes nothing.
+# Builds the TypeScript SDK, the MCP server, the adapters, the Python SDK and
+# the qr CLI on every pull request and every push to main, the same way a
+# release does, so a release never finds a broken build. Rejects direct branch
+# pull requests other than copybara/sandboxes-sdk. Publishes nothing.
 name: Check
 
 on:
@@ -17,6 +18,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Direct pull requests use the export branch
+        if: >-
+          github.repository == 'Quiet-Robot/sandboxes-sdk' &&
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == 'Quiet-Robot/sandboxes-sdk' &&
+          github.head_ref != 'copybara/sandboxes-sdk'
+        run: |
+          echo "::error::Quiet-Robot/sandboxes-sdk is published by export: pull requests from branches pushed directly to this repository are not merged here (except copybara/sandboxes-sdk). Make the change in the repository this one is exported from and run the export, or open community pull requests from a fork."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Versions and default address agree
         run: scripts/check-sdk-release.sh
@@ -72,6 +82,8 @@ jobs:
           python -m twine check --strict dist-ma/*
           /tmp/qr-venv/bin/pip install --quiet dist-ma/*.whl pytest
           /tmp/qr-venv/bin/python -m pytest -q managed-agents/tests
+      - name: Cross-chain scanner chain tests
+        run: python -m unittest discover -s examples/cross-chain-arb-scanner -p "test_chain.py" -v
       - name: n8n nodes lint, build and pass their tests
         working-directory: n8n
         run: |
