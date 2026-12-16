@@ -295,7 +295,7 @@ if (job) {
 - Held commands: `qr.approvals.list()` lists what's waiting for a person. Only a
   person signed in to the dashboard can approve or deny.
 - Saved by default: a sandbox keeps its files through pauses and its time
-  limit, and is deleted 72 hours after its last use. Pass `ephemeral: true`
+  limit, and on a paid plan is kept until you delete it (on Free it is deleted 7 days after its last use). Pass `ephemeral: true`
   for a throwaway one that is deleted when it stops. Take a snapshot to keep
   files longer.
 - Account: `qr.snapshots()`, `qr.deleteSnapshot(id)`, `qr.reservations()`,

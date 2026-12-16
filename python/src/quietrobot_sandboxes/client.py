@@ -1081,8 +1081,9 @@ class Sandboxes:
         command or file call wakes it again.
 
         Sandboxes are saved by default: the files are kept through pauses,
-        the time limit and a lost host, and the sandbox is deleted 72 hours
-        after its last use (take a snapshot to keep files longer). A saved
+        the time limit and a lost host. On a paid plan the sandbox is kept until
+        you delete it; on Free it is deleted 7 days after its last use (take a
+        snapshot to keep files longer). A saved
         sandbox's name works as its id. ephemeral=True makes a throwaway one,
         deleted when it stops; durable=True insists on saved (an error if it
         can't be). if_exists ("error" or "return") says what happens when a
