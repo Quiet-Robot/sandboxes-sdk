@@ -25,7 +25,7 @@ jobs:
           github.event.pull_request.head.repo.full_name == 'Quiet-Robot/sandboxes-sdk' &&
           github.head_ref != 'copybara/sandboxes-sdk'
         run: |
-          echo "::error::Quiet-Robot/sandboxes-sdk is published by export: pull requests from branches pushed directly to this repository are not merged here (except copybara/sandboxes-sdk). Make the change in the repository this one is exported from and run the export, or open community pull requests from a fork."
+          echo "::error title=Published by export::Quiet-Robot/sandboxes-sdk is published by export: pull requests from branches pushed directly to this repository are not merged here (except copybara/sandboxes-sdk). Make the change in the source repository's sandboxes-sdk/ folder, run make sandboxes-sdk-export, and fast-forward the export pull request with git merge-pr (see CONTRIBUTING.md), or open community pull requests from a fork."
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Versions and default address agree
