@@ -84,6 +84,8 @@ jobs:
           /tmp/qr-venv/bin/python -m pytest -q managed-agents/tests
       - name: Cross-chain scanner chain tests
         run: python -m unittest discover -s examples/cross-chain-arb-scanner -p "test_chain.py" -v
+      - name: Browser agent template tests pass
+        run: python -m unittest discover -s templates/browser-agent/tests -v
       - name: n8n nodes lint, build and pass their tests
         working-directory: n8n
         run: |
