@@ -15,7 +15,7 @@ function fake() {
     const path = new URL(url).pathname.replace(/^\/api\/v1/, "");
     const method = init.method ?? "GET";
     const body = init.body ? JSON.parse(init.body) : undefined;
-    calls.push({ method, path, body });
+    calls.push({ method, path, body, key: init.headers?.["Idempotency-Key"] });
     if (path === "/sandboxes/batch" && body.count > 10) return json(429, { error: { code: "rate_limited", message: "Too many creates" } }, { "retry-after": "20" });
     if (path === "/sandboxes/batch")
       return json(201, {
@@ -101,4 +101,14 @@ test("create_sandbox still sends what it did", async () => {
   assert.deepEqual(sent.egress, { mode: "allowlist", allow: ["pypi.org"] });
   assert.equal(sent.timeoutSec, 1800);
   assert.equal(sent.metadata.startedBy, "mcp");
+});
+
+test("idempotencyKey on create_sandboxes goes out as the Idempotency-Key header", async () => {
+  const api = fake();
+  const c = await connect(api);
+  await call(c, "create_sandboxes", { count: 2, idempotencyKey: "k-mcp" });
+  const sent = api.calls.find((x) => x.path === "/sandboxes/batch");
+  assert.equal(sent.key, "k-mcp");
+  assert.equal(sent.body.idempotencyKey, undefined);
+  assert.equal(sent.body.sandbox.idempotencyKey, undefined);
 });

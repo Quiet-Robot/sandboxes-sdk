@@ -167,6 +167,10 @@ def test_cli_create_count_and_rm(monkeypatch: pytest.MonkeyPatch, capsys: pytest
     assert cli.main(["create", "--count", "2", "--disk-gb", "16"]) == 0
     capsys.readouterr()
     assert _FakeClient.calls[0][2]["disk_gb"] == 16
+    _FakeClient.calls = []
+    assert cli.main(["create", "--count", "2", "--idempotency-key", "k-1"]) == 0
+    capsys.readouterr()
+    assert _FakeClient.calls[0][2]["idempotency_key"] == "k-1"
 
     assert cli.main(["rm", "--meta", "batch=b1"]) == 0
     assert capsys.readouterr().out.split() == ["sbx_1", "sbx_2"]

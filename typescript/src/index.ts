@@ -506,7 +506,16 @@ export interface CodeRun {
   execution: Execution;
 }
 
+/** The Idempotency-Key header for a call, when the caller gave a key. */
+const idemHeader = (key?: string): Record<string, string> | undefined => (key ? { "Idempotency-Key": key } : undefined);
+
 export interface CreateOptions {
+  /**
+   * A key you make up (a UUID is good) so a retry after a timeout is safe: if the first call succeeded, a retry
+   * with the same key gets that answer back instead of starting a second sandbox. Kept 24 hours.
+   * Not sent in the request body.
+   */
+  idempotencyKey?: string;
   name?: string;
   /** One of ours ("base" by default, or "code-interpreter", "browser", ...) or the name of one you built. */
   template?: OfficialTemplate | (string & {});
@@ -667,6 +676,8 @@ export interface ApprovalOptions {
 }
 
 export interface ExecOptions extends ApprovalOptions {
+  /** A key you make up so a retry after a timeout gets the first answer back instead of running the command twice. Ignored when output streams. */
+  idempotencyKey?: string;
   cwd?: string;
   env?: Record<string, string>;
   /** Default 60 s. Up to 5 minutes for a plain run, up to an hour when output streams. */
@@ -1930,13 +1941,14 @@ export class Sandboxes {
   }
 
   /** @internal */
-  async request<T>(method: string, path: string, body?: unknown, raw = false, contentType?: string): Promise<T> {
+  async request<T>(method: string, path: string, body?: unknown, raw = false, contentType?: string, headers?: Record<string, string>): Promise<T> {
     const isBytes = body instanceof Uint8Array || body instanceof ArrayBuffer || typeof body === "string";
     const res = await this.f(this.base + path, {
       method,
       headers: {
         Authorization: `Bearer ${this.apiKey}`,
         ...USER_AGENT,
+        ...headers,
         ...(contentType ? { "Content-Type": contentType } : body !== undefined && !isBytes ? { "Content-Type": "application/json" } : {}),
       },
       body: body === undefined ? undefined : isBytes ? (body as BodyInit) : JSON.stringify(body),
@@ -2330,7 +2342,8 @@ export class Sandboxes {
   };
 
   async create(opts: CreateOptions = {}): Promise<Sandbox> {
-    return new Sandbox(this, await this.request<SandboxInfo>("POST", "/sandboxes", opts));
+    const { idempotencyKey, ...body } = opts;
+    return new Sandbox(this, await this.request<SandboxInfo>("POST", "/sandboxes", body, false, undefined, idemHeader(idempotencyKey)));
   }
 
   /** A sandbox by id, or by name for a saved one. */
@@ -2363,7 +2376,8 @@ export class Sandboxes {
    */
   async createMany(count: number, opts: Omit<CreateOptions, "run"> = {}): Promise<CreateManyResult> {
     if (opts && (opts as CreateOptions).run !== undefined) throw new Error("createMany: run isn't taken; start the sandboxes, then run the command in each");
-    const r = await this.request<{ sandboxes: SandboxInfo[]; failed?: BatchFailure[] }>("POST", "/sandboxes/batch", { count, sandbox: opts });
+    const { idempotencyKey, ...sandbox } = opts as CreateOptions;
+    const r = await this.request<{ sandboxes: SandboxInfo[]; failed?: BatchFailure[] }>("POST", "/sandboxes/batch", { count, sandbox }, false, undefined, idemHeader(idempotencyKey));
     return { sandboxes: r.sandboxes.map((s) => new Sandbox(this, s)), failed: r.failed ?? [] };
   }
 
@@ -2755,13 +2769,20 @@ export class Sandbox {
       if (p.execution.status !== "running") return p.execution;
       return p.wait(opts);
     }
-    const e = await this.client.request<Execution>("POST", this.path("/exec"), {
-      cmd,
-      cwd: homePath(opts.cwd),
-      env: opts.env,
-      timeoutMs: opts.timeoutMs,
-      stdin: opts.stdin,
-    });
+    const e = await this.client.request<Execution>(
+      "POST",
+      this.path("/exec"),
+      {
+        cmd,
+        cwd: homePath(opts.cwd),
+        env: opts.env,
+        timeoutMs: opts.timeoutMs,
+        stdin: opts.stdin,
+      },
+      false,
+      undefined,
+      idemHeader(opts.idempotencyKey),
+    );
     // "running" means the API answered before a long command finished; always wait for it.
     return this.client.settle(e, opts, "finished");
   }
@@ -2816,6 +2837,8 @@ export class Sandbox {
     // One command per cell: the cell runs straight away, and the kernel file
     // is copied in only when the sandbox doesn't have it yet. A cell that
     // raises exits 1, so the audit log counts it as failed.
+    // With an idempotencyKey the cell may run twice (a first run that finds no kernel, then the real one): each run
+    // gets its own key, or the second would replay the first's "no kernel" answer. The kernel copy needs none.
     let e = await this.exec(cell, { timeoutMs: 300_000, ...opts });
     if (e.status === "completed" && (e.stdout ?? "").trim() === NO_KERNEL) {
       await this.exec(`mkdir -p ~/.qr && echo '${KERNEL_B64}' | base64 -d > ${KERNEL}.tmp && mv ${KERNEL}.tmp ${KERNEL}`, {
@@ -2823,7 +2846,7 @@ export class Sandbox {
         approvalTimeoutMs: opts.approvalTimeoutMs,
         onPending: opts.onPending,
       });
-      e = await this.exec(cell, { timeoutMs: 300_000, ...opts });
+      e = await this.exec(cell, { timeoutMs: 300_000, ...opts, idempotencyKey: opts.idempotencyKey ? `${opts.idempotencyKey.slice(0, 240)}:cell-2` : undefined });
     }
     const line = (e.stdout ?? "").trim().split("\n").pop() ?? "";
     let r: Omit<CodeRun, "execution">;
@@ -3020,9 +3043,12 @@ export class Sandbox {
       memoryMb?: number;
       diskGb?: CreateOptions["diskGb"];
       egress?: CreateOptions["egress"];
+      /** A key you make up so a retry after a timeout gets the first answer back, not more copies. */
+      idempotencyKey?: string;
     } = {},
   ): Promise<{ snapshot: SnapshotInfo; sandboxes: Sandbox[]; errors: unknown[] }> {
-    const r = await this.client.request<{ snapshot: SnapshotInfo; sandboxes: SandboxInfo[]; errors: unknown[] }>("POST", this.path("/fork"), opts);
+    const { idempotencyKey, ...forkBody } = opts;
+    const r = await this.client.request<{ snapshot: SnapshotInfo; sandboxes: SandboxInfo[]; errors: unknown[] }>("POST", this.path("/fork"), forkBody, false, undefined, idemHeader(idempotencyKey));
     return { snapshot: r.snapshot, sandboxes: r.sandboxes.map((s) => new Sandbox(this.client, s)), errors: r.errors ?? [] };
   }
 

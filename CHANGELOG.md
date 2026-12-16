@@ -9,6 +9,12 @@ Every package in this repository ships at one version (see [RELEASING.md](RELEAS
 
 ## 0.5.0
 
+### Safe retries
+- `idempotencyKey` (TypeScript) and `idempotency_key` (Python) on `create`, `createMany` / `create_many`, `exec` and
+  `fork`: sent as the `Idempotency-Key` header, so a retry after a timeout gets the first answer back instead of a
+  second sandbox or a second command. `qr create --idempotency-key KEY`. The MCP tools `create_sandbox`,
+  `create_sandboxes` and `run_command` take `idempotencyKey`.
+
 ### Claude Managed Agents
 - New package `managed-agents-quietrobot` (`managed-agents/`): `QuietRobotWorker`, a worker for a Claude
   Managed Agents self-hosted environment. Claude's `bash`, `read`, `write`, `edit`, `glob` and `grep` run in a

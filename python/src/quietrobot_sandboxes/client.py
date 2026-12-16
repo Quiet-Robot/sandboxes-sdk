@@ -988,13 +988,17 @@ class Sandboxes:
             c.sock.settimeout(timeout)
 
     def request(
-        self, method: str, path: str, body: Any = None, raw: bool = False, keep_none: bool = False, timeout: Optional[float] = None, content_type: Optional[str] = None
+        self, method: str, path: str, body: Any = None, raw: bool = False, keep_none: bool = False, timeout: Optional[float] = None, content_type: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
     ) -> Any:
         """One API call. timeout (seconds) replaces the client's for this call only.
-        content_type sends a str body as is, with that type (flows as YAML)."""
+        content_type sends a str body as is, with that type (flows as YAML).
+        idempotency_key is sent as the Idempotency-Key header."""
         from . import __version__
 
         headers = {"Authorization": f"Bearer {self.api_key}", "User-Agent": f"quietrobot-sandboxes-python/{__version__}"}
+        if idempotency_key:
+            headers["Idempotency-Key"] = idempotency_key
         data: Optional[bytes] = None
         if content_type is not None and isinstance(body, str):
             data = body.encode()
@@ -1067,8 +1071,11 @@ class Sandboxes:
         volumes: Optional[List[Json]] = None,
         browser_login: Optional[str] = None,
         browser: Optional[Json] = None,
+        idempotency_key: Optional[str] = None,
     ) -> "Sandbox":
-        """Starts a sandbox. egress is {"mode": "deny"|"allowlist"|"open", "allow": [...], "deny": [...],
+        """Starts a sandbox. idempotency_key is a key you make up (a UUID is good) so a retry after a
+        timeout is safe: if the first call succeeded, the same key gets that answer back instead of a
+        second sandbox. Kept 24 hours. It is sent as a header, not in the body. egress is {"mode": "deny"|"allowlist"|"open", "allow": [...], "deny": [...],
         "lock": bool, "maxMode": ...}. Rules are domains, IP addresses or CIDR ranges with an optional
         port. Anything left out (mode, allow, deny, lock) comes from your organization's default network,
         set on the dashboard's Policies page (open internet for new organizations). The rules can later be widened with set_egress to anything your plan allows,
@@ -1119,7 +1126,8 @@ class Sandboxes:
         """
         o = dict(locals())
         del o["self"]
-        return Sandbox(self, self.request("POST", "/sandboxes", _create_body(o)))
+        key = o.pop("idempotency_key", None)
+        return Sandbox(self, self.request("POST", "/sandboxes", _create_body(o), idempotency_key=key))
 
     def get(self, sandbox_id: str) -> "Sandbox":
         """A sandbox by id, or by name for a saved one."""
@@ -1149,11 +1157,12 @@ class Sandboxes:
         """
         if "run" in options:
             raise TypeError("create_many: run isn't taken; start the sandboxes, then run the command in each")
-        unknown = sorted(set(options) - _CREATE_OPTIONS)
+        unknown = sorted(set(options) - _CREATE_OPTIONS - {"idempotency_key"})
         if unknown:
             raise TypeError(f"create_many: unknown option {unknown[0]!r}")
+        key = options.pop("idempotency_key", None)
         sandbox = {k: v for k, v in _create_body(options).items() if v is not None}
-        r = self.request("POST", "/sandboxes/batch", {"count": count, "sandbox": sandbox}, timeout=max(self.timeout, _BATCH_TIMEOUT))
+        r = self.request("POST", "/sandboxes/batch", {"count": count, "sandbox": sandbox}, timeout=max(self.timeout, _BATCH_TIMEOUT), idempotency_key=key)
         return {"sandboxes": [Sandbox(self, s) for s in r.get("sandboxes") or []], "failed": r.get("failed") or []}
 
     def destroy_many(self, ids: Optional[List[str]] = None, *, metadata: Optional[Dict[str, str]] = None) -> Json:
@@ -1849,8 +1858,11 @@ class Sandbox:
         wait_for_approval: bool = True,
         approval_timeout: float = 30 * 60,
         on_pending: Optional[Callable[[Json], None]] = None,
+        idempotency_key: Optional[str] = None,
     ) -> Json:
-        """Runs a shell command and returns the execution.
+        """Runs a shell command and returns the execution. idempotency_key (a key you make up) makes a
+        retry after a timeout get the first answer back instead of running the command twice; it is
+        ignored when output streams.
 
         If a policy rule holds it for approval, waits until a person decides
         (unless wait_for_approval is False). Raises CommandDeniedError if denied.
@@ -1868,6 +1880,7 @@ class Sandbox:
             "POST",
             f"/sandboxes/{_q(self.id)}/exec",
             {"cmd": cmd, "cwd": _home_path(cwd), "env": env, "timeoutMs": timeout_ms, "stdin": stdin},
+            idempotency_key=idempotency_key,
         )
         # "running" means the API answered before a long command finished; always wait for it.
         return self._client._settle(e, True, **approval)
@@ -1947,7 +1960,11 @@ class Sandbox:
 
             b64 = base64.b64encode(Path(__file__).with_name("_kernel.py").read_bytes()).decode()
             self.exec(f"mkdir -p ~/.qr && echo '{b64}' | base64 -d > {_KERNEL}.tmp && mv {_KERNEL}.tmp {_KERNEL}", **approval)
-            e = self.exec(cell, timeout_ms=timeout_ms, **exec_kwargs)
+            # Its own key: the same one would replay the first run's "no kernel" answer.
+            second = dict(exec_kwargs)
+            if second.get("idempotency_key"):
+                second["idempotency_key"] = f"{second['idempotency_key'][:240]}:cell-2"
+            e = self.exec(cell, timeout_ms=timeout_ms, **second)
         lines = (e.get("stdout") or "").strip().split("\n")
         try:
             r = json.loads(lines[-1])
@@ -1979,8 +1996,10 @@ class Sandbox:
         memory_mb: Optional[int] = None,
         disk_gb: Optional[int] = None,
         egress: Optional[Json] = None,
+        idempotency_key: Optional[str] = None,
     ) -> Json:
-        """Snapshots this sandbox (or uses snapshot_id) and starts up to 10 copies.
+        """Snapshots this sandbox (or uses snapshot_id) and starts up to 10 copies. idempotency_key: a key
+        you make up so a retry after a timeout gets the first answer back, not more copies.
         cpu_class, cpus, memory_mb and disk_gb give the copies a different size: this is how a
         sandbox is resized (fork, then destroy the original). egress replaces the network
         rules, for example wider than a locked original allows.
@@ -2000,6 +2019,7 @@ class Sandbox:
                 "diskGb": disk_gb,
                 "egress": egress,
             },
+            idempotency_key=idempotency_key,
         )
         r["sandboxes"] = [Sandbox(self._client, s) for s in r.get("sandboxes") or []]
         return r

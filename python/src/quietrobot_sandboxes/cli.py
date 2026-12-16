@@ -179,7 +179,9 @@ def _create_options(a: argparse.Namespace) -> dict:
         egress["deny"] = a.deny
     if a.lock is not None:
         egress["lock"] = a.lock
+    key = getattr(a, "idempotency_key", None)
     return dict(
+        **({"idempotency_key": key} if key else {}),
         name=a.name,
         template=a.template,
         cpu_class=a.cpu_class,
@@ -1527,6 +1529,11 @@ def parser() -> argparse.ArgumentParser:
 
     cr = add("create", cmd_create, "start a sandbox, or --count N of them in one call")
     create_args(cr)
+    cr.add_argument(
+        "--idempotency-key",
+        metavar="KEY",
+        help="a key you make up so retrying after a timeout returns the first answer instead of starting another sandbox (kept 24 hours)",
+    )
     cr.add_argument(
         "--count",
         type=int,

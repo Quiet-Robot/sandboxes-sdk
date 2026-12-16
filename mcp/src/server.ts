@@ -591,6 +591,11 @@ export function createServer(opts: ServerOptions = {}) {
   // What create_sandbox and create_sandboxes take, and the create options they make.
   const createShape = {
     name: z.string().optional(),
+    idempotencyKey: z
+      .string()
+      .max(255)
+      .optional()
+      .describe("A key you make up (a UUID is good) to make a retry safe: if the first call worked, the same key returns that answer instead of starting a second sandbox. Kept 24 hours. Use it when a call timed out and you are trying again"),
     template: z.string().optional().describe("base (default), or one of ours: minimal, code-interpreter, browser, desktop, coding-agent, fullstack-js, go, rust, postgres, github-runner, github-runner-slim, github-runner-full, agent-frameworks, documents, browser-agent, mcp-toolbox, reverse-engineering, docker (Docker Engine and Compose, already running), ubuntu (Ubuntu 24.04; the rest are Debian). Or one of your own by name or id (see list_templates). reverse-engineering (REA and Ghidra, to take apart a program safely) starts with only the AI providers' APIs allowed unless you pass egress"),
     cpus: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8), z.literal(16)]).optional().describe("vCPUs; the plan sets the maximum"),
     memoryMb: z.number().int().optional().describe("Memory in MB, a multiple of 256 from 1024 (default 2048; less is raised to 1024)"),
@@ -645,6 +650,7 @@ export function createServer(opts: ServerOptions = {}) {
   const createOptions = (a: CreateArgs) => ({
     ...defaults,
     name: a.name,
+    ...(a.idempotencyKey ? { idempotencyKey: a.idempotencyKey } : {}),
     template: a.template,
     cpus: a.cpus,
     memoryMb: a.memoryMb,
@@ -797,6 +803,7 @@ export function createServer(opts: ServerOptions = {}) {
         timeoutSeconds: z.number().int().min(1).max(3600).optional().describe("Default 60; over 300 streams the output"),
         background: z.boolean().optional().describe("Start it and return at once with an executionId"),
         stdin: z.string().optional().describe("Text sent to the command's stdin"),
+        idempotencyKey: z.string().max(255).optional().describe("A key you make up so a retry after a timeout returns the first answer instead of running the command again (not for background commands). Kept 24 hours"),
       },
     },
     async (a) => {
@@ -806,7 +813,7 @@ export function createServer(opts: ServerOptions = {}) {
           const p = await s.spawn(a.command, { cwd: a.cwd, stdin: a.stdin, timeoutMs: a.timeoutSeconds ? a.timeoutSeconds * 1000 : 0, waitForApproval: false });
           return json({ sandboxId: s.id, ...execView(p.execution), note: p.execution.status === "running" ? "Running in the background. Read its output with get_command." : undefined });
         }
-        const e = await s.exec(a.command, { cwd: a.cwd, stdin: a.stdin, timeoutMs: a.timeoutSeconds ? a.timeoutSeconds * 1000 : undefined, waitForApproval: false });
+        const e = await s.exec(a.command, { cwd: a.cwd, stdin: a.stdin, timeoutMs: a.timeoutSeconds ? a.timeoutSeconds * 1000 : undefined, waitForApproval: false, idempotencyKey: a.idempotencyKey });
         return json({ sandboxId: s.id, ...execView(e) });
       } catch (e) {
         return failure(e);
