@@ -1,0 +1,16 @@
+{
+  "chains": {
+    "11155111": {
+      "routers": [
+        "0xeE567Fe1712Faf6149d80dA1E6934E354124CfE3",
+        "0xfff9976782d46cc05630d1f6ebab18b2324d6b14",
+        "0x779877A7B0D9E8603169DdbD7836e478b4624789"
+      ],
+      "selectors": ["0x38ed1739", "0x095ea7b3"],
+      "max_value_wei": 0
+    }
+  },
+  "max_tx_per_day": 10,
+  "max_value_wei_per_day": 0,
+  "expires_at": null
+}
