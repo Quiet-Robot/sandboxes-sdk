@@ -11,7 +11,7 @@
  * server starts are destroyed when it exits, unless QR_MCP_KEEP=1.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { type ActionRule, CommandDeniedError, type Execution, type FlowDocument, type Run, Sandbox, Sandboxes, SandboxesError } from "@quietrobot/sandboxes";
+import { type ActionRule, CommandDeniedError, type SpendEvent, type SpendRules, type Execution, type FlowDocument, type Run, Sandbox, Sandboxes, SandboxesError } from "@quietrobot/sandboxes";
 import { z } from "zod";
 import { DOCS_PRODUCTS, DOCS_SITE, INTENTS, matchIntents, searchDocs } from "./docs.js";
 
@@ -1501,6 +1501,48 @@ export function createServer(opts: ServerOptions = {}) {
     async (a) => {
       try {
         return json(await qr().flows.testRules({ rules: a.rules as unknown as ActionRule[], call: a.call, ...(a.step ? { step: a.step } : {}) }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "test_spend_rules",
+    {
+      title: "Try spending rules for a card key",
+      description:
+        "A saved key for a card service (Privacy.com) can carry spending rules, worked out by code so the same call always gets the same answer: a card or charge at or under autoUnder is allowed, over blockOver is refused, anything between waits for a person; a new merchant is asked about or blocked (newMerchants); turning a card back on and handing out a card's number wait for a person. Amounts are cents (5000 is $50). " +
+        "This tries the rules on one thing without saving or sending anything, on every plan. Give rules {provider: \"privacy\", autoUnder?, blockOver?, newMerchants?: ask|block, knownMerchants?, cardTypes?, askToReveal?} and either event ({kind: card.create, amountCents, cardType} | {kind: card.raise, amountCents} | {kind: card.open} | {kind: card.reveal} | {kind: charge, amountCents, merchant}) or call ({method, path, body}: a call to api.privacy.com as the agent would make it, like POST /v1/cards {type: SINGLE_USE, spend_limit: 2500}). It answers allow, ask or block, with why. " +
+        "An agent can't change these rules or approve a hold: owners and admins set them on the Secrets page and decide holds on the Approvals page.",
+      inputSchema: {
+        rules: z.record(z.string(), z.unknown()).describe("The spending rules, as a secret's spend"),
+        event: z.record(z.string(), z.unknown()).optional().describe("One card action or charge"),
+        call: z.object({ method: z.string(), path: z.string(), body: z.unknown().optional() }).optional().describe("Or a call to Privacy's API"),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        return json(await qr().spend.test({ rules: a.rules as unknown as SpendRules, ...(a.event ? { event: a.event as unknown as SpendEvent } : {}), ...(a.call ? { call: a.call } : {}) }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "list_spend_holds",
+    {
+      title: "See card actions waiting for a person",
+      description:
+        "Lists the card actions and charges that the spending rules held for a person: making a card, raising a limit, turning a card back on, reading a card's number, or a charge at a new merchant. status: pending (default), approved, denied, used or expired. A held call is not sent. When a person approves it on the Approvals page, send the same call again within an hour and it goes through once. Only a person signed in to the dashboard can approve or deny, never an API key or an agent.",
+      inputSchema: { status: z.enum(["pending", "approved", "denied", "used", "expired"]).optional() },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      try {
+        return json({ holds: await qr().spend.holds(a.status ?? "pending") });
       } catch (e) {
         return failure(e);
       }

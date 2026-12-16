@@ -145,9 +145,32 @@ def cmd_secret_limits(qr: Sandboxes, a: argparse.Namespace) -> int:
         if budget:
             current = next((s for s in qr.secrets() if s["name"] == a.name), None)
             changes["budget"] = {**((current or {}).get("budget") or {}), **budget}
+    if getattr(a, "clear_spend", False):
+        changes["spend"] = None
+    elif getattr(a, "spend", None):
+        try:
+            changes["spend"] = json.loads(a.spend)
+        except ValueError:
+            raise SystemExit('qr: --spend must be JSON, like \'{"provider": "privacy", "autoUnder": 5000, "blockOver": 20000}\'')
     if not changes:
-        raise SystemExit("nothing to change: pass --rule, --per-run, --per-month, --usd-per-request, --clear-rules or --clear-budget")
+        raise SystemExit("nothing to change: pass --rule, --per-run, --per-month, --usd-per-request, --clear-rules, --clear-budget, --spend or --clear-spend")
     _print(a, qr.update_secret(a.name, **changes), f"{a.name}: rules and budget saved")
+    return 0
+
+
+def cmd_spend(qr: Sandboxes, a: argparse.Namespace) -> int:
+    if a.action == "holds":
+        holds = qr.spend_holds(a.status)
+        _print(a, holds, "\n".join(f"{h['id']}  {h['status']:<9} {h['summary']}" for h in holds) or "nothing is waiting")
+        return 0
+    try:
+        rules = json.loads(a.rules)
+        event = json.loads(a.event) if a.event else None
+        call = json.loads(a.call) if a.call else None
+    except ValueError:
+        raise SystemExit("qr: --rules, --event and --call must be JSON")
+    r = qr.test_spend_rules(rules, event=event, call=call)
+    _print(a, r, f"{r['action']}: {r['reason']}")
     return 0
 
 
@@ -1814,9 +1837,19 @@ def parser() -> argparse.ArgumentParser:
         sl.add_argument("--per-month", metavar="requests=N,usd=X", help="limit for a calendar month (UTC)")
         sl.add_argument("--usd-per-request", type=float, metavar="X", help="what one call costs, for services that don't report usage")
         sl.add_argument("--clear-budget", action="store_true", help="remove the budget")
+        sl.add_argument("--spend", metavar="JSON", help="spending rules for a card key (Privacy.com), in cents: '{\"provider\": \"privacy\", \"autoUnder\": 5000, \"blockOver\": 20000, \"newMerchants\": \"ask\"}'")
+        sl.add_argument("--clear-spend", action="store_true", help="remove the spending rules")
 
     _cli_account.add_secrets_parser(sub, common, cmd_secrets, limits_args)
     limits_args(add("secret-limits", cmd_secret_limits, "set which calls a stored secret may make and how much it may be used"))
+    sp = add("spend", cmd_spend, "card keys: see what is waiting for a person, or try spending rules")
+    spa = sp.add_subparsers(dest="action", required=True)
+    sph = spa.add_parser("holds", parents=[common], help="card actions and charges waiting for a person (a person decides them on the Approvals page)")
+    sph.add_argument("--status", choices=["pending", "approved", "denied", "used", "expired"], help="only holds in this state")
+    spt = spa.add_parser("test", parents=[common], help="try spending rules on one card action or charge, without saving or sending anything")
+    spt.add_argument("--rules", required=True, metavar="JSON", help='spending rules in cents, like {"provider": "privacy", "autoUnder": 5000, "blockOver": 20000}')
+    spt.add_argument("--event", metavar="JSON", help='like {"kind": "charge", "amountCents": 4200, "merchant": "Acme"}')
+    spt.add_argument("--call", metavar="JSON", help='a call to Privacy\'s API, like {"method": "POST", "path": "/v1/cards", "body": {"type": "SINGLE_USE", "spend_limit": 2500}}')
     _cli_account.add_approvals_parser(sub, common, _cli_account.cmd_approvals)
     _cli_account.add_account_parsers(sub, common)
 

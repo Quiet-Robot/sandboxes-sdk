@@ -23,7 +23,7 @@ GROUPS = [
     ("Ports and links", ["ports", "expose", "link", "unexpose", "editor"]),
     ("Agent Browser", ["logins", "proxies", "fill", "ask-help"]),
     ("Snapshots and volumes", ["snapshot", "snapshots", "volumes"]),
-    ("Keys (secrets)", ["secrets", "secret-limits"]),
+    ("Keys (secrets)", ["secrets", "secret-limits", "spend"]),
     ("Approvals", ["approvals"]),
     ("Channels", ["channels"]),
     ("GitHub runners", ["runners"]),

@@ -633,6 +633,51 @@ export interface KeyBudget {
   usdPerRequest?: number;
 }
 
+/** Spending rules for a card service's key (Privacy.com today). Amounts are cents (5000 is $50). */
+export interface SpendRules {
+  provider: "privacy";
+  /** A card or charge at or under this needs no approval. */
+  autoUnder?: number;
+  /** Anything over this is refused, never asked. In between, a person is asked. */
+  blockOver?: number;
+  /** What happens at a merchant not in knownMerchants: ask a person or block. */
+  newMerchants?: "ask" | "block";
+  knownMerchants?: string[];
+  /** Card types the agent may make. Default SINGLE_USE and MERCHANT_LOCKED. */
+  cardTypes?: string[];
+  /** Whether handing out a card's number waits for a person. Default true. */
+  askToReveal?: boolean;
+}
+
+/** One thing an agent might do with a card, for `spend.test`. Or give `call` instead, a call to Privacy's API. */
+export type SpendEvent =
+  | { kind: "card.create"; amountCents: number | null; cardType: string | null }
+  | { kind: "card.raise"; amountCents: number | null }
+  | { kind: "card.open" }
+  | { kind: "card.reveal" }
+  | { kind: "charge"; amountCents: number; merchant: string | null };
+
+export interface SpendDecision {
+  action: "allow" | "ask" | "block";
+  reason: string;
+}
+
+/** A card action or charge waiting for a person. Only a person signed in to the dashboard can decide it. */
+export interface SpendHold {
+  id: string;
+  kind: "card.create" | "card.raise" | "card.open" | "card.reveal" | "charge";
+  summary: string;
+  reason: string | null;
+  /** The secret's name. */
+  key: string | null;
+  status: "pending" | "approved" | "denied" | "used" | "expired";
+  sandboxId: string | null;
+  createdAt: string;
+  expiresAt: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  note: string | null;
+}
 export interface SecretInfo {
   name: string;
   /** The only hosts the value may be sent to. */
@@ -665,6 +710,8 @@ export interface SecretOptions {
   rules?: KeyRule[] | null;
   /** Request and dollar limits for each run and each month. null clears it. */
   budget?: KeyBudget | null;
+  /** Spending rules for a card service's key (host api.privacy.com). An API key can only tighten them. null clears them. */
+  spend?: SpendRules | null;
 }
 
 export interface ApprovalOptions {
@@ -1970,6 +2017,20 @@ export class Sandboxes {
    * Keys and tokens a sandbox can use without holding them. Values are
    * write-only: list() shows names and hosts, never values.
    */
+  /** Spending rules for card keys (Privacy.com): try them, and see what is waiting for a person. */
+  readonly spend = {
+    /**
+     * Tries the rules on one thing without saving or sending anything: an event
+     * ({kind: "card.create", amountCents: 2500, cardType: "SINGLE_USE"}) or a call to
+     * Privacy's API ({method: "POST", path: "/v1/cards", body: {...}}). Works on every plan.
+     */
+    test: (opts: { rules: SpendRules; event?: SpendEvent; call?: { method: string; path: string; body?: unknown } }): Promise<SpendDecision> =>
+      this.request<SpendDecision>("POST", "/spend/test", opts),
+    /** Card actions and charges that are waiting for a person (or were, with status). Deciding is for people, on the Approvals page. */
+    holds: async (status?: SpendHold["status"]): Promise<SpendHold[]> =>
+      (await this.request<{ holds: SpendHold[] }>("GET", `/spend-holds${status ? `?status=${status}` : ""}`)).holds,
+  };
+
   readonly secrets = {
     list: async (): Promise<SecretInfo[]> => (await this.request<{ secrets: SecretInfo[] }>("GET", "/secrets")).secrets,
     /**

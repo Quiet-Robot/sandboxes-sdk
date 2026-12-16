@@ -1242,8 +1242,13 @@ class Sandboxes:
         hosts: List[str],
         rules: Optional[List[Json]] = None,
         budget: Optional[Json] = None,
+        spend: Optional[Json] = None,
     ) -> Json:
         """Adds a secret, or replaces the value and hosts of one with the same name.
+
+        spend is for a card service's key (host api.privacy.com): spending rules in
+        cents, {"provider": "privacy", "autoUnder": 5000, "blockOver": 20000,
+        "newMerchants": "ask"}. See test_spend_rules.
 
         rules lists the only calls the key may make, e.g.
         [{"methods": ["POST"], "paths": ["/v1/chat/completions"]}]; `*` matches one
@@ -1257,15 +1262,35 @@ class Sandboxes:
             body["rules"] = rules
         if budget is not None:
             body["budget"] = budget
+        if spend is not None:
+            body["spend"] = spend
         return self.request("POST", "/secrets", body)
 
     _KEEP: Any = object()
 
-    def update_secret(self, name: str, hosts: Any = _KEEP, rules: Any = _KEEP, budget: Any = _KEEP) -> Json:
-        """Changes a secret's hosts, call rules or budget without sending the value
-        again. Pass None to clear rules or budget; leave an argument out to keep it."""
-        body = {k: v for k, v in (("hosts", hosts), ("rules", rules), ("budget", budget)) if v is not self._KEEP}
+    def update_secret(self, name: str, hosts: Any = _KEEP, rules: Any = _KEEP, budget: Any = _KEEP, spend: Any = _KEEP) -> Json:
+        """Changes a secret's hosts, call rules, budget or spending rules without sending
+        the value again. Pass None to clear rules, budget or spend; leave an argument out
+        to keep it. An API key can only tighten them."""
+        body = {k: v for k, v in (("hosts", hosts), ("rules", rules), ("budget", budget), ("spend", spend)) if v is not self._KEEP}
         return self.request("PATCH", f"/secrets/{_q(name)}", body, keep_none=True)
+
+    def test_spend_rules(self, rules: Json, event: Optional[Json] = None, call: Optional[Json] = None) -> Json:
+        """Tries spending rules on one thing without saving or sending anything. Give
+        event ({"kind": "card.create", "amountCents": 2500, "cardType": "SINGLE_USE"}) or
+        call ({"method": "POST", "path": "/v1/cards", "body": {...}}), a call to Privacy's
+        API. Returns {"action": "allow" | "ask" | "block", "reason": ...}. Every plan."""
+        body: Json = {"rules": rules}
+        if event is not None:
+            body["event"] = event
+        if call is not None:
+            body["call"] = call
+        return self.request("POST", "/spend/test", body)
+
+    def spend_holds(self, status: Optional[str] = None) -> List[Json]:
+        """Card actions and charges waiting for a person (status: pending, approved,
+        denied, used or expired). Only a person signed in to the dashboard can decide them."""
+        return self.request("GET", "/spend-holds" + (f"?status={_q(status)}" if status else ""))["holds"]
 
     def roll_secret(self, name: str, value: str, hosts: Optional[List[str]] = None) -> Json:
         """Replaces a secret's value (rolls the key), keeping its allowed hosts,
