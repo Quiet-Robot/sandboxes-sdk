@@ -1,0 +1,454 @@
+// MCP tools for Agent Browser automation, purchases, volumes, snapshots, and sandbox lifecycle.
+
+import { type Sandbox } from "@quietrobot/sandboxes";
+import { z } from "zod";
+import { type McpToolContext, failure, json, text } from "./shared.js";
+
+const itemsSchema = z
+  .array(z.object({ name: z.string().max(200), quantity: z.number().int().min(1).optional(), priceCents: z.number().int().min(0).optional() }))
+  .min(1)
+  .max(50)
+  .describe("What is in the cart");
+
+const LIFECYCLE_ACTIONS = [
+  ["pause_sandbox", "Pause a sandbox", "Freezes the sandbox (memory, files and processes kept); paused time isn't billed."],
+  ["resume_sandbox", "Resume a sandbox", "Resumes a paused sandbox."],
+  ["destroy_sandbox", "Destroy a sandbox", "Stops the sandbox and deletes it. Its files are gone unless snapshotted."],
+] as const;
+
+type LifecycleActionName = (typeof LIFECYCLE_ACTIONS)[number][0];
+
+function applyLifecycleAction(name: LifecycleActionName, s: Sandbox) {
+  if (name === "pause_sandbox") return s.pause();
+  if (name === "resume_sandbox") return s.resume();
+  return s.destroy();
+}
+
+function registerBrowserAuthTools(ctx: McpToolContext) {
+  const { server, sandbox, sid } = ctx;
+  server.registerTool(
+    "fill_login",
+    {
+      title: "Sign in with a saved login",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      description:
+        "Types a saved login's username, password and current two-step code into the sandbox's Quiet Robot Agent Browser and presses Enter, so you can sign in without ever seeing them. Open the site's sign-in page first: it types only into an https page of the login's own sites (wrong_site otherwise). Sites that ask for the username, the password and the code on separate pages need one call per page. list_browser_logins shows which logins have a password or two-step code saved.",
+      inputSchema: {
+        sandboxId: sid,
+        login: z.string().describe("The saved login's name"),
+        submit: z.boolean().optional().describe("Press Enter after the last field (default true)"),
+      },
+    },
+    async (a) => json(await (await sandbox(a.sandboxId)).fillLogin(a.login, a.submit === undefined ? {} : { submit: a.submit })),
+  );
+
+  server.registerTool(
+    "fill_card",
+    {
+      title: "Type a card into the checkout page",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      description:
+        "Types a Privacy card's number, expiry and security code into the checkout page open in the sandbox's Quiet Robot Agent Browser, so you can pay without ever seeing the number. The saved Privacy key's spending rules decide first: a small card goes, a bigger one waits for a person (approval_required: send the same call again after they approve), an unlimited or too large one is refused. It types only into an https page (sites narrows it to given hosts) and shows the fields as dots. Open the payment step first (no_card_fields otherwise).",
+      inputSchema: {
+        sandboxId: sid,
+        secret: z.string().describe("The saved Privacy key's name"),
+        card: z.string().describe("The card's token"),
+        sites: z.array(z.string()).optional().describe("Only type into a page on one of these hosts"),
+        submit: z.boolean().optional().describe("Press Enter after the last field (default false)"),
+      },
+    },
+    async (a) => json(await (await sandbox(a.sandboxId)).fillCard(a.secret, a.card, { ...(a.sites ? { sites: a.sites } : {}), ...(a.submit === undefined ? {} : { submit: a.submit }) })),
+  );
+}
+
+function registerBrowserPageTools(ctx: McpToolContext) {
+  const { server, sandbox, sid } = ctx;
+  server.registerTool(
+    "browser_look",
+    {
+      title: "Read the browser's page",
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+      description:
+        "Reads the page open in the sandbox's Quiet Robot Agent Browser as text: one numbered line for each thing you can act on (`[12] button \"Save\"`), headings, text, and a `*` on what is new since your last look. Password, card and code fields show only dots. Use the numbers with browser_act. Safer and cheaper than raw DevTools access, which can reveal passwords, secrets and card details.",
+      inputSchema: {
+        sandboxId: sid,
+        maxChars: z.number().int().min(200).max(200000).optional().describe("Size of the snapshot (default 3000)"),
+        all: z.boolean().optional().describe("Mark nothing as new"),
+      },
+    },
+    async (a) => json(await (await sandbox(a.sandboxId)).browserLook({ ...(a.maxChars ? { maxChars: a.maxChars } : {}), ...(a.all ? { all: true } : {}) })),
+  );
+
+  server.registerTool(
+    "browser_act",
+    {
+      title: "Act on the browser's page",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      description:
+        "Does one thing on the page open in the sandbox's Quiet Robot Agent Browser, then answers a one-line result (navigated, page changed, no change) and the new page, so you rarely need browser_look in between. Actions: go (url), back, click (id), type (id, text), press (key), select (id, option), scroll (direction), wait (ms). ids are the numbers from browser_look. Typing into a password, card or code field is refused: use fill_login and fill_card, which never show you the value.",
+      inputSchema: {
+        sandboxId: sid,
+        action: z.enum(["go", "back", "click", "type", "press", "select", "scroll", "wait"]),
+        url: z.string().optional().describe("For go: an http or https address"),
+        id: z.number().int().optional().describe("For click, type and select: the number in front of a line of the page"),
+        text: z.string().optional().describe("For type"),
+        key: z.enum(["Enter", "Tab", "Escape", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "PageDown", "PageUp", "Home", "End"]).optional().describe("For press"),
+        option: z.string().optional().describe("For select: the option's text or value"),
+        direction: z.enum(["up", "down"]).optional().describe("For scroll"),
+        ms: z.number().int().min(0).max(30000).optional().describe("For wait"),
+      },
+    },
+    async (a) => {
+      const { sandboxId: _s, ...body } = a;
+      // The API checks every field of the chosen action; the SDK type is for callers.
+      return json(await (await sandbox(a.sandboxId)).browserAct(body as never));
+    },
+  );
+}
+
+function registerBrowserHelpTools(ctx: McpToolContext) {
+  const { server, sandbox, sid } = ctx;
+  server.registerTool(
+    "ask_for_help",
+    {
+      title: "Ask a person for help with the browser",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      description:
+        "When the sandbox's Quiet Robot Agent Browser meets a CAPTCHA, a sign-in step or anything else only a person should do, ask for help instead of trying to get around it. The people who get approval emails are told; one opens the live view, takes control, does it, hands back and presses Done. Returns the request at once (status open); then call check_help with its id to wait. Asking again while one is open returns the open one. A request nobody answers expires after 30 minutes.",
+      inputSchema: {
+        sandboxId: sid,
+        reason: z.enum(["captcha", "sign_in", "code", "other"]).optional().describe("What it's stuck on (default captcha)"),
+        message: z.string().max(500).optional().describe("A short note for the person"),
+        url: z.string().optional().describe("The page it's stuck on (the email shows only its host)"),
+      },
+    },
+    async (a) => json(await (await sandbox(a.sandboxId)).askForHelp({ reason: a.reason, message: a.message, url: a.url, waitMs: 0 })),
+  );
+
+  server.registerTool(
+    "check_help",
+    {
+      title: "Wait for a person's help",
+      annotations: { readOnlyHint: true },
+      description:
+        "Waits up to 55 seconds for a person to finish a help request from ask_for_help, and returns it. status done: carry on (the page is past the check; read their note). open: call again. cancelled or expired: nobody helped, so stop or try another way.",
+      inputSchema: { sandboxId: sid, helpId: z.string().describe("The id ask_for_help returned"), waitSeconds: z.number().int().min(0).max(55).optional().describe("Default 55") },
+    },
+    async (a) => json(await (await sandbox(a.sandboxId)).help(a.helpId, a.waitSeconds ?? 55)),
+  );
+}
+
+function registerBrowserPurchaseTools(ctx: McpToolContext) {
+  const { server, sandbox, sid } = ctx;
+  server.registerTool(
+    "request_purchase",
+    {
+      title: "Ask before buying something",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      description:
+        "Call this at a checkout BEFORE pressing Pay, with the cart and the total. The sandbox's budget answers at once: status approved (you may pay), pending (a person is deciding on the Approvals page, where they see the cart and your screenshot: call check_purchase to wait) or blocked (over the limit or a site you may not buy from: don't buy). With no budget set, every purchase asks. Only pay when status is approved, and pay no more than totalCents. Never put a card number anywhere in the request: it is refused. After paying, call purchase_receipt.",
+      inputSchema: {
+        sandboxId: sid,
+        url: z.string().describe("The checkout page"),
+        items: itemsSchema,
+        totalCents: z.number().int().min(0).describe("The total you are about to pay, in cents (1999 is $19.99)"),
+        currency: z.string().length(3).optional().describe("Default USD"),
+        merchant: z.string().max(100).optional(),
+        note: z.string().max(500).optional().describe("Why you are buying this"),
+        screenshot: z.string().optional().describe("A base64 PNG, JPEG or WebP of the checkout page, up to about 500 KB"),
+      },
+    },
+    async (a) => {
+      const { sandboxId, ...rest } = a;
+      return json(await (await sandbox(sandboxId)).requestPurchase({ ...rest, waitMs: 0 }));
+    },
+  );
+
+  server.registerTool(
+    "check_purchase",
+    {
+      title: "Wait for a person to decide a purchase",
+      annotations: { readOnlyHint: true },
+      description:
+        "Waits up to 55 seconds for a person to approve or deny a purchase from request_purchase, and returns it. status approved: you may pay (within an hour, no more than totalCents). pending: call again. denied, blocked, cancelled or expired: don't buy.",
+      inputSchema: { sandboxId: sid, purchaseId: z.string().describe("The id request_purchase returned"), waitSeconds: z.number().int().min(0).max(55).optional().describe("Default 55") },
+    },
+    async (a) => json(await (await sandbox(a.sandboxId)).purchase(a.purchaseId, a.waitSeconds ?? 55)),
+  );
+
+  server.registerTool(
+    "purchase_receipt",
+    {
+      title: "Record what was bought",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      description:
+        "After checkout, record the order number, the total actually charged and the last four digits of the card (nothing more: never the number). Only an approved purchase takes a receipt, once. A total over what was approved is flagged and a person is emailed. If you decided not to buy after all, pass cancel true instead.",
+      inputSchema: {
+        sandboxId: sid,
+        purchaseId: z.string(),
+        totalCents: z.number().int().min(0).optional().describe("What was charged, in cents (required unless cancel)"),
+        currency: z.string().length(3).optional(),
+        orderId: z.string().max(120).optional(),
+        last4: z.string().regex(/^\d{4}$/).optional(),
+        confirmationUrl: z.string().optional(),
+        note: z.string().max(500).optional(),
+        cancel: z.boolean().optional().describe("Cancel the purchase instead of recording a receipt"),
+      },
+    },
+    async (a) => {
+      const sbx = await sandbox(a.sandboxId);
+      if (a.cancel) return json(await sbx.cancelPurchase(a.purchaseId));
+      if (a.totalCents === undefined) return failure(new Error("totalCents is what was charged, in cents"));
+      const { sandboxId: _s, purchaseId, cancel: _c, ...receipt } = a;
+      return json(await sbx.purchaseReceipt(purchaseId, { ...receipt, totalCents: a.totalCents }));
+    },
+  );
+}
+
+function registerBrowserPolicyAndIdentityTools(ctx: McpToolContext) {
+  const { server, sandbox, sid } = ctx;
+  server.registerTool(
+    "browser_budget",
+    {
+      title: "See or tighten what the browser may buy",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      description:
+        "Shows what this sandbox's browser may buy and what it has spent. Pass any of limitCents, autoUnderCents, merchants or otherMerchants to set it: a key can only tighten a budget (a lower limit, a lower no-approval amount, fewer sites), so an agent can't raise its own. People loosen it on the dashboard.",
+      inputSchema: {
+        sandboxId: sid,
+        limitCents: z.number().int().min(0).nullable().optional().describe("The most the session may spend in all"),
+        autoUnderCents: z.number().int().min(0).nullable().optional().describe("Purchases at or under this need no approval"),
+        merchants: z.array(z.string()).max(100).optional().describe("Sites it may buy from, such as shop.example.com"),
+        otherMerchants: z.enum(["ask", "block"]).optional().describe("What any other site gets"),
+      },
+    },
+    async (a) => {
+      const { sandboxId, ...b } = a;
+      const sbx = await sandbox(sandboxId);
+      return json(Object.keys(b).length ? await sbx.setBrowserBudget(b) : await sbx.browserBudget());
+    },
+  );
+
+  server.registerTool(
+    "solve_captcha",
+    {
+      title: "Solve a CAPTCHA with your own solving account",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      description:
+        "Asks the organization's own CAPTCHA-solving account (CapSolver or 2Captcha, set by an owner or admin on the dashboard) to solve one CAPTCHA the browser can't pass, and waits for the answer. The token comes once: put it in the page's response field. It is off unless an owner or admin turned it on, is refused on sign-in and payment pages and for a browser signed with Quiet Robot's agent identity, and each sandbox has a limit. When it is off or refused, use ask_for_help so a person does it.",
+      inputSchema: {
+        sandboxId: sid,
+        kind: z.enum(["recaptcha_v2", "hcaptcha", "turnstile"]).describe("The kind of CAPTCHA"),
+        siteKey: z.string().describe("The page's public site key"),
+        url: z.string().describe("The address of the page that shows the CAPTCHA"),
+      },
+    },
+    async (a) => json(await (await sandbox(a.sandboxId)).solveCaptcha({ kind: a.kind, siteKey: a.siteKey, url: a.url })),
+  );
+
+  server.registerTool(
+    "browser_identity",
+    {
+      title: "Check the browser's identity is consistent",
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      description:
+        "Shows what the sandbox's browser presents (time zone, language, screen, mode) against where its traffic leaves, and whatever disagrees. Sites compare these, so a browser that says Berlin and arrives from Quebec reads as a script. Read only.",
+      inputSchema: { sandboxId: sid },
+    },
+    async (a) => json(await (await sandbox(a.sandboxId)).browserIdentity()),
+  );
+}
+
+function registerBrowserCatalogTools(ctx: McpToolContext) {
+  const { server, qr } = ctx;
+  server.registerTool(
+    "list_browser_logins",
+    {
+      title: "List saved logins",
+      description:
+        "Lists the organization's saved logins for the Quiet Robot Agent Browser: websites a person has signed in to once. Pass a name as create_sandbox's browserLogin (with template browser-agent) and the browser starts signed in. People add and replace logins on the dashboard's Saved logins page; an agent can't read the passwords or cookies.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      const rows = await qr().browserLogins.list();
+      return json({
+        logins: rows.map((l) => ({ name: l.name, sites: l.sites, signedIn: l.signedIn, canFill: !!(l.vault?.hasPassword || l.vault?.hasTwoStep), savedAt: l.savedAt, lastUsedAt: l.lastUsedAt })),
+        note: rows.some((l) => !l.signedIn) ? "Logins with signedIn false have never been saved: a person needs to sign in on the Saved logins page first" : undefined,
+      });
+    },
+  );
+
+  server.registerTool(
+    "list_browser_proxies",
+    {
+      title: "List browser proxies",
+      description:
+        "Lists the organization's browser proxies: ways out for the Quiet Robot Agent Browser's traffic, like the team's own proxy or one in another country. Pass a name as create_sandbox's browser.proxy. People add them on the dashboard's Browser proxies page; their addresses and passwords are never shown.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      const rows = await qr().browserProxies.list();
+      return json({ proxies: rows.map((p) => ({ name: p.name, country: p.country, lastUsedAt: p.lastUsedAt })) });
+    },
+  );
+}
+
+function registerVolumeTools(ctx: McpToolContext) {
+  const { server, qr } = ctx;
+  server.registerTool(
+    "list_volumes",
+    {
+      title: "List volumes",
+      description:
+        "Lists the organization's volumes: folders kept between sandboxes. mode exclusive is saved as an archive and held by one sandbox at a time; mode shared is a live folder many sandboxes mount at once (when offered). Attach one with create_sandbox's volumes.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      const vols = await qr().volumes.list();
+      return json({ volumes: vols, total: vols.length });
+    },
+  );
+
+  server.registerTool(
+    "create_volume",
+    {
+      title: "Make a volume",
+      description:
+        "Makes an empty volume. mode exclusive (default) is held by one sandbox at a time. mode shared is a live folder many sandboxes mount at once; refused while shared volumes aren't offered. durability (shared only): peer (default, a write is on a second machine before fsync returns) or local (faster, lost with its host until the bucket copy catches up).",
+      inputSchema: {
+        name: z.string().describe("1 to 63 letters, digits, dots, dashes or underscores"),
+        mode: z.enum(["exclusive", "shared"]).optional(),
+        durability: z.enum(["peer", "local"]).optional().describe("Shared volumes only"),
+      },
+    },
+    async (a) => json(await qr().volumes.create(a.name, { mode: a.mode, durability: a.durability })),
+  );
+}
+
+function registerSnapshotTools(ctx: McpToolContext) {
+  const { server, qr } = ctx;
+  server.registerTool(
+    "list_snapshots",
+    {
+      title: "List snapshots",
+      description:
+        "Lists the organization's saved snapshots, newest first, with their size and the sandbox each came from. Snapshots outlive their sandbox, so clean up the ones you no longer need with delete_snapshot.",
+      inputSchema: {
+        sandboxId: z.string().optional().describe("Only snapshots taken from this sandbox"),
+        limit: z.number().int().min(1).max(100).optional().describe("Default 20"),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      const all = await qr().snapshots();
+      const rows = a.sandboxId ? all.filter((x) => x.sourceSandboxId === a.sandboxId) : all;
+      const limit = a.limit ?? 20;
+      return json({
+        snapshots: rows.slice(0, limit).map((x) => ({ id: x.id, name: x.name, status: x.status, sizeBytes: x.sizeBytes, sourceSandboxId: x.sourceSandboxId, createdAt: x.createdAt })),
+        shown: Math.min(limit, rows.length),
+        total: rows.length,
+        note: rows.length > limit ? `${rows.length - limit} more; raise limit to see them` : undefined,
+      });
+    },
+  );
+
+  server.registerTool(
+    "delete_snapshot",
+    {
+      title: "Delete a snapshot",
+      description: "Deletes a saved snapshot for good. Sandboxes already started from it keep their files. Only delete snapshots you made or were asked to remove.",
+      inputSchema: { snapshotId: z.string() },
+      annotations: { readOnlyHint: false, destructiveHint: true },
+    },
+    async (a) => {
+      const r = await qr().deleteSnapshot(a.snapshotId);
+      return json({ deleted: true, id: r.id ?? a.snapshotId });
+    },
+  );
+}
+
+async function untrackDestroyedSandbox(ctx: McpToolContext, id: string) {
+  ctx.started.delete(id);
+  ctx.known.delete(id);
+  if (ctx.getCurrent() === id) await ctx.setCurrent(undefined);
+}
+
+function registerResizeSandboxTool(ctx: McpToolContext) {
+  const { server, sandbox, load, setCurrent, started, known, sid } = ctx;
+  server.registerTool(
+    "resize_sandbox",
+    {
+      title: "Resize a sandbox",
+      description:
+        "Gives a sandbox more or fewer vCPUs, memory or disk, running or paused. It is copied at the new size and the original destroyed: the copy has a new id and the same files, but running processes stop. The copy becomes the current sandbox.",
+      inputSchema: {
+        sandboxId: sid,
+        cpus: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8), z.literal(16)]).optional(),
+        memoryMb: z.number().int().optional(),
+        diskGb: z.union([z.literal(8), z.literal(16), z.literal(32)]).optional().describe("Disk in GB: 8, 16 or 32"),
+        cpuClass: z.enum(["eco", "standard", "performance"]).optional(),
+      },
+      annotations: { destructiveHint: true },
+    },
+    async (a) => {
+      if (!a.sandboxId && !(await load())) return text("No current sandbox.", true);
+      const s = await sandbox(a.sandboxId);
+      const copy = await s.resize({ cpus: a.cpus, memoryMb: a.memoryMb, cpuClass: a.cpuClass, ...(a.diskGb ? { diskGb: a.diskGb } : {}) });
+      const wasOurs = started.delete(s.id);
+      known.delete(s.id);
+      if (wasOurs) started.set(copy.id, copy);
+      known.set(copy.id, copy);
+      await setCurrent(copy.id);
+      return json({ previousId: s.id, id: copy.id, status: copy.info.status, cpus: copy.info.cpus, memoryMb: copy.info.memoryMb, diskGb: copy.info.diskGb, cpuClass: copy.info.cpuClass });
+    },
+  );
+}
+
+function registerRewindSandboxTool(ctx: McpToolContext) {
+  const { server, sandbox, sid } = ctx;
+  server.registerTool(
+    "rewind_sandbox",
+    {
+      title: "Rewind to a snapshot",
+      annotations: { readOnlyHint: false, destructiveHint: true },
+      description:
+        "Puts the sandbox's files back as they were in a snapshot (the latest by default). Useful to undo a failed attempt. Running programs keep running, except template services such as Postgres, which are stopped for the rewind and started again.",
+      inputSchema: { sandboxId: sid, snapshotId: z.string().optional(), saveCurrent: z.boolean().optional() },
+    },
+    async (a) => {
+      const r = await (await sandbox(a.sandboxId)).rewind({ snapshotId: a.snapshotId, saveCurrent: a.saveCurrent });
+      return json({ sandboxId: r.sandbox.id, snapshotId: a.snapshotId ?? "latest", status: r.sandbox.status, savedSnapshot: r.savedSnapshot?.id, restarted: r.restarted, warnings: r.warnings });
+    },
+  );
+}
+
+function registerPowerLifecycleTools(ctx: McpToolContext) {
+  const { server, sandbox, load, sid } = ctx;
+  for (const [name, title, act] of LIFECYCLE_ACTIONS) {
+    const annotations = name === "destroy_sandbox" ? { readOnlyHint: false, destructiveHint: true } : { readOnlyHint: false, destructiveHint: false };
+    server.registerTool(name, { title, description: act, inputSchema: { sandboxId: sid }, annotations }, async (a) => {
+      if (!a.sandboxId && !(await load())) return text("No current sandbox.", true);
+      const s = await sandbox(a.sandboxId);
+      const info = await applyLifecycleAction(name, s);
+      if (name === "destroy_sandbox") await untrackDestroyedSandbox(ctx, s.id);
+      return json({ id: info.id, status: info.status });
+    });
+  }
+}
+
+export function registerBrowserAndLifecycleTools(ctx: McpToolContext) {
+  registerBrowserAuthTools(ctx);
+  registerBrowserPageTools(ctx);
+  registerBrowserHelpTools(ctx);
+  registerBrowserPurchaseTools(ctx);
+  registerBrowserPolicyAndIdentityTools(ctx);
+  registerBrowserCatalogTools(ctx);
+  registerVolumeTools(ctx);
+  registerSnapshotTools(ctx);
+  registerResizeSandboxTool(ctx);
+  registerRewindSandboxTool(ctx);
+  registerPowerLifecycleTools(ctx);
+}
