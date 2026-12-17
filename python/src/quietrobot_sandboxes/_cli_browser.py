@@ -10,70 +10,94 @@ from ._cli_common import _print
 from .client import Sandboxes
 
 
+def _vault_fields_label(r: dict) -> str:
+    v = r.get("vault") or {}
+    pairs = (("username", v.get("username")), ("password", v.get("hasPassword")), ("two-step key", v.get("hasTwoStep")))
+    return ", ".join(name for name, present in pairs if present) or "empty"
+
+
+def _sync_login_from_1password(qr: Sandboxes, a: argparse.Namespace, from_1p: str, op_vault: Any) -> int:
+    from . import _onepassword
+
+    # Validate CLI args before any network call, then verify the saved
+    # login exists before invoking `op` (so typos don't trigger Touch ID).
+    clean_item = _onepassword.validate_op_arg(from_1p, "1Password item")
+    clean_vault = _onepassword.validate_op_arg(op_vault, "1Password vault") if op_vault is not None else None
+    qr.get_browser_login(a.name)
+    try:
+        creds = _onepassword.read_op_login(clean_item, clean_vault, allow_ambiguous_username=a.username is not None)
+    except RuntimeError as err:
+        print(f"qr: {err}", file=sys.stderr)
+        return 1
+    username = a.username if a.username is not None else (creds["username"] or "")
+    r = qr.set_browser_login_credentials(
+        a.name,
+        username=username,
+        password=creds["password"] or "",
+        totp_secret=creds["totp_secret"] or "",
+    )
+    _print(a, r, f"{a.name} vault (synced snapshot from 1Password): {_vault_fields_label(r)}. Agents use it with: qr fill SANDBOX {a.name}")
+    return 0
+
+
+def _prompt_login_vault(qr: Sandboxes, a: argparse.Namespace) -> int:
+    import getpass
+
+    # Asked for, never taken as arguments, so they stay out of shell history.
+    pw = getpass.getpass("Password (Enter keeps the saved one): ")
+    key = getpass.getpass("Two-step setup key (Enter keeps the saved one): ")
+    r = qr.set_browser_login_credentials(a.name, username=a.username, password=pw or None, totp_secret=key or None)
+    _print(a, r, f"{a.name} vault: {_vault_fields_label(r)}. Agents use it with: qr fill SANDBOX {a.name}")
+    return 0
+
+
+def _validate_login_vault_args(a: argparse.Namespace) -> tuple:
+    from_1p = getattr(a, "from_1password", None)
+    op_vault = getattr(a, "vault", None)
+    if op_vault is not None and from_1p is None:
+        raise ValueError("--vault can only be used with --from-1password")
+    if a.clear and from_1p is not None:
+        raise ValueError("--clear cannot be combined with --from-1password")
+    return from_1p, op_vault
+
+
+def _logins_vault(qr: Sandboxes, a: argparse.Namespace) -> int:
+    from_1p, op_vault = _validate_login_vault_args(a)
+    if a.clear:
+        _print(a, qr.clear_browser_login_credentials(a.name), f"removed the password and two-step key from {a.name}")
+        return 0
+    if from_1p is not None:
+        return _sync_login_from_1password(qr, a, from_1p, op_vault)
+    return _prompt_login_vault(qr, a)
+
+
+def _login_vault_tag(row: dict) -> str:
+    v = row.get("vault") or {}
+    return "password" if v.get("hasPassword") or v.get("hasTwoStep") else ""
+
+
+def _logins_list(qr: Sandboxes, a: argparse.Namespace) -> int:
+    rows = qr.browser_logins()
+    text = "\n".join(
+        f"{row['name']:<20} {'signed in' if row.get('signedIn') else 'not signed in yet':<18} {_login_vault_tag(row):<9} {', '.join(row.get('sites') or [])}"
+        for row in rows
+    )
+    _print(a, rows, text or "No saved logins. Add one on the dashboard's Saved logins page, or: qr logins add NAME SITE")
+    return 0
+
+
 def cmd_logins(qr: Sandboxes, a: argparse.Namespace) -> int:
     """Saved logins for the Quiet Robot Agent Browser. People sign in on the dashboard's Saved logins page."""
     if a.action == "add":
         r = qr.create_browser_login(a.name, a.sites)
         _print(a, r, f"added {r['name']}: sign in on the dashboard's Saved logins page, then qr create --template browser-agent --login {r['name']}")
-    elif a.action == "rm":
+        return 0
+    if a.action == "rm":
         _print(a, qr.delete_browser_login(a.name), f"deleted {a.name}")
-    elif a.action == "vault":
-        from_1p = getattr(a, "from_1password", None)
-        op_vault = getattr(a, "vault", None)
-        if op_vault is not None and from_1p is None:
-            raise ValueError("--vault can only be used with --from-1password")
-        if a.clear and from_1p is not None:
-            raise ValueError("--clear cannot be combined with --from-1password")
-        if a.clear:
-            _print(a, qr.clear_browser_login_credentials(a.name), f"removed the password and two-step key from {a.name}")
-            return 0
-        if from_1p is not None:
-            from . import _onepassword
-
-            # Validate CLI args before any network call, then verify the saved
-            # login exists before invoking `op` (so typos don't trigger Touch ID).
-            clean_item = _onepassword.validate_op_arg(from_1p, "1Password item")
-            clean_vault = _onepassword.validate_op_arg(op_vault, "1Password vault") if op_vault is not None else None
-            qr.get_browser_login(a.name)
-            try:
-                creds = _onepassword.read_op_login(
-                    clean_item,
-                    clean_vault,
-                    allow_ambiguous_username=a.username is not None,
-                )
-            except RuntimeError as err:
-                print(f"qr: {err}", file=sys.stderr)
-                return 1
-            username = a.username if a.username is not None else (creds["username"] or "")
-            r = qr.set_browser_login_credentials(
-                a.name,
-                username=username,
-                password=creds["password"] or "",
-                totp_secret=creds["totp_secret"] or "",
-            )
-            v = r.get("vault") or {}
-            have = [x for x, on in (("username", v.get("username")), ("password", v.get("hasPassword")), ("two-step key", v.get("hasTwoStep"))) if on]
-            _print(a, r, f"{a.name} vault (synced snapshot from 1Password): {', '.join(have) or 'empty'}. Agents use it with: qr fill SANDBOX {a.name}")
-            return 0
-        import getpass
-
-        # Asked for, never taken as arguments, so they stay out of shell history.
-        pw = getpass.getpass("Password (Enter keeps the saved one): ")
-        key = getpass.getpass("Two-step setup key (Enter keeps the saved one): ")
-        r = qr.set_browser_login_credentials(a.name, username=a.username, password=pw or None, totp_secret=key or None)
-        v = r.get("vault") or {}
-        have = [x for x, on in (("username", v.get("username")), ("password", v.get("hasPassword")), ("two-step key", v.get("hasTwoStep"))) if on]
-        _print(a, r, f"{a.name} vault: {', '.join(have) or 'empty'}. Agents use it with: qr fill SANDBOX {a.name}")
-    else:
-        rows = qr.browser_logins()
-
-        def vault(l: dict) -> str:
-            v = l.get("vault") or {}
-            return "password" if v.get("hasPassword") or v.get("hasTwoStep") else ""
-
-        text = "\n".join(f"{l['name']:<20} {'signed in' if l.get('signedIn') else 'not signed in yet':<18} {vault(l):<9} {', '.join(l.get('sites') or [])}" for l in rows)
-        _print(a, rows, text or "No saved logins. Add one on the dashboard's Saved logins page, or: qr logins add NAME SITE")
-    return 0
+        return 0
+    if a.action == "vault":
+        return _logins_vault(qr, a)
+    return _logins_list(qr, a)
 
 
 def cmd_proxies(qr: Sandboxes, a: argparse.Namespace) -> int:
@@ -115,29 +139,44 @@ def cmd_browser_look(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def _parse_single_action_arg(key: str, rest: list, convert: Any = None) -> Dict[str, Any]:
+    if len(rest) != 1:
+        raise ValueError
+    return {key: convert(rest[0]) if convert else rest[0]}
+
+
+def _parse_indexed_text_arg(key: str, rest: list) -> Dict[str, Any]:
+    if len(rest) < 2:
+        raise ValueError
+    return {"id": int(rest[0].strip("[]")), key: " ".join(rest[1:])}
+
+
+def _parse_back_action(rest: list) -> Dict[str, Any]:
+    if rest:
+        raise ValueError
+    return {}
+
+
+_BROWSER_ACTION_PARSERS = {
+    "go": lambda rest: _parse_single_action_arg("url", rest),
+    "back": _parse_back_action,
+    "click": lambda rest: _parse_single_action_arg("id", rest, lambda v: int(v.strip("[]"))),
+    "type": lambda rest: _parse_indexed_text_arg("text", rest),
+    "press": lambda rest: _parse_single_action_arg("key", rest),
+    "select": lambda rest: _parse_indexed_text_arg("option", rest),
+    "scroll": lambda rest: _parse_single_action_arg("direction", rest),
+    "wait": lambda rest: _parse_single_action_arg("ms", rest, int),
+}
+
+
 def cmd_browser_act(qr: Sandboxes, a: argparse.Namespace) -> int:
     """One action on a sandbox browser's open page; prints the result and the new page."""
-    args: Dict[str, Any] = {}
     act, rest = a.action[0], a.action[1:]
+    parse_fn = _BROWSER_ACTION_PARSERS.get(act)
     try:
-        if act == "go" and len(rest) == 1:
-            args["url"] = rest[0]
-        elif act in ("back",) and not rest:
-            pass
-        elif act == "click" and len(rest) == 1:
-            args["id"] = int(rest[0].strip("[]"))
-        elif act == "type" and len(rest) >= 2:
-            args["id"], args["text"] = int(rest[0].strip("[]")), " ".join(rest[1:])
-        elif act == "press" and len(rest) == 1:
-            args["key"] = rest[0]
-        elif act == "select" and len(rest) >= 2:
-            args["id"], args["option"] = int(rest[0].strip("[]")), " ".join(rest[1:])
-        elif act == "scroll" and len(rest) == 1:
-            args["direction"] = rest[0]
-        elif act == "wait" and len(rest) == 1:
-            args["ms"] = int(rest[0])
-        else:
+        if parse_fn is None:
             raise ValueError
+        args = parse_fn(rest)
     except ValueError:
         print("usage: qr browser-act SANDBOX go URL | back | click ID | type ID TEXT | press KEY | select ID OPTION | scroll up|down | wait MS", file=sys.stderr)
         return 2
@@ -199,23 +238,35 @@ def cmd_receipt(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 1 if r.get("mismatch") else 0
 
 
+def _has_budget_updates(a: argparse.Namespace) -> bool:
+    return any((a.limit is not None, a.auto_under is not None, bool(a.merchant), a.other is not None))
+
+
+def _format_budget_line(b: dict) -> str:
+    lim = "no limit" if b.get("limitCents") is None else f"limit ${b['limitCents'] / 100:.2f}"
+    auto = "every purchase asks" if b.get("autoUnderCents") is None else f"no approval under ${b['autoUnderCents'] / 100:.2f}"
+    sites = ", ".join(b.get("merchants") or []) or "any site"
+    return f"{lim}; {auto}; sites: {sites} (others: {b.get('otherMerchants')}); spent ${b.get('spentCents', 0) / 100:.2f}"
+
+
 def cmd_budget(qr: Sandboxes, a: argparse.Namespace) -> int:
     """Shows or sets what a sandbox's browser may buy."""
     sbx = qr.get(a.id)
-    if a.limit is None and a.auto_under is None and not a.merchant and a.other is None:
-        b = sbx.browser_budget()
-    else:
+    if _has_budget_updates(a):
         b = sbx.set_browser_budget(
             limit_cents=_cents(a.limit) if a.limit is not None else None,
             auto_under_cents=_cents(a.auto_under) if a.auto_under is not None else None,
             merchants=a.merchant,
             other_merchants=a.other or "ask",
         )
-    lim = "no limit" if b.get("limitCents") is None else f"limit ${b['limitCents'] / 100:.2f}"
-    auto = "every purchase asks" if b.get("autoUnderCents") is None else f"no approval under ${b['autoUnderCents'] / 100:.2f}"
-    sites = ", ".join(b.get("merchants") or []) or "any site"
-    _print(a, b, f"{lim}; {auto}; sites: {sites} (others: {b.get('otherMerchants')}); spent ${b.get('spentCents', 0) / 100:.2f}")
+    else:
+        b = sbx.browser_budget()
+    _print(a, b, _format_budget_line(b))
     return 0
+
+
+def _has_captcha_args(a: argparse.Namespace) -> bool:
+    return all((a.kind, a.site_key, a.url))
 
 
 def cmd_captcha(qr: Sandboxes, a: argparse.Namespace) -> int:
@@ -225,7 +276,7 @@ def cmd_captcha(qr: Sandboxes, a: argparse.Namespace) -> int:
         text = ("on" if r["enabled"] else "off") + (f", {r['provider']} {r['keyHint']}, {r['maxPerSession']} per sandbox" if r["configured"] else ", no account set. An owner or admin sets one under CAPTCHA solving on the dashboard")
         _print(a, r, text)
         return 0
-    if not (a.kind and a.site_key and a.url):
+    if not _has_captcha_args(a):
         raise SystemExit("qr captcha SANDBOX needs --kind, --site-key and --url")
     r = qr.get(a.id).solve_captcha(a.kind, a.site_key, a.url, wait_sec=a.wait)
     ok = r.get("status") == "solved"

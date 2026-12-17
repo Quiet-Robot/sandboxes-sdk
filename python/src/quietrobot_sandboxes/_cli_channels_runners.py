@@ -18,149 +18,257 @@ def _msg_line(m: dict) -> str:
     return f"{m['seq']:>6}  {who:<28} {text}"
 
 
+def _channels_list(ch: Any, a: argparse.Namespace) -> int:
+    rows = ch.list()
+    text = "\n".join(f"{c['name']:<32} last {c['lastSeq']:<7} kept {c['messages']:<7} waiting {c['waiting']}" for c in rows)
+    _print(a, rows, text or "No channels yet. qr channels send <name> <message> makes one.")
+    return 0
+
+
+def _channels_send(ch: Any, a: argparse.Namespace) -> int:
+    raw = sys.stdin.read() if a.body == "-" else a.body
+    try:
+        body = json.loads(raw) if a.as_json else raw
+    except ValueError:
+        print("qr channels send: --json-body was given but the message isn't JSON", file=sys.stderr)
+        return 2
+    m = ch.send(a.name, body)
+    _print(a, m, f"sent #{m['seq']} to {a.name}")
+    return 0
+
+
+def _print_channel_messages(a: argparse.Namespace, messages: list, after: Any) -> None:
+    if a.json:
+        for m in messages:
+            print(json.dumps(m), flush=True)
+        return
+    for m in messages:
+        print(_msg_line(m), flush=True)
+    if not messages and not a.follow:
+        print("No messages." if after in (0, "0") else f"No messages after #{after}.")
+
+
+def _channels_read(ch: Any, a: argparse.Namespace) -> int:
+    after: Any = a.after
+    while True:
+        r = ch.read(a.name, after=after, limit=a.limit, wait=25 if a.follow else a.wait)
+        _print_channel_messages(a, r["messages"], after)
+        after = r["next"]
+        if not a.follow:
+            return 0
+
+
+def _channels_take(ch: Any, a: argparse.Namespace) -> int:
+    m = ch.take(a.name, lease_sec=a.lease, wait=a.wait)
+    if m is None:
+        _print(a, None, "Nothing to take.")
+        return 3
+    suffix = f"\n(ack it within {a.lease} s: qr channels ack {a.name} {m['seq']})" if a.lease else ""
+    _print(a, m, _msg_line(m) + suffix)
+    return 0
+
+
+def _channels_ack(ch: Any, a: argparse.Namespace) -> int:
+    _print(a, ch.ack(a.name, a.seq), f"acked #{a.seq}")
+    return 0
+
+
+def _channels_delete(ch: Any, a: argparse.Namespace) -> int:
+    _print(a, ch.delete(a.name), f"deleted {a.name} and its messages")
+    return 0
+
+
+_CHANNEL_ACTIONS = {
+    "list": _channels_list,
+    "ls": _channels_list,
+    "send": _channels_send,
+    "read": _channels_read,
+    "take": _channels_take,
+    "ack": _channels_ack,
+    "delete": _channels_delete,
+}
+
+
 def cmd_channels(qr: Optional[Sandboxes], a: argparse.Namespace) -> int:
     """Channels: from your machine with an API key, or inside a sandbox started
     with --channel (through $QR_CHANNELS_URL, no key)."""
     ch = qr.channels if qr is not None else Channels.in_sandbox()
-    if a.action in ("list", "ls"):
-        rows = ch.list()
-        text = "\n".join(f"{c['name']:<32} last {c['lastSeq']:<7} kept {c['messages']:<7} waiting {c['waiting']}" for c in rows)
-        _print(a, rows, text or "No channels yet. qr channels send <name> <message> makes one.")
-    elif a.action == "send":
-        raw = sys.stdin.read() if a.body == "-" else a.body
-        try:
-            body = json.loads(raw) if a.as_json else raw
-        except ValueError:
-            print("qr channels send: --json-body was given but the message isn't JSON", file=sys.stderr)
-            return 2
-        m = ch.send(a.name, body)
-        _print(a, m, f"sent #{m['seq']} to {a.name}")
-    elif a.action == "read":
-        after: Any = a.after
-        while True:
-            r = ch.read(a.name, after=after, limit=a.limit, wait=25 if a.follow else a.wait)
-            if a.json:
-                for m in r["messages"]:
-                    print(json.dumps(m), flush=True)
-            else:
-                for m in r["messages"]:
-                    print(_msg_line(m), flush=True)
-                if not r["messages"] and not a.follow:
-                    print("No messages." if after in (0, "0") else f"No messages after #{after}.")
-            after = r["next"]
-            if not a.follow:
-                break
-    elif a.action == "take":
-        m = ch.take(a.name, lease_sec=a.lease, wait=a.wait)
-        if m is None:
-            _print(a, None, "Nothing to take.")
-            return 3
-        _print(a, m, _msg_line(m) + (f"\n(ack it within {a.lease} s: qr channels ack {a.name} {m['seq']})" if a.lease else ""))
-    elif a.action == "ack":
-        _print(a, ch.ack(a.name, a.seq), f"acked #{a.seq}")
-    elif a.action == "delete":
-        _print(a, ch.delete(a.name), f"deleted {a.name} and its messages")
+    handler = _CHANNEL_ACTIONS.get(a.action)
+    return handler(ch, a) if handler else 0
+
+
+def _runners_list(gr: Any, a: argparse.Namespace) -> int:
+    rows = gr.list()
+    text = "\n".join(
+        f"{p['id']:<24} {p['name']:<24} {p.get('source', 'token'):<6} {p['cpus']} vCPU {p['cpuClass']:<12} "
+        f"{'on' if p['enabled'] else 'off':<4} forks {p.get('forkPullRequests', 'block')}"
+        for p in rows
+    )
+    _print(a, rows, text or "No GitHub connections. qr runners app prints the link that installs the GitHub App.")
     return 0
+
+
+def _runners_jobs(gr: Any, a: argparse.Namespace) -> int:
+    rows = gr.jobs(limit=a.limit, repo=a.repo, status=a.status)
+    text = "\n".join(
+        f"{j['repo']:<28} {(j.get('jobName') or str(j['githubJobId']))[:28]:<28} {j['status']:<9} {j['cpus']} vCPU "
+        f"cost {_usd(j.get('costUsd')):<9} github {_usd(j.get('githubUsd'))}"
+        for j in rows
+    )
+    _print(a, rows, text or "No jobs yet. Put runs-on: quietrobot in a workflow.")
+    return 0
+
+
+def _format_runner_job_head(j: dict) -> str:
+    conclusion = "/" + j["conclusion"] if j.get("conclusion") else ""
+    failure = f"\n{j['failure']['message']}" if j.get("failure") else ""
+    url = f"\n{j['githubUrl']}" if j.get("githubUrl") else ""
+    return (
+        f"{j['repo']}  {j.get('workflow') or ''} {j.get('jobName') or ''}  [{j['status']}{conclusion}]\n"
+        f"waited {j.get('waitSec')} s, billed {j.get('billedSec')} s, cost {_usd(j.get('costUsd'))}, GitHub-hosted {_usd(j.get('githubUsd'))}"
+        f"{failure}{url}"
+    )
+
+
+def _format_runner_job_steps(j: dict) -> str:
+    lines = []
+    for st in j.get("steps") or []:
+        base = f"  {(st.get('conclusion') or '-'):<10} {st.get('name', '')}"
+        lines.append(f"{base}  {st['seconds']} s" if st.get("seconds") is not None else base)
+    return "\n".join(lines)
+
+
+def _runners_job(gr: Any, a: argparse.Namespace) -> int:
+    r = gr.job(a.job)
+    j = r["job"]
+    steps = _format_runner_job_steps(j)
+    summary = _format_runner_job_head(j) + ("\n" + steps if steps else "")
+    if a.log:
+        lg = gr.job_log(a.job, sections=True)
+        body = "\n".join(f"\n== {sec['name']}{' (failed)' if sec['failed'] else ''}\n" + "\n".join(ln["t"] for ln in sec["lines"]) for sec in lg["sections"])
+        _print(a, {**r, "log": lg}, summary + "\n" + body)
+    else:
+        _print(a, r, summary)
+    return 0
+
+
+def _runners_rerun(gr: Any, a: argparse.Namespace) -> int:
+    r = gr.rerun_job(a.job, debug=a.debug)
+    _print(a, r, f"Started again. The new job shows up in `qr runners jobs` in a few seconds. {r['runUrl']}")
+    return 0
+
+
+def _runners_savings(gr: Any, a: argparse.Namespace) -> int:
+    s = gr.summary(days=a.days)
+    pct = f" ({s['savedPct']}% less)" if s.get("savedPct") is not None else ""
+    wait = f"{s['medianStartSec']} s" if s.get("medianStartSec") is not None else "-"
+    _print(
+        a,
+        s,
+        f"Last {s['days']} days: {s['jobs']} jobs, {s['minutes']} sandbox minutes, {_usd(s['costUsd'])}.\n"
+        f"GitHub-hosted runners would have charged {_usd(s['githubUsd'])} for the same jobs: saved {_usd(s['savedUsd'])}{pct}.\n"
+        f"Median wait to start: {wait}.",
+    )
+    return 0
+
+
+def _runners_setup(gr: Any, a: argparse.Namespace) -> int:
+    r = gr.setup(size=a.size)
+    todo = r["checklist"]["current"]
+    lines = [f"{'x' if i['done'] else ' '} {i['title']}: {i['detail']}" for i in r["checklist"]["items"]]
+    text = "\n".join(lines) + f"\n\nNext: {todo or 'all done'}. Credit: {r['credit']['message']}\nruns-on: {r['runsOn']}"
+    _print(a, r, r["agentInstructions"] if a.agent else text)
+    return 0
+
+
+def _runners_cache(gr: Any, a: argparse.Namespace) -> int:
+    if a.purge:
+        if not a.repo:
+            raise SystemExit("--purge needs --repo owner/name")
+        r = gr.purge_cache(a.connection, a.repo)
+        _print(a, r, f"Removed {r['deleted']} caches of {r['repository']} ({r['freedBytes'] / 1e6:.1f} MB).")
+        return 0
+    c = gr.cache(a.connection, repository=a.repo)
+    text = "\n".join(f"{r['repository']:<36} {r['sizeBytes'] / 1e6:>9.1f} MB  {r['entries']} entries" for r in c["repositories"])
+    head = f"{'on' if c['enabled'] else 'off'}: {c['totalBytes'] / 1e6:.1f} MB; limit {c['limitBytes'] / 1e9:.0f} GB per repository, {c['orgLimitBytes'] / 1e9:.0f} GB in all; unused {c['unusedDays']} days are removed"
+    _print(a, c, head + ("\n" + text if text else ""))
+    return 0
+
+
+def _runners_app(gr: Any, a: argparse.Namespace) -> int:
+    r = gr.app()
+    if not r.get("available"):
+        _print(a, r, "The GitHub App isn't offered yet. Connect with a token on the dashboard's GitHub runners page.")
+        return 0
+    inst = ", ".join(i["account"] for i in r.get("installations", [])) or "none yet"
+    _print(a, r, f"Install the GitHub App (opens GitHub in your browser): {r['installUrl']}\nConnected: {inst}")
+    return 0
+
+
+_RUNNER_ACTIONS = {
+    "list": _runners_list,
+    "ls": _runners_list,
+    "jobs": _runners_jobs,
+    "job": _runners_job,
+    "rerun": _runners_rerun,
+    "savings": _runners_savings,
+    "setup": _runners_setup,
+    "cache": _runners_cache,
+    "app": _runners_app,
+}
 
 
 def cmd_runners(qr: Sandboxes, a: argparse.Namespace) -> int:
     """GitHub Actions runners: connections, recent jobs with their cost, savings, and the app install link."""
-    gr = qr.github_runners
-    if a.action in ("list", "ls"):
-        rows = gr.list()
-        text = "\n".join(
-            f"{p['id']:<24} {p['name']:<24} {p.get('source', 'token'):<6} {p['cpus']} vCPU {p['cpuClass']:<12} "
-            f"{'on' if p['enabled'] else 'off':<4} forks {p.get('forkPullRequests', 'block')}"
-            for p in rows
-        )
-        _print(a, rows, text or "No GitHub connections. qr runners app prints the link that installs the GitHub App.")
-    elif a.action == "jobs":
-        rows = gr.jobs(limit=a.limit, repo=a.repo, status=a.status)
-        text = "\n".join(
-            f"{j['repo']:<28} {(j.get('jobName') or str(j['githubJobId']))[:28]:<28} {j['status']:<9} {j['cpus']} vCPU "
-            f"cost {_usd(j.get('costUsd')):<9} github {_usd(j.get('githubUsd'))}"
-            for j in rows
-        )
-        _print(a, rows, text or "No jobs yet. Put runs-on: quietrobot in a workflow.")
-    elif a.action == "job":
-        r = gr.job(a.job)
-        j = r["job"]
-        steps = "\n".join(f"  {(st.get('conclusion') or '-'):<10} {st.get('name', '')}  {st['seconds']} s" if st.get("seconds") is not None else f"  {(st.get('conclusion') or '-'):<10} {st.get('name', '')}" for st in j.get("steps") or [])
-        head = (
-            f"{j['repo']}  {j.get('workflow') or ''} {j.get('jobName') or ''}  [{j['status']}{'/' + j['conclusion'] if j.get('conclusion') else ''}]\n"
-            f"waited {j.get('waitSec')} s, billed {j.get('billedSec')} s, cost {_usd(j.get('costUsd'))}, GitHub-hosted {_usd(j.get('githubUsd'))}"
-            + (f"\n{j['failure']['message']}" if j.get("failure") else "")
-            + (f"\n{j['githubUrl']}" if j.get("githubUrl") else "")
-        )
-        if a.log:
-            lg = gr.job_log(a.job, sections=True)
-            body = "\n".join(f"\n== {sec['name']}{' (failed)' if sec['failed'] else ''}\n" + "\n".join(ln["t"] for ln in sec["lines"]) for sec in lg["sections"])
-            _print(a, {**r, "log": lg}, head + ("\n" + steps if steps else "") + "\n" + body)
-        else:
-            _print(a, r, head + ("\n" + steps if steps else ""))
-    elif a.action == "rerun":
-        r = gr.rerun_job(a.job, debug=a.debug)
-        _print(a, r, f"Started again. The new job shows up in `qr runners jobs` in a few seconds. {r['runUrl']}")
-    elif a.action == "savings":
-        s = gr.summary(days=a.days)
-        pct = f" ({s['savedPct']}% less)" if s.get("savedPct") is not None else ""
-        wait = f"{s['medianStartSec']} s" if s.get("medianStartSec") is not None else "-"
-        _print(
-            a,
-            s,
-            f"Last {s['days']} days: {s['jobs']} jobs, {s['minutes']} sandbox minutes, {_usd(s['costUsd'])}.\n"
-            f"GitHub-hosted runners would have charged {_usd(s['githubUsd'])} for the same jobs: saved {_usd(s['savedUsd'])}{pct}.\n"
-            f"Median wait to start: {wait}.",
-        )
-    elif a.action == "setup":
-        r = gr.setup(size=a.size)
-        todo = r["checklist"]["current"]
-        lines = [f"{'x' if i['done'] else ' '} {i['title']}: {i['detail']}" for i in r["checklist"]["items"]]
-        text = "\n".join(lines) + f"\n\nNext: {todo or 'all done'}. Credit: {r['credit']['message']}\nruns-on: {r['runsOn']}"
-        if a.agent:
-            text = r["agentInstructions"]
-        _print(a, r, text)
-    elif a.action == "cache":
-        if a.purge:
-            if not a.repo:
-                raise SystemExit("--purge needs --repo owner/name")
-            _print(a, (r := gr.purge_cache(a.connection, a.repo)), f"Removed {r['deleted']} caches of {r['repository']} ({r['freedBytes'] / 1e6:.1f} MB).")
-        else:
-            c = gr.cache(a.connection, repository=a.repo)
-            text = "\n".join(f"{r['repository']:<36} {r['sizeBytes'] / 1e6:>9.1f} MB  {r['entries']} entries" for r in c["repositories"])
-            head = f"{'on' if c['enabled'] else 'off'}: {c['totalBytes'] / 1e6:.1f} MB; limit {c['limitBytes'] / 1e9:.0f} GB per repository, {c['orgLimitBytes'] / 1e9:.0f} GB in all; unused {c['unusedDays']} days are removed"
-            _print(a, c, head + ("\n" + text if text else ""))
-    elif a.action == "app":
-        r = gr.app()
-        if not r.get("available"):
-            _print(a, r, "The GitHub App isn't offered yet. Connect with a token on the dashboard's GitHub runners page.")
-        else:
-            inst = ", ".join(i["account"] for i in r.get("installations", [])) or "none yet"
-            _print(a, r, f"Install the GitHub App (opens GitHub in your browser): {r['installUrl']}\nConnected: {inst}")
+    handler = _RUNNER_ACTIONS.get(a.action)
+    return handler(qr.github_runners, a) if handler else 0
+
+
+def _support_author(m: dict) -> str:
+    if m["from"] == "you":
+        return "You"
+    return "Quiet Robot" + (f" ({m['authorName']})" if m.get("authorName") else "")
+
+
+def _support_show(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.support_request(a.id)
+    lines = [f"#{r['number']} {r['subject']} ({r['status']})", ""]
+    for m in r["messages"]:
+        lines += [f"{m['createdAt']}  {_support_author(m)}", m["body"], ""]
+    _print(a, r, "\n".join(lines).rstrip())
     return 0
+
+
+def _support_new(qr: Sandboxes, a: argparse.Namespace) -> int:
+    message = a.message if a.message != "-" else sys.stdin.read()
+    r = qr.contact_support(message, subject=a.subject, topic=a.topic, sandbox_id=a.sandbox)
+    _print(a, r, f"#{r['number']} {r['id']}: {r['message']}")
+    return 0
+
+
+def _support_reply(qr: Sandboxes, a: argparse.Namespace) -> int:
+    message = a.message if a.message != "-" else sys.stdin.read()
+    _print(a, qr.reply_to_support(a.id, message), "sent")
+    return 0
+
+
+def _support_list(qr: Sandboxes, a: argparse.Namespace) -> int:
+    rows = qr.support_requests()
+    text = "\n".join(f"#{r['number']:<5} {r['status']:<8} {r['lastMessageAt'][:16].replace('T', ' ')}  {r['id']}  {r['subject']}" for r in rows)
+    _print(a, rows, text or 'No support requests. Ask with: qr support new "what you need"')
+    return 0
+
+
+_SUPPORT_ACTIONS = {
+    "new": _support_new,
+    "show": _support_show,
+    "reply": _support_reply,
+}
 
 
 def cmd_support(qr: Sandboxes, a: argparse.Namespace) -> int:
     """Support requests: ask a person at Quiet Robot for help, and read our answers."""
-    if a.action == "new":
-        message = a.message if a.message != "-" else sys.stdin.read()
-        r = qr.contact_support(message, subject=a.subject, topic=a.topic, sandbox_id=a.sandbox)
-        _print(a, r, f"#{r['number']} {r['id']}: {r['message']}")
-    elif a.action == "show":
-        r = qr.support_request(a.id)
-        lines = [f"#{r['number']} {r['subject']} ({r['status']})", ""]
-        for m in r["messages"]:
-            who = "You" if m["from"] == "you" else "Quiet Robot" + (f" ({m['authorName']})" if m.get("authorName") else "")
-            lines += [f"{m['createdAt']}  {who}", m["body"], ""]
-        _print(a, r, "\n".join(lines).rstrip())
-    elif a.action == "reply":
-        message = a.message if a.message != "-" else sys.stdin.read()
-        _print(a, qr.reply_to_support(a.id, message), "sent")
-    else:
-        rows = qr.support_requests()
-        text = "\n".join(f"#{r['number']:<5} {r['status']:<8} {r['lastMessageAt'][:16].replace('T', ' ')}  {r['id']}  {r['subject']}" for r in rows)
-        _print(a, rows, text or 'No support requests. Ask with: qr support new "what you need"')
-    return 0
+    return _SUPPORT_ACTIONS.get(a.action, _support_list)(qr, a)
 
 
 def add_support_parser(add: Any, common: argparse.ArgumentParser) -> None:

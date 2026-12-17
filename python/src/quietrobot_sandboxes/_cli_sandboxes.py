@@ -45,6 +45,26 @@ def cmd_simple(method: str):
     return run
 
 
+def _destroy_ids_in_chunks(qr: Sandboxes, ids: list, meta: Any) -> dict:
+    # destroy_many takes 200 ids a call.
+    r: dict = {"destroyed": [], "notFound": [], "failed": [], "more": False}
+    for i in range(0, len(ids), 200):
+        part = qr.destroy_many(ids[i : i + 200], metadata=meta)
+        for k in ("destroyed", "notFound", "failed"):
+            r[k] += part[k]
+    return r
+
+
+def _print_rm_warnings(r: dict, has_meta: bool) -> None:
+    suffix = " or its metadata doesn't match" if has_meta else ""
+    for ref in r["notFound"]:
+        print(f"qr: {ref} not found{suffix}", file=sys.stderr)
+    for f in r["failed"]:
+        print(f"qr: {f['id']} wasn't destroyed: {f.get('message')} [{f.get('code')}]", file=sys.stderr)
+    if r["more"]:
+        print("qr: more sandboxes match, but the last call couldn't destroy any; run it again", file=sys.stderr)
+
+
 def cmd_rm(qr: Sandboxes, a: argparse.Namespace) -> int:
     meta = _kv(a.meta, "--meta")
     if not a.ids and not meta:
@@ -54,23 +74,10 @@ def cmd_rm(qr: Sandboxes, a: argparse.Namespace) -> int:
         info = qr.get(a.ids[0]).destroy()
         _print(a, info, f"{info['id']} {info['status']}")
         return 0
-    if a.ids:
-        # destroy_many takes 200 ids a call.
-        r: dict = {"destroyed": [], "notFound": [], "failed": [], "more": False}
-        for i in range(0, len(a.ids), 200):
-            part = qr.destroy_many(a.ids[i : i + 200], metadata=meta)
-            for k in ("destroyed", "notFound", "failed"):
-                r[k] += part[k]
-    else:
-        r = qr.destroy_matching(meta)
-    for ref in r["notFound"]:
-        print(f"qr: {ref} not found" + (" or its metadata doesn't match" if meta else ""), file=sys.stderr)
-    for f in r["failed"]:
-        print(f"qr: {f['id']} wasn't destroyed: {f.get('message')} [{f.get('code')}]", file=sys.stderr)
-    if r["more"]:
-        print("qr: more sandboxes match, but the last call couldn't destroy any; run it again", file=sys.stderr)
+    r = _destroy_ids_in_chunks(qr, a.ids, meta) if a.ids else qr.destroy_matching(meta)
+    _print_rm_warnings(r, bool(meta))
     _print(a, r, "\n".join(r["destroyed"]) if r["destroyed"] else "No sandboxes destroyed.")
-    return 1 if r["failed"] or r["notFound"] or r["more"] else 0
+    return 1 if any((r["failed"], r["notFound"], r["more"])) else 0
 
 
 def cmd_timeout(qr: Sandboxes, a: argparse.Namespace) -> int:
@@ -110,8 +117,12 @@ def cmd_clone(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0 if ids else 1
 
 
+def _has_resize_target(a: argparse.Namespace) -> bool:
+    return any((a.cpu_class, a.cpus, a.memory_mb, a.disk_gb))
+
+
 def cmd_resize(qr: Sandboxes, a: argparse.Namespace) -> int:
-    if not (a.cpu_class or a.cpus or a.memory_mb or a.disk_gb):
+    if not _has_resize_target(a):
         print("qr: give --cpus, --memory-mb, --disk-gb or --cpu-class", file=sys.stderr)
         return 2
     s = qr.get(a.id).resize(cpu_class=a.cpu_class, cpus=a.cpus, memory_mb=a.memory_mb, disk_gb=a.disk_gb)

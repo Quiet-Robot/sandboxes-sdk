@@ -1,0 +1,250 @@
+"""Verifies CLI module layout, circular-import safety, and decomposed command dispatchers."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from quietrobot_sandboxes import cli
+
+
+class _FakeRunners:
+    def __init__(self, calls: list) -> None:
+        self._calls = calls
+
+    def list(self) -> list:
+        self._calls.append(("runners.list",))
+        return [{"id": "ghr_1", "name": "acme", "cpus": 2, "cpuClass": "eco", "enabled": True}]
+
+    def jobs(self, limit: Any = None, repo: Any = None, status: Any = None) -> list:
+        self._calls.append(("runners.jobs", limit, repo, status))
+        return [{"repo": "acme/app", "jobName": "ci", "githubJobId": 1, "status": "done", "cpus": 2, "costUsd": 0.0125, "githubUsd": 0.04}]
+
+    def job(self, job_id: str) -> dict:
+        self._calls.append(("runners.job", job_id))
+        return {
+            "job": {
+                "repo": "acme/app",
+                "workflow": "CI",
+                "jobName": "test",
+                "status": "done",
+                "conclusion": "success",
+                "waitSec": 3,
+                "billedSec": 45,
+                "costUsd": 0.0125,
+                "githubUsd": 0.04,
+                "steps": [{"name": "Run tests", "conclusion": "success", "seconds": 12}],
+            }
+        }
+
+    def job_log(self, job_id: str, sections: bool = False) -> dict:
+        self._calls.append(("runners.job_log", job_id, sections))
+        return {"sections": [{"name": "Run tests", "failed": False, "lines": [{"t": "ok"}]}]}
+
+    def rerun_job(self, job_id: str, debug: bool = False) -> dict:
+        self._calls.append(("runners.rerun_job", job_id, debug))
+        return {"runUrl": "https://github.com/acme/app/actions/runs/99"}
+
+    def summary(self, days: Any = None) -> dict:
+        self._calls.append(("runners.summary", days))
+        return {"days": days or 30, "jobs": 10, "minutes": 40, "costUsd": 1.25, "githubUsd": 4.0, "savedUsd": 2.75, "savedPct": 69, "medianStartSec": 4}
+
+    def setup(self, size: Any = None) -> dict:
+        self._calls.append(("runners.setup", size))
+        return {
+            "checklist": {"current": None, "items": [{"done": True, "title": "Connected", "detail": "acme"}]},
+            "credit": {"message": "ok"},
+            "runsOn": "quietrobot",
+            "agentInstructions": "Use runs-on: quietrobot",
+        }
+
+    def cache(self, conn: str, repository: Any = None) -> dict:
+        self._calls.append(("runners.cache", conn, repository))
+        return {"enabled": True, "totalBytes": 5_000_000, "limitBytes": 5_000_000_000, "orgLimitBytes": 50_000_000_000, "unusedDays": 7, "repositories": []}
+
+    def purge_cache(self, conn: str, repo: str) -> dict:
+        self._calls.append(("runners.purge_cache", conn, repo))
+        return {"deleted": 2, "repository": repo, "freedBytes": 2_000_000}
+
+    def app(self) -> dict:
+        self._calls.append(("runners.app",))
+        return {"available": True, "installUrl": "https://github.com/apps/quietrobot", "installations": [{"account": "acme"}]}
+
+
+class _FakeSandbox:
+    def __init__(self, sid: str, calls: list) -> None:
+        self.id = sid
+        self.status = "running"
+        self.info = {"id": sid, "cpus": 4, "memoryMb": 4096}
+        self._calls = calls
+
+    def browser_act(self, action: str, **kwargs: Any) -> dict:
+        self._calls.append(("browser_act", action, kwargs))
+        return {"result": f"did {action}", "snapshot": "[1] button \"Go\""}
+
+    def browser_budget(self) -> dict:
+        self._calls.append(("browser_budget",))
+        return {"limitCents": 5000, "autoUnderCents": 1000, "merchants": ["shop.example"], "otherMerchants": "ask", "spentCents": 250}
+
+    def set_browser_budget(self, **kwargs: Any) -> dict:
+        self._calls.append(("set_browser_budget", kwargs))
+        return {"limitCents": kwargs["limit_cents"], "autoUnderCents": kwargs["auto_under_cents"], "merchants": kwargs["merchants"], "otherMerchants": kwargs["other_merchants"], "spentCents": 0}
+
+    def resize(self, **kwargs: Any) -> "_FakeSandbox":
+        self._calls.append(("resize", kwargs))
+        return _FakeSandbox("sbx_resized", self._calls)
+
+    def solve_captcha(self, kind: str, site_key: str, url: str, wait_sec: Any = None) -> dict:
+        self._calls.append(("solve_captcha", kind, site_key, url, wait_sec))
+        return {"status": "solved", "token": "tok_123"}
+
+
+class _FakeFlows:
+    def __init__(self, calls: list) -> None:
+        self._calls = calls
+
+    def validate(self, doc: Any = None, flow: Any = None) -> dict:
+        self._calls.append(("flows.validate", doc, flow))
+        return {"valid": True, "problems": []}
+
+
+class _FakeClient:
+    calls: list = []
+
+    def __init__(self, **_: Any) -> None:
+        self.github_runners = _FakeRunners(self.calls)
+        self.flows = _FakeFlows(self.calls)
+
+    def get(self, sid: str) -> _FakeSandbox:
+        return _FakeSandbox(sid, self.calls)
+
+    def captcha_solver(self) -> dict:
+        self.calls.append(("captcha_solver",))
+        return {"enabled": False, "configured": False}
+
+
+def test_cli_exports_and_import_order_without_cycles() -> None:
+    for name in ("RUN_ACTIONS", "Sandboxes", "_STDIN", "_browser", "cmd_run", "download", "main", "parser", "run_parser", "upload"):
+        assert hasattr(cli, name), f"quietrobot_sandboxes.cli missing {name}"
+
+    src_dir = Path(__file__).resolve().parents[1] / "src"
+    pkg_dir = src_dir / "quietrobot_sandboxes"
+    cli_modules = sorted(p.stem for p in pkg_dir.glob("_cli_*.py"))
+    assert len(cli_modules) >= 9
+
+    env = {**os.environ, "PYTHONPATH": str(src_dir)}
+    for mod in cli_modules:
+        proc = subprocess.run(
+            [sys.executable, "-c", f"import quietrobot_sandboxes.{mod}, quietrobot_sandboxes.cli"],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, f"import order {mod} -> cli failed:\n{proc.stderr}"
+
+
+def test_runners_cli_actions_dispatch_cleanly(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
+    _FakeClient.calls = []
+    monkeypatch.setattr(cli, "Sandboxes", _FakeClient)
+
+    assert cli.main(["runners", "list"]) == 0
+    assert cli.main(["runners", "ls"]) == 0
+    assert cli.main(["runners", "jobs", "--limit", "5"]) == 0
+    assert cli.main(["runners", "job", "ghj_1", "--log"]) == 0
+    assert cli.main(["runners", "rerun", "ghj_1", "--debug"]) == 0
+    assert cli.main(["runners", "savings", "--days", "7"]) == 0
+    assert cli.main(["runners", "setup", "--agent"]) == 0
+    assert cli.main(["runners", "cache", "ghr_1"]) == 0
+    assert cli.main(["runners", "cache", "ghr_1", "--purge", "--repo", "acme/app"]) == 0
+    assert cli.main(["runners", "app"]) == 0
+    out = capsys.readouterr().out
+    assert "$1.2500" in out and "Started again." in out
+    assert _FakeClient.calls == [
+        ("runners.list",),
+        ("runners.list",),
+        ("runners.jobs", 5, None, None),
+        ("runners.job", "ghj_1"),
+        ("runners.job_log", "ghj_1", True),
+        ("runners.rerun_job", "ghj_1", True),
+        ("runners.summary", 7),
+        ("runners.setup", None),
+        ("runners.cache", "ghr_1", None),
+        ("runners.purge_cache", "ghr_1", "acme/app"),
+        ("runners.app",),
+    ]
+
+    with pytest.raises(SystemExit, match="--purge needs --repo"):
+        cli.main(["runners", "cache", "ghr_1", "--purge"])
+
+
+def test_browser_act_dispatch_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
+    _FakeClient.calls = []
+    monkeypatch.setattr(cli, "Sandboxes", _FakeClient)
+
+    assert cli.main(["browser-act", "sbx_1", "go", "https://example.com"]) == 0
+    assert cli.main(["browser-act", "sbx_1", "back"]) == 0
+    assert cli.main(["browser-act", "sbx_1", "click", "[12]"]) == 0
+    assert cli.main(["browser-act", "sbx_1", "type", "4", "hello", "world"]) == 0
+    assert cli.main(["browser-act", "sbx_1", "press", "Enter"]) == 0
+    assert cli.main(["browser-act", "sbx_1", "select", "7", "USD"]) == 0
+    assert cli.main(["browser-act", "sbx_1", "scroll", "down"]) == 0
+    assert cli.main(["browser-act", "sbx_1", "wait", "250"]) == 0
+    assert cli.main(["browser-act", "sbx_1", "bogus"]) == 2
+    assert cli.main(["browser-act", "sbx_1", "click", "notanint"]) == 2
+    assert _FakeClient.calls == [
+        ("browser_act", "go", {"url": "https://example.com"}),
+        ("browser_act", "back", {}),
+        ("browser_act", "click", {"id": 12}),
+        ("browser_act", "type", {"id": 4, "text": "hello world"}),
+        ("browser_act", "press", {"key": "Enter"}),
+        ("browser_act", "select", {"id": 7, "option": "USD"}),
+        ("browser_act", "scroll", {"direction": "down"}),
+        ("browser_act", "wait", {"ms": 250}),
+    ]
+
+
+def test_budget_resize_and_captcha_dispatch(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
+    _FakeClient.calls = []
+    monkeypatch.setattr(cli, "Sandboxes", _FakeClient)
+
+    assert cli.main(["budget", "sbx_1"]) == 0
+    assert cli.main(["budget", "sbx_1", "--limit", "25.50", "--auto-under", "5", "--merchant", "shop.example", "--other", "block"]) == 0
+    assert cli.main(["resize", "sbx_1"]) == 2
+    assert cli.main(["resize", "sbx_1", "--cpus", "4"]) == 0
+    assert cli.main(["captcha"]) == 0
+    with pytest.raises(SystemExit, match="needs --kind, --site-key and --url"):
+        cli.main(["captcha", "sbx_1", "--kind", "turnstile"])
+    assert cli.main(["captcha", "sbx_1", "--kind", "turnstile", "--site-key", "sk", "--url", "https://example.com"]) == 0
+    assert "tok_123" in capsys.readouterr().out
+    assert _FakeClient.calls == [
+        ("browser_budget",),
+        ("set_browser_budget", {"limit_cents": 2550, "auto_under_cents": 500, "merchants": ["shop.example"], "other_merchants": "block"}),
+        ("resize", {"cpus": 4, "memory_mb": None, "disk_gb": None, "cpu_class": None}),
+        ("captcha_solver",),
+        ("solve_captcha", "turnstile", "sk", "https://example.com", 180),
+    ]
+
+
+def test_flows_validate_stdin_caches_once(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
+    reads = []
+
+    class _CountingStdin:
+        def read(self) -> str:
+            reads.append(1)
+            return '{"graph": {"nodes": []}}'
+
+    _FakeClient.calls = []
+    monkeypatch.setattr(cli, "Sandboxes", _FakeClient)
+    monkeypatch.setattr(cli, "_STDIN", None)
+    monkeypatch.setattr(sys, "stdin", _CountingStdin())
+
+    assert cli.main(["flows", "validate", "-"]) == 0
+    assert len(reads) == 1
+    assert "valid: it will run" in capsys.readouterr().out
+    assert _FakeClient.calls == [("flows.validate", {"graph": {"nodes": []}}, None)]

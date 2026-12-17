@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from typing import Any
+from typing import Any, Optional
 
 from ._cli_common import _kv, _print
 from ._cli_runs import _flow_yaml, _follow, _graph_file, _guard_args, _guards_size, _guards_text, _run_exit, _run_line, _step_line, _text
@@ -31,12 +31,16 @@ def cmd_recipes(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def _memory_use_part(x: dict) -> list:
+    if not x.get("memory"):
+        return []
+    waiting = x.get("memoryWaiting") or 0
+    return [f"memory, {waiting} to approve" if waiting else "memory"]
+
+
 def _uses_text(x: dict) -> str:
     """What an agent uses, in a few words: memory, approvals, skills, helpers and apps."""
-    parts = []
-    if x.get("memory"):
-        waiting = x.get("memoryWaiting") or 0
-        parts.append(f"memory, {waiting} to approve" if waiting else "memory")
+    parts = _memory_use_part(x)
     if x.get("approvals"):
         n = x["approvals"]
         parts.append(f"{n} approval{'' if n == 1 else 's'}")
@@ -46,179 +50,262 @@ def _uses_text(x: dict) -> str:
     return ", ".join(parts)
 
 
+def _format_agent_entry(x: dict) -> list:
+    last = (x.get("lastRun") or {}).get("status") or "never run"
+    lines = [f"{x['id']:<22} {'ready' if x.get('runnable') else 'draft':<6} {last:<10} {x.get('name') or ''}"]
+    if x.get("purpose"):
+        lines.append(f"  {x['purpose']}")
+    uses = _uses_text(x)
+    if uses:
+        lines.append(f"  uses: {uses}")
+    if x.get("problem"):
+        lines.append(f"  can't run yet: {x['problem']}")
+    return lines
+
+
+def _agents_list(qr: Sandboxes, a: argparse.Namespace) -> int:
+    rows = qr.agents.list()
+    lines = [line for x in rows for line in _format_agent_entry(x)]
+    _print(a, rows, "\n".join(lines) or "no agents yet (qr agents library, then qr agents use ID)")
+    return 0
+
+
+def _agents_library(qr: Sandboxes, a: argparse.Namespace) -> int:
+    rows = qr.agents.library()
+    lines = []
+    for x in rows:
+        key = "  (needs a Claude key)" if x.get("needsKey") else ""
+        lines.append(f"{x['id']:<22} {x.get('category') or '':<9} {x.get('name') or ''}{key}")
+        lines.append(f"  {x.get('purpose') or ''}")
+        uses = _uses_text(x)
+        if uses:
+            lines.append(f"  uses: {uses}")
+    _print(a, rows, "\n".join(lines) or "none")
+    return 0
+
+
+def _warn_if_draft(f: dict) -> None:
+    if not f.get("runnable") and f.get("problem"):
+        print(f"qr: saved as a draft: {f['problem']}", file=sys.stderr)
+
+
+def _agents_use(qr: Sandboxes, a: argparse.Namespace) -> int:
+    f = qr.agents.use(a.id, name=a.name)
+    _warn_if_draft(f)
+    _print(a, f, f["id"])
+    return 0
+
+
+_AGENT_ACTIONS = {
+    "list": _agents_list,
+    "ls": _agents_list,
+    "library": _agents_library,
+    "use": _agents_use,
+}
+
+
 def cmd_agents(qr: Sandboxes, a: argparse.Namespace) -> int:
     action = getattr(a, "action", None) or "list"
-    if action in ("list", "ls"):
-        rows = qr.agents.list()
-        lines = []
-        for x in rows:
-            last = (x.get("lastRun") or {}).get("status") or "never run"
-            lines.append(f"{x['id']:<22} {'ready' if x.get('runnable') else 'draft':<6} {last:<10} {x.get('name') or ''}")
-            if x.get("purpose"):
-                lines.append(f"  {x['purpose']}")
-            if _uses_text(x):
-                lines.append(f"  uses: {_uses_text(x)}")
-            if x.get("problem"):
-                lines.append(f"  can't run yet: {x['problem']}")
-        _print(a, rows, "\n".join(lines) or "no agents yet (qr agents library, then qr agents use ID)")
-        return 0
-    if action == "library":
-        rows = qr.agents.library()
-        lines = []
-        for x in rows:
-            key = "  (needs a Claude key)" if x.get("needsKey") else ""
-            lines.append(f"{x['id']:<22} {x.get('category') or '':<9} {x.get('name') or ''}{key}")
-            lines.append(f"  {x.get('purpose') or ''}")
-            if _uses_text(x):
-                lines.append(f"  uses: {_uses_text(x)}")
-        _print(a, rows, "\n".join(lines) or "none")
-        return 0
-    if action == "use":
-        f = qr.agents.use(a.id, name=a.name)
-        if not f.get("runnable") and f.get("problem"):
-            print(f"qr: saved as a draft: {f['problem']}", file=sys.stderr)
-        _print(a, f, f["id"])
-        return 0
-    raise SystemExit(f"qr: unknown agents action {action}")
+    handler = _AGENT_ACTIONS.get(action)
+    if handler is None:
+        raise SystemExit(f"qr: unknown agents action {action}")
+    return handler(qr, a)
 
 
-def cmd_flows(qr: Sandboxes, a: argparse.Namespace) -> int:
-    if a.action in ("list", "ls"):
-        rows = qr.flows.list()
-        _print(a, rows, "\n".join(_flow_line(f) for f in rows) or "no flows yet (qr flows create --recipe ID)")
-        return 0
-    if a.action == "create":
-        if a.file and a.recipe:
-            raise SystemExit("qr: give a graph file or --recipe ID, not both")
-        y = _flow_yaml(a.file) if a.file else None
-        if y is not None:
-            f = qr.flows.create_from_yaml(y)
-            if a.name:
-                f = qr.flows.update(f["id"], name=a.name)
-            if not f.get("runnable") and f.get("problem"):
-                print(f"qr: saved as a draft: {f['problem']}", file=sys.stderr)
-            _print(a, f, f["id"])
-            return 0
-        data = _graph_file(a.file) if a.file else {}
-        f = qr.flows.create(data.get("graph"), recipe=a.recipe, name=a.name or data.get("name"), guards=data.get("guards"), layout=data.get("layout"))
-        if not f.get("runnable") and f.get("problem"):
-            print(f"qr: saved as a draft: {f['problem']}", file=sys.stderr)
-        _print(a, f, f["id"])
-        return 0
-    if a.action == "run":
-        r = qr.flows.run(a.id, metadata=_kv(a.meta, "--meta"), **_guards_size(a))
-        if a.wait:
-            print(f"qr: started {r['id']}", file=sys.stderr)
-            return _follow(qr, a, r["id"])
-        _print(a, r, r["id"])
-        return 0
-    if a.action == "logs":
-        if a.follow:
-            return _follow(qr, a, a.id)
-        r = qr.runs.get(a.id)
-        _print(a, r, "\n".join([_run_line(r)] + [_step_line(st) for st in r.get("steps") or []]))
-        return _run_exit(r) if r.get("status") in ("done", "failed", "stopped", "cancelled") else 0
-    if a.action in ("delete", "rm"):
-        _print(a, qr.flows.delete(a.id), f"{a.id} deleted")
-        return 0
-    if a.action == "rules-test":
-        data = json.loads(_text(a.file))
-        if isinstance(data, dict) and isinstance(data.get("graph"), dict):
-            data = data["graph"]
-        if isinstance(data, dict) and isinstance(data.get("policy"), dict):
-            data = data["policy"]
-        rules = data.get("rules") if isinstance(data, dict) else data
-        try:
-            args = json.loads(a.args) if a.args else {}
-        except ValueError:
-            raise SystemExit("qr: --args must be JSON, like '{\"amount\": 750}'")
-        call: dict = {"tool": a.tool, "args": args}
-        if a.app:
-            call["app"] = a.app
-        r = qr.flows.test_rules(rules or [], call, step=a.step)
-        rule = r.get("rule") or {}
-        _print(a, r, f"{r['decision']}: {r['why']}" + (f"\n  rule: {rule.get('description')}" if rule.get("description") else ""))
-        return 0
-    if a.action == "validate":
-        if bool(a.file) == bool(a.flow):
-            raise SystemExit("qr: give a flow file or --flow ID")
-        y = _flow_yaml(a.file) if a.file else None
-        v = qr.flows.validate_yaml(y) if y is not None else qr.flows.validate(_graph_file(a.file)) if a.file else qr.flows.validate(flow=a.flow)
-        lines = ["valid: it will run" if v.get("valid") else "not valid:"]
-        for p in v.get("problems") or []:
-            where = f" ({p['path']})" if p.get("path") else ""
-            lines.append(f"  {p['message']}{where}")
-        sb = v.get("sandboxes") or {}
-        if sb.get("atOnce") is not None:
-            lines.append(f"  sandboxes at once: {sb['atOnce']} of {sb.get('limit')}")
-        for step, note in (v.get("policy") or {}).items():
-            lines.append(f"  {step}: {note}")
-        _print(a, v, "\n".join(lines))
-        return 0 if v.get("valid") else 1
-    if a.action in ("draft", "describe"):
-        d = qr.flows.draft(" ".join(a.description), key=a.key, save=not a.no_save)
-        if a.output:
-            doc = {"name": d.get("name"), "graph": d.get("graph"), "guards": d.get("guards")}
-            with open(a.output, "w") as f:
-                f.write(json.dumps(doc, indent=2) + "\n")
-        lines = [d.get("name") or "Drafted flow"]
-        lines += [f"  {i}. {s}" for i, s in enumerate(d.get("summary") or [], 1)]
-        if d.get("flowId"):
-            lines.append(f"saved as {d['flowId']} (qr flows run {d['flowId']} --wait)")
-        if a.output:
-            lines.append(f"written to {a.output}")
-        if d.get("costUsd") is not None:
-            lines.append(f"drafting cost about ${d['costUsd']:.3f} on your key")
-        _print(a, d, "\n".join(lines))
-        return 0
-    if a.action == "export":
-        as_yaml = a.yaml or bool(a.output and a.output.lower().endswith((".yaml", ".yml")))
-        text = qr.flows.export_yaml(a.id).rstrip("\n") if as_yaml else json.dumps(qr.flows.export(a.id), indent=2)
-        if a.output:
-            with open(a.output, "w") as fh:
-                fh.write(text + "\n")
-            print(f"qr: wrote {a.output}", file=sys.stderr)
-        else:
-            print(text)
-        return 0
-    if a.action == "update":
-        y = _flow_yaml(a.file)
-        if y is not None:
-            f = qr.flows.update_from_yaml(a.id, y)
-            if a.name:
-                f = qr.flows.update(a.id, name=a.name)
-            if not f.get("runnable") and f.get("problem"):
-                print(f"qr: saved as a draft: {f['problem']}", file=sys.stderr)
-            _print(a, f, f"{a.id} saved")
-            return 0
-        data = _graph_file(a.file)
-        f = qr.flows.update(a.id, name=a.name or data.get("name"), graph=data.get("graph"), guards=data.get("guards"), layout=data.get("layout"))
-        if not f.get("runnable") and f.get("problem"):
-            print(f"qr: saved as a draft: {f['problem']}", file=sys.stderr)
-        _print(a, f, f"{a.id} saved")
-        return 0
-    if a.action == "schema":
-        print(json.dumps(qr.flows.schema(), indent=2))
-        return 0
-    if a.action == "memory":
-        if a.set or a.auto_approve:
-            content = None
-            if a.set:
-                content = (sys.stdin if a.set == "-" else open(a.set)).read()
-            qr.flows.update_memory(a.id, content=content, auto_approve=None if not a.auto_approve else a.auto_approve == "on")
-        m = qr.flows.memory(a.id)
-        waiting = qr.flows.memory_changes(a.id, status="pending") if m.get("pending") else []
-        state = "on" if m.get("on") else "off (turn on with graph.memory: true)"
-        who = "agents' updates saved on their own" if m.get("autoApprove") else "agents' updates wait for a person"
-        lines = [f"memory {state}, {who}"]
-        lines.append(m.get("content") or "(empty)")
-        for w in waiting:
-            lines.append(f"\nwaiting {w['id']}: {w.get('step') or 'an agent'}: {w.get('reason') or ''}".rstrip())
-            lines += [f"  {l['op']} {l['text']}" for l in w.get("diff") or [] if l["op"] != " "]
-        if waiting:
-            lines.append("\napprove or reject these in the dashboard: the flow's Flow settings > Memory")
-        _print(a, {**m, "waiting": waiting}, "\n".join(lines))
-        return 0
+def _flows_list(qr: Sandboxes, a: argparse.Namespace) -> int:
+    rows = qr.flows.list()
+    _print(a, rows, "\n".join(_flow_line(f) for f in rows) or "no flows yet (qr flows create --recipe ID)")
+    return 0
+
+
+def _create_flow_from_args(qr: Sandboxes, a: argparse.Namespace) -> dict:
+    y = _flow_yaml(a.file) if a.file else None
+    if y is not None:
+        f = qr.flows.create_from_yaml(y)
+        return qr.flows.update(f["id"], name=a.name) if a.name else f
+    data = _graph_file(a.file) if a.file else {}
+    return qr.flows.create(data.get("graph"), recipe=a.recipe, name=a.name or data.get("name"), guards=data.get("guards"), layout=data.get("layout"))
+
+
+def _flows_create(qr: Sandboxes, a: argparse.Namespace) -> int:
+    if a.file and a.recipe:
+        raise SystemExit("qr: give a graph file or --recipe ID, not both")
+    f = _create_flow_from_args(qr, a)
+    _warn_if_draft(f)
+    _print(a, f, f["id"])
+    return 0
+
+
+def _flows_run(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.flows.run(a.id, metadata=_kv(a.meta, "--meta"), **_guards_size(a))
+    if a.wait:
+        print(f"qr: started {r['id']}", file=sys.stderr)
+        return _follow(qr, a, r["id"])
+    _print(a, r, r["id"])
+    return 0
+
+
+def _flows_logs(qr: Sandboxes, a: argparse.Namespace) -> int:
+    if a.follow:
+        return _follow(qr, a, a.id)
+    r = qr.runs.get(a.id)
+    _print(a, r, "\n".join([_run_line(r)] + [_step_line(st) for st in r.get("steps") or []]))
+    return _run_exit(r) if r.get("status") in ("done", "failed", "stopped", "cancelled") else 0
+
+
+def _flows_delete(qr: Sandboxes, a: argparse.Namespace) -> int:
+    _print(a, qr.flows.delete(a.id), f"{a.id} deleted")
+    return 0
+
+
+def _extract_rules(data: Any) -> Any:
+    if isinstance(data, dict) and isinstance(data.get("graph"), dict):
+        data = data["graph"]
+    if isinstance(data, dict) and isinstance(data.get("policy"), dict):
+        data = data["policy"]
+    return data.get("rules") if isinstance(data, dict) else data
+
+
+def _flows_rules_test(qr: Sandboxes, a: argparse.Namespace) -> int:
+    rules = _extract_rules(json.loads(_text(a.file)))
+    try:
+        args = json.loads(a.args) if a.args else {}
+    except ValueError:
+        raise SystemExit('qr: --args must be JSON, like \'{"amount": 750}\'')
+    call: dict = {"tool": a.tool, "args": args}
+    if a.app:
+        call["app"] = a.app
+    r = qr.flows.test_rules(rules or [], call, step=a.step)
+    rule = r.get("rule") or {}
+    suffix = f"\n  rule: {rule.get('description')}" if rule.get("description") else ""
+    _print(a, r, f"{r['decision']}: {r['why']}{suffix}")
+    return 0
+
+
+def _run_flow_validation(qr: Sandboxes, a: argparse.Namespace) -> dict:
+    if not a.file:
+        return qr.flows.validate(flow=a.flow)
+    y = _flow_yaml(a.file)
+    return qr.flows.validate_yaml(y) if y is not None else qr.flows.validate(_graph_file(a.file))
+
+
+def _format_validation_lines(v: dict) -> list:
+    lines = ["valid: it will run" if v.get("valid") else "not valid:"]
+    for p in v.get("problems") or []:
+        path = f" ({p['path']})" if p.get("path") else ""
+        lines.append(f"  {p['message']}{path}")
+    sb = v.get("sandboxes") or {}
+    if sb.get("atOnce") is not None:
+        lines.append(f"  sandboxes at once: {sb['atOnce']} of {sb.get('limit')}")
+    lines += [f"  {step}: {note}" for step, note in (v.get("policy") or {}).items()]
+    return lines
+
+
+def _flows_validate(qr: Sandboxes, a: argparse.Namespace) -> int:
+    if bool(a.file) == bool(a.flow):
+        raise SystemExit("qr: give a flow file or --flow ID")
+    v = _run_flow_validation(qr, a)
+    _print(a, v, "\n".join(_format_validation_lines(v)))
+    return 0 if v.get("valid") else 1
+
+
+def _write_draft_output(d: dict, output: str) -> None:
+    doc = {"name": d.get("name"), "graph": d.get("graph"), "guards": d.get("guards")}
+    with open(output, "w") as f:
+        f.write(json.dumps(doc, indent=2) + "\n")
+
+
+def _format_draft_lines(d: dict, output: Optional[str]) -> list:
+    lines = [d.get("name") or "Drafted flow"]
+    lines += [f"  {i}. {s}" for i, s in enumerate(d.get("summary") or [], 1)]
+    if d.get("flowId"):
+        lines.append(f"saved as {d['flowId']} (qr flows run {d['flowId']} --wait)")
+    if output:
+        lines.append(f"written to {output}")
+    if d.get("costUsd") is not None:
+        lines.append(f"drafting cost about ${d['costUsd']:.3f} on your key")
+    return lines
+
+
+def _flows_draft(qr: Sandboxes, a: argparse.Namespace) -> int:
+    d = qr.flows.draft(" ".join(a.description), key=a.key, save=not a.no_save)
+    if a.output:
+        _write_draft_output(d, a.output)
+    _print(a, d, "\n".join(_format_draft_lines(d, a.output)))
+    return 0
+
+
+def _flows_export(qr: Sandboxes, a: argparse.Namespace) -> int:
+    as_yaml = a.yaml or bool(a.output and a.output.lower().endswith((".yaml", ".yml")))
+    text = qr.flows.export_yaml(a.id).rstrip("\n") if as_yaml else json.dumps(qr.flows.export(a.id), indent=2)
+    if a.output:
+        with open(a.output, "w") as fh:
+            fh.write(text + "\n")
+        print(f"qr: wrote {a.output}", file=sys.stderr)
+    else:
+        print(text)
+    return 0
+
+
+def _update_flow_from_file(qr: Sandboxes, a: argparse.Namespace) -> dict:
+    y = _flow_yaml(a.file)
+    if y is not None:
+        f = qr.flows.update_from_yaml(a.id, y)
+        return qr.flows.update(a.id, name=a.name) if a.name else f
+    data = _graph_file(a.file)
+    return qr.flows.update(a.id, name=a.name or data.get("name"), graph=data.get("graph"), guards=data.get("guards"), layout=data.get("layout"))
+
+
+def _flows_update(qr: Sandboxes, a: argparse.Namespace) -> int:
+    f = _update_flow_from_file(qr, a)
+    _warn_if_draft(f)
+    _print(a, f, f"{a.id} saved")
+    return 0
+
+
+def _flows_schema(qr: Sandboxes, _a: argparse.Namespace) -> int:
+    print(json.dumps(qr.flows.schema(), indent=2))
+    return 0
+
+
+def _read_memory_input(path: str) -> str:
+    if path == "-":
+        return sys.stdin.read()
+    with open(path) as fh:
+        return fh.read()
+
+
+def _apply_memory_update(qr: Sandboxes, a: argparse.Namespace) -> None:
+    if not (a.set or a.auto_approve):
+        return
+    content = _read_memory_input(a.set) if a.set else None
+    auto_approve = None if not a.auto_approve else a.auto_approve == "on"
+    qr.flows.update_memory(a.id, content=content, auto_approve=auto_approve)
+
+
+def _format_memory_waiting(waiting: list) -> list:
+    if not waiting:
+        return []
+    lines = []
+    for w in waiting:
+        lines.append(f"\nwaiting {w['id']}: {w.get('step') or 'an agent'}: {w.get('reason') or ''}".rstrip())
+        lines += [f"  {l['op']} {l['text']}" for l in w.get("diff") or [] if l["op"] != " "]
+    lines.append("\napprove or reject these in the dashboard: the flow's Flow settings > Memory")
+    return lines
+
+
+def _flows_memory(qr: Sandboxes, a: argparse.Namespace) -> int:
+    _apply_memory_update(qr, a)
+    m = qr.flows.memory(a.id)
+    waiting = qr.flows.memory_changes(a.id, status="pending") if m.get("pending") else []
+    state = "on" if m.get("on") else "off (turn on with graph.memory: true)"
+    who = "agents' updates saved on their own" if m.get("autoApprove") else "agents' updates wait for a person"
+    lines = [f"memory {state}, {who}", m.get("content") or "(empty)"] + _format_memory_waiting(waiting)
+    _print(a, {**m, "waiting": waiting}, "\n".join(lines))
+    return 0
+
+
+def _flows_get(qr: Sandboxes, a: argparse.Namespace) -> int:
     f = qr.flows.get(a.id)
     g = f.get("graph") or {}
     lines = [_flow_line(f)]
@@ -228,6 +315,30 @@ def cmd_flows(qr: Sandboxes, a: argparse.Namespace) -> int:
     lines += [f"  {n.get('id', ''):<14} {n.get('kind') or 'run':<8} {n.get('label') or ''}".rstrip() for n in g.get("nodes") or []]
     _print(a, f, "\n".join(lines))
     return 0
+
+
+_FLOW_ACTIONS = {
+    "list": _flows_list,
+    "ls": _flows_list,
+    "create": _flows_create,
+    "run": _flows_run,
+    "logs": _flows_logs,
+    "delete": _flows_delete,
+    "rm": _flows_delete,
+    "rules-test": _flows_rules_test,
+    "validate": _flows_validate,
+    "draft": _flows_draft,
+    "describe": _flows_draft,
+    "export": _flows_export,
+    "update": _flows_update,
+    "schema": _flows_schema,
+    "memory": _flows_memory,
+}
+
+
+def cmd_flows(qr: Sandboxes, a: argparse.Namespace) -> int:
+    handler = _FLOW_ACTIONS.get(a.action, _flows_get)
+    return handler(qr, a)
 
 
 def add_flows_and_agents_parsers(sub: Any, common: argparse.ArgumentParser) -> None:
@@ -276,7 +387,10 @@ def add_flows_and_agents_parsers(sub: Any, common: argparse.ArgumentParser) -> N
     fl_logs = fa.add_parser("logs", parents=[common], help="a run's steps and what each printed (-f follows it until it ends)")
     fl_logs.add_argument("id", help="a run id (run_…), as qr flows run prints it")
     fl_logs.add_argument("-f", "--follow", action="store_true")
+    _add_agents_and_recipes_parsers(sub, common)
 
+
+def _add_agents_and_recipes_parsers(sub: Any, common: argparse.ArgumentParser) -> None:
     ag = sub.add_parser("agents", aliases=["agent"], parents=[common], help="agents: your flows with an agent step, and ready-made ones to copy")
     ag.set_defaults(fn=cmd_agents, action=None)
     aa = ag.add_subparsers(dest="action")

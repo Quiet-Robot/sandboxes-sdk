@@ -40,7 +40,6 @@ from . import (
     _cli_account,
     _cli_browser,
     _cli_channels_runners,
-    _cli_common,
     _cli_flows,
     _cli_org,
     _cli_runs,
@@ -90,31 +89,57 @@ def parser() -> argparse.ArgumentParser:
     return p
 
 
+def _is_graph_run_invocation(a: argparse.Namespace) -> bool:
+    if a.command != "run":
+        return False
+    return bool(a.cmd) and a.cmd[0] in RUN_ACTIONS
+
+
+def _reparse_graph_run(outer: argparse.Namespace) -> argparse.Namespace:
+    a = run_parser().parse_args(outer.cmd)
+    a.fn = cmd_graph_run
+    a.json = a.json or outer.json
+    a.api_key = a.api_key or outer.api_key
+    a.base_url = a.base_url or outer.base_url
+    return a
+
+
+def _normalize_command_argv(a: argparse.Namespace) -> bool:
+    if a.cmd and a.cmd[0] == "--":
+        a.cmd = a.cmd[1:]
+    if not a.cmd:
+        print(f"qr {a.command}: give a command to run", file=sys.stderr)
+        return False
+    return True
+
+
+def _uses_in_sandbox_channels(a: argparse.Namespace) -> bool:
+    if getattr(a, "fn", None) is not cmd_channels:
+        return False
+    if not os.environ.get("QR_CHANNELS_URL"):
+        return False
+    has_key = bool(a.api_key or os.environ.get("QR_API_KEY"))
+    return not has_key
+
+
+def _dispatch_command(a: argparse.Namespace) -> int:
+    if getattr(a, "account", None):
+        return a.account(a)
+    fn = getattr(a, "fn", None)
+    if fn is cmd_docs or _uses_in_sandbox_channels(a):
+        return fn(None, a)
+    qr = Sandboxes(api_key=a.api_key, base_url=a.base_url)
+    return fn(qr, a)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     a = parser().parse_args(argv)
-    if a.command == "run" and a.cmd and a.cmd[0] in RUN_ACTIONS:
-        outer = a
-        a = run_parser().parse_args(a.cmd)
-        a.fn = cmd_graph_run
-        a.json = a.json or outer.json
-        a.api_key = a.api_key or outer.api_key
-        a.base_url = a.base_url or outer.base_url
-    elif a.command in ("exec", "run"):
-        if a.cmd and a.cmd[0] == "--":
-            a.cmd = a.cmd[1:]
-        if not a.cmd:
-            print(f"qr {a.command}: give a command to run", file=sys.stderr)
-            return 2
+    if _is_graph_run_invocation(a):
+        a = _reparse_graph_run(a)
+    elif a.command in ("exec", "run") and not _normalize_command_argv(a):
+        return 2
     try:
-        if getattr(a, "account", None):
-            return a.account(a)
-        # Inside a sandbox started with channels: no key, the sandbox's own address.
-        if getattr(a, "fn", None) is cmd_docs:
-            return a.fn(None, a)
-        if getattr(a, "fn", None) is cmd_channels and os.environ.get("QR_CHANNELS_URL") and not (a.api_key or os.environ.get("QR_API_KEY")):
-            return a.fn(None, a)
-        qr = Sandboxes(api_key=a.api_key, base_url=a.base_url)
-        return a.fn(qr, a)
+        return _dispatch_command(a)
     except ValueError as err:
         print(f"qr: {err}", file=sys.stderr)
         return 2

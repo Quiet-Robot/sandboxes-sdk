@@ -120,7 +120,7 @@ def _browser(a: argparse.Namespace) -> Optional[dict]:
     return None
 
 
-def _create_options(a: argparse.Namespace) -> dict:
+def _build_egress_option(a: argparse.Namespace) -> Optional[dict]:
     # Only what was asked for: everything left out comes from the organization's
     # default network (the dashboard's Policies page). --allow alone means allowlist.
     egress: dict = {}
@@ -132,6 +132,10 @@ def _create_options(a: argparse.Namespace) -> dict:
         egress["deny"] = a.deny
     if a.lock is not None:
         egress["lock"] = a.lock
+    return egress or None
+
+
+def _create_options(a: argparse.Namespace) -> dict:
     key = getattr(a, "idempotency_key", None)
     return dict(
         **({"idempotency_key": key} if key else {}),
@@ -144,7 +148,7 @@ def _create_options(a: argparse.Namespace) -> dict:
         timeout_sec=a.timeout,
         region=a.region,
         snapshot_id=a.snapshot,
-        egress=egress or None,
+        egress=_build_egress_option(a),
         env=_kv(a.env, "--env"),
         metadata=_kv(a.meta, "--meta"),
         secrets=a.secret,

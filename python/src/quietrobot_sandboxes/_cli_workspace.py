@@ -23,11 +23,28 @@ def cmd_exec(qr: Sandboxes, a: argparse.Namespace) -> int:
     return _run(sbx, cmd, a, pending)
 
 
+def _read_optional_stdin(a: argparse.Namespace) -> Any:
+    path = getattr(a, "stdin", None)
+    if not path:
+        return None
+    return sys.stdin.read() if path == "-" else open(path).read()
+
+
+def _format_exec_exit(a: argparse.Namespace, e: dict) -> int:
+    if a.json:
+        _print(a, e)
+    elif e["status"] == "pending_approval":
+        print(f"{e['id']} is waiting for approval.", file=sys.stderr)
+        return 0
+    elif e.get("timedOut"):
+        print("qr: the command timed out", file=sys.stderr)
+    code = e.get("exitCode")
+    return code if isinstance(code, int) else (0 if e["status"] == "completed" else 1)
+
+
 def _run(sbx: Sandbox, cmd: str, a: argparse.Namespace, pending=_pending) -> int:
     """Runs cmd, streaming its output unless --json. Returns its exit code."""
-    stdin = None
-    if getattr(a, "stdin", None):
-        stdin = sys.stdin.read() if a.stdin == "-" else open(a.stdin).read()
+    stdin = _read_optional_stdin(a)
     if getattr(a, "background", False):
         p = sbx.spawn(cmd, cwd=a.cwd, env=_kv(a.env, "--env"), timeout_ms=a.timeout_ms, stdin=stdin, on_pending=pending)
         _print(a, p.execution, p.id)
@@ -48,15 +65,7 @@ def _run(sbx: Sandbox, cmd: str, a: argparse.Namespace, pending=_pending) -> int
     except CommandDeniedError as err:
         print(str(err), file=sys.stderr)
         return 126
-    if a.json:
-        _print(a, e)
-    elif e["status"] == "pending_approval":
-        print(f"{e['id']} is waiting for approval.", file=sys.stderr)
-        return 0
-    elif e.get("timedOut"):
-        print("qr: the command timed out", file=sys.stderr)
-    code = e.get("exitCode")
-    return code if isinstance(code, int) else (0 if e["status"] == "completed" else 1)
+    return _format_exec_exit(a, e)
 
 
 def cmd_editor(qr: Sandboxes, a: argparse.Namespace) -> int:
@@ -109,6 +118,43 @@ def cmd_kill(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def _enable_raw_tty(t: Any) -> Any:
+    if not sys.stdin.isatty():
+        return None
+    import signal
+    import termios
+    import tty as ttymod
+
+    old = termios.tcgetattr(sys.stdin.fileno())
+    ttymod.setraw(sys.stdin.fileno())
+
+    def on_resize(*_: Any) -> None:
+        try:
+            c, r = os.get_terminal_size()
+            t.resize(c, r)
+        except Exception:
+            pass
+
+    signal.signal(signal.SIGWINCH, on_resize)
+    return old
+
+
+def _pump_terminal_stdin(t: Any) -> None:
+    fd = sys.stdin.fileno()
+    while not t.done:
+        try:
+            data = os.read(fd, 4096)
+        except OSError:
+            break
+        try:
+            if not data:
+                t.close_stdin()
+                break
+            t.send_stdin(data.decode("utf-8", "replace"))
+        except SandboxesError:
+            break
+
+
 def cmd_shell(qr: Sandboxes, a: argparse.Namespace) -> int:
     """An interactive terminal: raw keyboard in, screen out, resized with the window."""
     sbx = qr.get(a.id)
@@ -117,41 +163,8 @@ def cmd_shell(qr: Sandboxes, a: argparse.Namespace) -> int:
     if t.execution["status"] != "running":
         print(f"qr: terminal {t.execution['status']}", file=sys.stderr)
         return 1
-    tty = sys.stdin.isatty()
-    old = None
-    if tty:
-        import signal
-        import termios
-        import tty as ttymod
-
-        old = termios.tcgetattr(sys.stdin.fileno())
-        ttymod.setraw(sys.stdin.fileno())
-
-        def on_resize(*_):
-            try:
-                c, r = os.get_terminal_size()
-                t.resize(c, r)
-            except Exception:
-                pass
-
-        signal.signal(signal.SIGWINCH, on_resize)
-
-    def pump() -> None:
-        fd = sys.stdin.fileno()
-        while not t.done:
-            try:
-                data = os.read(fd, 4096)
-            except OSError:
-                break
-            try:
-                if not data:
-                    t.close_stdin()
-                    break
-                t.send_stdin(data.decode("utf-8", "replace"))
-            except SandboxesError:
-                break
-
-    threading.Thread(target=pump, daemon=True).start()
+    old = _enable_raw_tty(t)
+    threading.Thread(target=_pump_terminal_stdin, args=(t,), daemon=True).start()
     out = sys.stdout.buffer
     try:
         for _, data in t:
@@ -174,47 +187,64 @@ def _split(target: str):
     return None, target
 
 
-def upload(sbx: Sandbox, local: str, remote: str) -> str:
-    """Copies a local file or folder into the sandbox. Folders go as one tar."""
-    if os.path.isdir(local):
-        buf = io.BytesIO()
-        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-            for name in sorted(os.listdir(local)):
-                if name in (".git", "node_modules", ".venv", "__pycache__"):
-                    continue
+def _tar_local_dir(local: str) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name in sorted(os.listdir(local)):
+            if name not in (".git", "node_modules", ".venv", "__pycache__"):
                 tar.add(os.path.join(local, name), arcname=name)
-        tmp = ".qr/upload.tgz"
-        sbx.exec("mkdir -p ~/.qr")
-        sbx.files.write(tmp, buf.getvalue())
-        q = shlex.quote(remote)
-        e = sbx.exec(f"mkdir -p {q} && tar -xzf ~/{tmp} -C {q} && rm -f ~/{tmp}")
-        if e.get("exitCode") != 0:
-            raise SandboxesError(500, "upload_failed", e.get("stderr") or "tar failed")
-        return f"Copied {local} to {remote} ({len(buf.getvalue())} bytes compressed)"
+    return buf.getvalue()
+
+
+def _upload_directory(sbx: Sandbox, local: str, remote: str) -> str:
+    archive = _tar_local_dir(local)
+    tmp = ".qr/upload.tgz"
+    sbx.exec("mkdir -p ~/.qr")
+    sbx.files.write(tmp, archive)
+    q = shlex.quote(remote)
+    e = sbx.exec(f"mkdir -p {q} && tar -xzf ~/{tmp} -C {q} && rm -f ~/{tmp}")
+    if e.get("exitCode") != 0:
+        raise SandboxesError(500, "upload_failed", e.get("stderr") or "tar failed")
+    return f"Copied {local} to {remote} ({len(archive)} bytes compressed)"
+
+
+def _upload_file(sbx: Sandbox, local: str, remote: str) -> str:
     with open(local, "rb") as f:
         data = f.read()
-    if remote.endswith("/") or remote == ".":
-        remote = remote.rstrip("/") + "/" + os.path.basename(local) if remote != "." else os.path.basename(local)
+    if remote == ".":
+        remote = os.path.basename(local)
+    elif remote.endswith("/"):
+        remote = remote.rstrip("/") + "/" + os.path.basename(local)
     r = sbx.files.write(remote, data)
     return f"Wrote {r['bytes']} bytes to {r['path']}"
 
 
+def upload(sbx: Sandbox, local: str, remote: str) -> str:
+    """Copies a local file or folder into the sandbox. Folders go as one tar."""
+    if os.path.isdir(local):
+        return _upload_directory(sbx, local, remote)
+    return _upload_file(sbx, local, remote)
+
+
+def _extract_tar(data: bytes, local: str) -> None:
+    os.makedirs(local, exist_ok=True)
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+        try:
+            tar.extractall(local, filter="data")
+        except TypeError:  # Python before 3.12
+            tar.extractall(local)
+
+
 def download(sbx: Sandbox, remote: str, local: str) -> str:
     q = shlex.quote(remote)
-    is_dir = sbx.exec(f"test -d {q}").get("exitCode") == 0
-    if is_dir:
+    if sbx.exec(f"test -d {q}").get("exitCode") == 0:
         tmp = ".qr/download.tgz"
         e = sbx.exec(f"mkdir -p ~/.qr && tar -czf ~/{tmp} -C {q} .")
         if e.get("exitCode") != 0:
             raise SandboxesError(500, "download_failed", e.get("stderr") or "tar failed")
         data = sbx.files.read(tmp)
         sbx.exec(f"rm -f ~/{tmp}")
-        os.makedirs(local, exist_ok=True)
-        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
-            try:
-                tar.extractall(local, filter="data")
-            except TypeError:  # Python before 3.12
-                tar.extractall(local)
+        _extract_tar(data, local)
         return f"Copied {remote} to {local}"
     data = sbx.files.read(remote)
     if os.path.isdir(local):
@@ -270,6 +300,18 @@ def cmd_unexpose(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def _print_code_output(r: dict) -> None:
+    sys.stdout.write(r["stdout"])
+    sys.stderr.write(r["stderr"])
+    for x in r["results"]:
+        if x.get("png"):
+            print(f"[figure: {len(x['png']) * 3 // 4} byte PNG]")
+        elif x.get("text"):
+            print(x["text"])
+    if r.get("error"):
+        sys.stderr.write(r["error"]["traceback"] or r["error"]["value"])
+
+
 def cmd_code(qr: Sandboxes, a: argparse.Namespace) -> int:
     code = sys.stdin.read() if a.file == "-" else open(a.file).read()
     r = qr.get(a.id).run_code(code, on_pending=_pending)
@@ -277,16 +319,33 @@ def cmd_code(qr: Sandboxes, a: argparse.Namespace) -> int:
         r.pop("execution", None)
         _print(a, r)
     else:
-        sys.stdout.write(r["stdout"])
-        sys.stderr.write(r["stderr"])
-        for x in r["results"]:
-            if x.get("png"):
-                print(f"[figure: {len(x['png']) * 3 // 4} byte PNG]")
-            elif x.get("text"):
-                print(x["text"])
-        if r.get("error"):
-            sys.stderr.write(r["error"]["traceback"] or r["error"]["value"])
+        _print_code_output(r)
     return 1 if r.get("error") else 0
+
+
+def _upload_run_inputs(sbx: Sandbox, uploads: list) -> None:
+    for up in uploads:
+        local, _, remote = up.partition(":")
+        print("qr: " + upload(sbx, local, remote or "work"), file=sys.stderr)
+
+
+def _download_run_outputs(sbx: Sandbox, downloads: list) -> None:
+    for down in downloads:
+        remote, _, local = down.partition(":")
+        try:
+            print("qr: " + download(sbx, remote, local or "."), file=sys.stderr)
+        except SandboxesError as err:
+            print(f"qr: could not copy {remote}: {err.message}", file=sys.stderr)
+
+
+def _cleanup_run_sandbox(sbx: Sandbox, keep: bool) -> None:
+    if keep:
+        print(f"qr: kept {sbx.id}", file=sys.stderr)
+        return
+    try:
+        sbx.destroy()
+    except SandboxesError:
+        pass
 
 
 def cmd_run(qr: Sandboxes, a: argparse.Namespace) -> int:
@@ -298,26 +357,13 @@ def cmd_run(qr: Sandboxes, a: argparse.Namespace) -> int:
     print(f"qr: started {sbx.id}", file=sys.stderr)
     code = 1
     try:
-        for up in a.upload or []:
-            local, _, remote = up.partition(":")
-            print("qr: " + upload(sbx, local, remote or "work"), file=sys.stderr)
-        workdir = a.cwd or (((a.upload or [""])[0].partition(":")[2] or "work") if a.upload else None)
-        a.cwd = workdir
+        uploads = a.upload or []
+        _upload_run_inputs(sbx, uploads)
+        a.cwd = a.cwd or ((uploads[0].partition(":")[2] or "work") if uploads else None)
         code = _run(sbx, _command(a.cmd), a)
-        for down in a.download or []:
-            remote, _, local = down.partition(":")
-            try:
-                print("qr: " + download(sbx, remote, local or "."), file=sys.stderr)
-            except SandboxesError as err:
-                print(f"qr: could not copy {remote}: {err.message}", file=sys.stderr)
+        _download_run_outputs(sbx, a.download or [])
     finally:
-        if a.keep:
-            print(f"qr: kept {sbx.id}", file=sys.stderr)
-        else:
-            try:
-                sbx.destroy()
-            except SandboxesError:
-                pass
+        _cleanup_run_sandbox(sbx, a.keep)
     return code
 
 

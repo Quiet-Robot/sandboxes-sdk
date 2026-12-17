@@ -13,30 +13,58 @@ from .client import Sandboxes, SandboxesError
 from .docs import search_docs
 
 
+def _wallets_list(qr: Sandboxes, a: argparse.Namespace) -> int:
+    rows = qr.wallets()
+    text = "\n".join(
+        f"{w['name']:<16} {w['address']}  chains {', '.join(map(str, w['rules'].get('chains', []))) or 'none (set rules)'}"
+        for w in rows
+    ) or "no wallets yet (make one on the dashboard's Wallets page, or: qr wallets create NAME)"
+    _cli_account._print(a, rows, text)
+    return 0
+
+
+def _wallets_create(qr: Sandboxes, a: argparse.Namespace) -> int:
+    rules = json.loads(open(a.rules).read()) if a.rules else None
+    out = qr.create_wallet(a.name, rules=rules)
+    _cli_account._print(a, out, f"made {out['name']}: {out['address']}\nit signs nothing until its rules are set: qr wallets rules {out['name']} --set rules.json")
+    return 0
+
+
+def _wallets_rules(qr: Sandboxes, a: argparse.Namespace) -> int:
+    out = qr.set_wallet_rules(a.name, json.loads(open(a.set).read())) if a.set else qr.wallet(a.name)
+    _cli_account._print(a, out["rules"], json.dumps(out["rules"], indent=2))
+    return 0
+
+
+def _wallets_requests(qr: Sandboxes, a: argparse.Namespace) -> int:
+    rows = qr.wallet_requests(status=a.status, wallet=a.wallet_name)
+    text = "\n".join(f"{r['createdAt'][:19]}  {r['status']:<8} {r.get('wallet', ''):<12} {r['summary']}" for r in rows) or "no requests"
+    _cli_account._print(a, rows, text)
+    return 0
+
+
+def _wallets_delete(qr: Sandboxes, a: argparse.Namespace) -> int:
+    out = qr.delete_wallet(a.name)
+    _cli_account._print(a, out, f"deleted {out['name']} and its key")
+    return 0
+
+
+_WALLET_ACTIONS = {
+    "list": _wallets_list,
+    "ls": _wallets_list,
+    "create": _wallets_create,
+    "rules": _wallets_rules,
+    "requests": _wallets_requests,
+    "delete": _wallets_delete,
+}
+
+
 def cmd_wallets(qr: Sandboxes, a: argparse.Namespace) -> int:
     action = a.action or "list"
-    out: Any
-    if action in ("list", "ls"):
-        rows = qr.wallets()
-        text = "\n".join(f"{w['name']:<16} {w['address']}  chains {', '.join(map(str, w['rules'].get('chains', []))) or 'none (set rules)'}" for w in rows) or "no wallets yet (make one on the dashboard's Wallets page, or: qr wallets create NAME)"
-        _cli_account._print(a, rows, text)
-    elif action == "create":
-        rules = json.loads(open(a.rules).read()) if a.rules else None
-        out = qr.create_wallet(a.name, rules=rules)
-        _cli_account._print(a, out, f"made {out['name']}: {out['address']}\nit signs nothing until its rules are set: qr wallets rules {out['name']} --set rules.json")
-    elif action == "rules":
-        out = qr.set_wallet_rules(a.name, json.loads(open(a.set).read())) if a.set else qr.wallet(a.name)
-        _cli_account._print(a, out["rules"], json.dumps(out["rules"], indent=2))
-    elif action == "requests":
-        rows = qr.wallet_requests(status=a.status, wallet=a.wallet_name)
-        text = "\n".join(f"{r['createdAt'][:19]}  {r['status']:<8} {r.get('wallet', ''):<12} {r['summary']}" for r in rows) or "no requests"
-        _cli_account._print(a, rows, text)
-    elif action == "delete":
-        out = qr.delete_wallet(a.name)
-        _cli_account._print(a, out, f"deleted {out['name']} and its key")
-    else:
+    handler = _WALLET_ACTIONS.get(action)
+    if handler is None:
         raise SystemExit(f"qr wallets: unknown action {action}")
-    return 0
+    return handler(qr, a)
 
 
 def cmd_secrets(qr: Sandboxes, a: argparse.Namespace) -> int:
@@ -45,7 +73,33 @@ def cmd_secrets(qr: Sandboxes, a: argparse.Namespace) -> int:
     return _cli_account.cmd_secrets(qr, a, _describe_limit)
 
 
-def cmd_secret_limits(qr: Sandboxes, a: argparse.Namespace) -> int:
+def _secret_budget_changes(qr: Sandboxes, a: argparse.Namespace) -> Optional[dict]:
+    budget: dict = {}
+    if a.per_run:
+        budget["perRun"] = _limit(a.per_run, "--per-run")
+    if a.per_month:
+        budget["perMonth"] = _limit(a.per_month, "--per-month")
+    if a.usd_per_request is not None:
+        budget["usdPerRequest"] = a.usd_per_request
+    if not budget:
+        return None
+    current = next((s for s in qr.secrets() if s["name"] == a.name), None)
+    return {**((current or {}).get("budget") or {}), **budget}
+
+
+def _secret_spend_changes(a: argparse.Namespace) -> tuple:
+    if getattr(a, "clear_spend", False):
+        return True, None
+    spend_arg = getattr(a, "spend", None)
+    if not spend_arg:
+        return False, None
+    try:
+        return True, json.loads(spend_arg)
+    except ValueError:
+        raise SystemExit('qr: --spend must be JSON, like \'{"provider": "privacy", "autoUnder": 5000, "blockOver": 20000}\'')
+
+
+def _secret_rule_and_budget_changes(qr: Sandboxes, a: argparse.Namespace) -> dict:
     changes: dict = {}
     if a.clear_rules:
         changes["rules"] = None
@@ -54,23 +108,17 @@ def cmd_secret_limits(qr: Sandboxes, a: argparse.Namespace) -> int:
     if a.clear_budget:
         changes["budget"] = None
     else:
-        budget: dict = {}
-        if a.per_run:
-            budget["perRun"] = _limit(a.per_run, "--per-run")
-        if a.per_month:
-            budget["perMonth"] = _limit(a.per_month, "--per-month")
-        if a.usd_per_request is not None:
-            budget["usdPerRequest"] = a.usd_per_request
-        if budget:
-            current = next((s for s in qr.secrets() if s["name"] == a.name), None)
-            changes["budget"] = {**((current or {}).get("budget") or {}), **budget}
-    if getattr(a, "clear_spend", False):
-        changes["spend"] = None
-    elif getattr(a, "spend", None):
-        try:
-            changes["spend"] = json.loads(a.spend)
-        except ValueError:
-            raise SystemExit('qr: --spend must be JSON, like \'{"provider": "privacy", "autoUnder": 5000, "blockOver": 20000}\'')
+        merged_budget = _secret_budget_changes(qr, a)
+        if merged_budget is not None:
+            changes["budget"] = merged_budget
+    return changes
+
+
+def cmd_secret_limits(qr: Sandboxes, a: argparse.Namespace) -> int:
+    changes = _secret_rule_and_budget_changes(qr, a)
+    has_spend, spend_val = _secret_spend_changes(a)
+    if has_spend:
+        changes["spend"] = spend_val
     if not changes:
         raise SystemExit("nothing to change: pass --rule, --per-run, --per-month, --usd-per-request, --clear-rules, --clear-budget, --spend or --clear-spend")
     _print(a, qr.update_secret(a.name, **changes), f"{a.name}: rules and budget saved")
