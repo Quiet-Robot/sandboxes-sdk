@@ -98,7 +98,7 @@ def make_handler(account, pol, token, stop_file, log_path):
                 except (TypeError, ValueError):
                     return self.reply(400, {"error": "invalid value"})
             with lock:
-                ok, why = P.check(pol, norm_tx, STATE["history"], paused=stop_file.exists())
+                ok, why = P.check(pol, norm_tx, STATE["history"], paused=stop_file.exists(), wallet=account.address)
                 if not ok:
                     log({"event": "refused", "why": why, "chainId": tx.get("chainId"), "to": tx.get("to")})
                     return self.reply(403, {"error": why})
@@ -114,8 +114,8 @@ def make_handler(account, pol, token, stop_file, log_path):
                 except Exception as e:
                     log({"event": "error", "why": str(e), "chainId": tx.get("chainId"), "to": tx.get("to")})
                     return self.reply(400, {"error": f"cannot sign transaction: {e}"})
-                STATE["history"].append((time.time(), clean["value"]))
-                log({"event": "sign", "why": why, "chainId": clean.get("chainId"), "to": clean.get("to"), "value": clean["value"]})
+                STATE["history"].append((time.time(), *P.effects(norm_tx)))
+                log({"event": "sign", "why": why, "chainId": clean.get("chainId"), "to": clean.get("to")})
             self.reply(200, {"raw": "0x" + signed.raw_transaction.hex().removeprefix("0x")})
 
         def log_message(self, *a):

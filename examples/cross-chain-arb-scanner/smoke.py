@@ -9,8 +9,7 @@ not bridge: crossing chains is not built.
         --signer https://signer.example.com --token "$SIGNER_TOKEN"
 
 Addresses are yours to supply, from the testnet's DEX docs. Put the router and both
-tokens in the signer policy's list for that chain, with the swap and approve
-functions (0x38ed1739, 0x095ea7b3).
+tokens (with their caps) in the signer policy for that chain.
 """
 
 import argparse

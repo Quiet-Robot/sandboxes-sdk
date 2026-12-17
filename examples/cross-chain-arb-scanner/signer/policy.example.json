@@ -2,11 +2,12 @@
   "chains": {
     "84532": {
       "routers": ["0x0000000000000000000000000000000000000001"],
-      "selectors": ["0x38ed1739"],
-      "max_value_wei": 0
+      "tokens": {
+        "0x0000000000000000000000000000000000000002": {"max_amount": 1000000, "max_per_day": 3000000},
+        "0x0000000000000000000000000000000000000003": {"max_amount": 1000000, "max_per_day": 3000000}
+      }
     }
   },
   "max_tx_per_day": 20,
-  "max_value_wei_per_day": 0,
   "expires_at": null
 }
