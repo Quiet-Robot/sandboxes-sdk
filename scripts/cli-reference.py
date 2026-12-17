@@ -21,7 +21,7 @@ GROUPS = [
     ("Commands and code", ["run", "exec", "shell", "logs", "kill", "code", "undo"]),
     ("Files", ["cp", "cat", "put", "files"]),
     ("Ports and links", ["ports", "expose", "link", "unexpose", "editor"]),
-    ("Agent Browser", ["browser-look", "browser-act", "logins", "proxies", "fill", "fill-card", "ask-help", "buy", "receipt", "budget", "identity"]),
+    ("Agent Browser", ["browser-look", "browser-act", "logins", "proxies", "fill", "fill-card", "ask-help", "buy", "receipt", "budget", "identity", "captcha"]),
     ("Snapshots and volumes", ["snapshot", "snapshots", "volumes"]),
     ("Keys (secrets)", ["secrets", "secret-limits", "spend"]),
     ("Approvals", ["approvals"]),

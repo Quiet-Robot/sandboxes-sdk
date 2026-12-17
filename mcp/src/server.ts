@@ -1299,6 +1299,29 @@ export function createServer(opts: ServerOptions = {}) {
   );
 
   server.registerTool(
+    "solve_captcha",
+    {
+      title: "Solve a CAPTCHA with your own solving account",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      description:
+        "Asks the organization's own CAPTCHA-solving account (CapSolver or 2Captcha, set by an owner or admin on the dashboard) to solve one CAPTCHA the browser can't pass, and waits for the answer. The token comes once: put it in the page's response field. It is off unless an owner or admin turned it on, is refused on sign-in and payment pages and for a browser signed with Quiet Robot's agent identity, and each sandbox has a limit. When it is off or refused, use ask_for_help so a person does it.",
+      inputSchema: {
+        sandboxId: sid,
+        kind: z.enum(["recaptcha_v2", "hcaptcha", "turnstile"]).describe("The kind of CAPTCHA"),
+        siteKey: z.string().describe("The page's public site key"),
+        url: z.string().describe("The address of the page that shows the CAPTCHA"),
+      },
+    },
+    async (a) => {
+      try {
+        return json(await (await sandbox(a.sandboxId)).solveCaptcha({ kind: a.kind, siteKey: a.siteKey, url: a.url }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
     "browser_identity",
     {
       title: "Check the browser's identity is consistent",

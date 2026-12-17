@@ -1069,6 +1069,21 @@ def cmd_budget(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_captcha(qr: Sandboxes, a: argparse.Namespace) -> int:
+    """With a sandbox: asks your own CAPTCHA-solving account to solve one and prints the token. Without: shows the setting."""
+    if not a.id:
+        r = qr.captcha_solver()
+        text = ("on" if r["enabled"] else "off") + (f", {r['provider']} {r['keyHint']}, {r['maxPerSession']} per sandbox" if r["configured"] else ", no account set. An owner or admin sets one under CAPTCHA solving on the dashboard")
+        _print(a, r, text)
+        return 0
+    if not (a.kind and a.site_key and a.url):
+        raise SystemExit("qr captcha SANDBOX needs --kind, --site-key and --url")
+    r = qr.get(a.id).solve_captcha(a.kind, a.site_key, a.url, wait_sec=a.wait)
+    ok = r.get("status") == "solved"
+    _print(a, r, r.get("token") if ok else f"{r.get('status')}: {r.get('reason') or 'not solved'}. Ask a person instead: qr ask-help {a.id}")
+    return 0 if ok else 1
+
+
 def cmd_identity(qr: Sandboxes, a: argparse.Namespace) -> int:
     """Shows what the browser presents against where its traffic leaves, and what disagrees."""
     r = qr.get(a.id).browser_identity()
@@ -1999,6 +2014,13 @@ def parser() -> argparse.ArgumentParser:
     rc.add_argument("--last4", help="the last four digits of the card, nothing more")
     rc.add_argument("--confirmation-url")
     rc.add_argument("--note")
+
+    cp = add("captcha", cmd_captcha, "solve a CAPTCHA with your own solving account, or show whether it is on")
+    cp.add_argument("id", nargs="?", help="the sandbox (leave out to show the setting)")
+    cp.add_argument("--kind", choices=["recaptcha_v2", "hcaptcha", "turnstile"])
+    cp.add_argument("--site-key", help="the page's public site key")
+    cp.add_argument("--url", help="the page that shows the CAPTCHA")
+    cp.add_argument("--wait", type=float, default=180, help="seconds to wait for the answer")
 
     idn = add("identity", cmd_identity, "show what the browser presents against where its traffic leaves")
     idn.add_argument("id", help="the sandbox")

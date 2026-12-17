@@ -1625,6 +1625,13 @@ class Sandboxes:
         """Removes the vault's username, password and two-step key. The saved login is kept."""
         return self.request("DELETE", f"/browser-logins/{_q(login_id)}/credentials")
 
+    # -- CAPTCHA solving with your own key ---------------------------------
+
+    def captcha_solver(self) -> Json:
+        """Your own CAPTCHA-solving account: which service, whether it is on and the per-sandbox
+        limit. Off unless an owner or admin turns it on, signed in to the dashboard. The key is never returned."""
+        return self.request("GET", "/captcha-solver")
+
     # -- browser proxies -------------------------------------------------
 
     def browser_proxies(self) -> List[Json]:
@@ -2394,6 +2401,18 @@ class Sandbox:
         """This sandbox's purchases, newest first."""
         q = f"?status={_q(status)}" if status else ""
         return self._client.request("GET", f"/sandboxes/{_q(self.id)}/browser-purchase{q}")["data"]
+
+    def solve_captcha(self, kind: str, site_key: str, url: str, wait_sec: float = 180) -> Json:
+        """Asks your own CAPTCHA-solving account to solve one CAPTCHA the browser can't pass (kind:
+        "recaptcha_v2", "hcaptcha" or "turnstile") and waits for the answer. Off unless an owner or admin
+        turned it on; refused on sign-in and payment pages and for a signed browser; each sandbox has a
+        limit. The token comes once: put it in the page's response field. If it is off or refused, use ask_for_help."""
+        s = self._client.request("POST", f"/sandboxes/{_q(self.id)}/browser-captcha", {"kind": kind, "siteKey": site_key, "url": url})
+        until = time.monotonic() + wait_sec
+        while s.get("status") == "pending" and time.monotonic() < until:
+            wait = max(1, min(55, int(until - time.monotonic() + 0.999)))
+            s = self._client.request("GET", f"/sandboxes/{_q(self.id)}/browser-captcha/{_q(s['id'])}?wait={wait}")
+        return s
 
     def browser_identity(self) -> Json:
         """What the browser presents (time zone, language, screen) against where its traffic leaves, and what disagrees."""

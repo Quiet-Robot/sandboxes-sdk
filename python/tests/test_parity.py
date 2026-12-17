@@ -261,6 +261,17 @@ def test_request_purchase() -> None:
     calls.clear()
     sbx.browser_identity()
     assert calls == [("GET", "/sandboxes/sbx_1/browser-identity", None)]
+    calls.clear()
+    qr.request = lambda m, p, b=None, **_: (calls.append((m, p, b)), {"configured": False})[1]  # type: ignore[method-assign]
+    qr.captcha_solver()
+    assert calls == [("GET", "/captcha-solver", None)]
+    calls.clear()
+    answers2 = iter([{"id": "cap_1", "status": "pending"}, {"id": "cap_1", "status": "solved", "token": "t"}])
+    qr.request = lambda m, p, b=None, **_: (calls.append((m, p, b)), next(answers2))[1]  # type: ignore[method-assign]
+    r = sbx.solve_captcha("turnstile", "0x4AAAAAAABkMYinukE8nzYS", "https://example.com/contact", wait_sec=60)
+    assert r["token"] == "t"
+    assert calls[0] == ("POST", "/sandboxes/sbx_1/browser-captcha", {"kind": "turnstile", "siteKey": "0x4AAAAAAABkMYinukE8nzYS", "url": "https://example.com/contact"})
+    assert calls[1] == ("GET", "/sandboxes/sbx_1/browser-captcha/cap_1?wait=55", None)
 
 
 def test_fill_card() -> None:

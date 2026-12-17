@@ -2,6 +2,14 @@
 
 The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship together at one version.
 
+## Unreleased
+
+### CAPTCHA solving with your own key
+- `sandbox.solveCaptcha({ kind, siteKey, url })` (Python `solve_captcha`, CLI `qr captcha`, MCP `solve_captcha`) asks the
+  organization's own CapSolver or 2Captcha account to solve one CAPTCHA and returns the token once. `client.captchaSolver.get()`
+  (Python `captcha_solver()`, `qr captcha` with no sandbox) shows whether it is on. It is off until an owner or admin
+  turns it on in the dashboard, and is refused on sign-in and payment pages and for a signed browser.
+
 ## 0.5.2
 
 ### Browser agent starter template

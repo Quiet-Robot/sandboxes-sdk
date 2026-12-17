@@ -2255,6 +2255,14 @@ export class Sandboxes {
   };
 
   /**
+   * Your own CAPTCHA-solving account: which service, whether it is on, and the per-sandbox limit. Off unless an
+   * owner or admin turns it on, signed in to the dashboard (CAPTCHA solving). The key is never returned.
+   */
+  readonly captchaSolver = {
+    get: (): Promise<CaptchaSolverInfo> => this.request<CaptchaSolverInfo>("GET", "/captcha-solver"),
+  };
+
+  /**
    * Purchases browser agents asked to make, across the organization (a person
    * approves them on the Approvals page). sandbox.requestPurchase makes one.
    */
@@ -2998,6 +3006,31 @@ export type BrowserIdentity = {
   notes: string[];
 };
 
+/** Your own CAPTCHA-solving account's settings (client.captchaSolver). Changed on the dashboard; the key is never returned. */
+export type CaptchaSolverInfo = {
+  configured: boolean;
+  provider: "capsolver" | "2captcha" | null;
+  keyHint: string | null;
+  enabled: boolean;
+  maxPerSession: number;
+  acceptedAt: string | null;
+  termsVersion: string;
+  terms: string[];
+};
+
+/** One CAPTCHA solve asked for with your own key (sandbox.solveCaptcha). The token comes once. */
+export type CaptchaSolve = {
+  id: string;
+  sandboxId: string;
+  kind: "recaptcha_v2" | "hcaptcha" | "turnstile";
+  host: string;
+  status: "pending" | "solved" | "failed" | "expired";
+  reason: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+  token?: string;
+};
+
 export type BrowserBudget = {
   sandboxId: string;
   set: boolean;
@@ -3371,6 +3404,22 @@ export class Sandbox {
   /** This sandbox's purchases, newest first. */
   async purchases(status?: BrowserPurchase["status"]): Promise<BrowserPurchase[]> {
     return (await this.client.request<{ data: BrowserPurchase[] }>("GET", this.path(`/browser-purchase${query({ status })}`))).data;
+  }
+
+  /**
+   * Asks your own CAPTCHA-solving account to solve one CAPTCHA the browser can't pass, and waits for the answer.
+   * Off unless an owner or admin turned it on; refused on sign-in and payment pages and for a signed browser, and each
+   * sandbox has a limit. The token is given once: put it in the page's response field. If it is off or refused, ask a
+   * person with askForHelp instead.
+   */
+  async solveCaptcha(input: { kind: "recaptcha_v2" | "hcaptcha" | "turnstile"; siteKey: string; url: string }, opts: { waitMs?: number } = {}): Promise<CaptchaSolve> {
+    let s = await this.client.request<CaptchaSolve>("POST", this.path("/browser-captcha"), input);
+    const until = Date.now() + (opts.waitMs ?? 3 * 60_000);
+    while (s.status === "pending" && Date.now() < until) {
+      const wait = Math.max(1, Math.min(55, Math.ceil((until - Date.now()) / 1000)));
+      s = await this.client.request<CaptchaSolve>("GET", this.path(`/browser-captcha/${enc(s.id)}${query({ wait })}`));
+    }
+    return s;
   }
 
   /** What the browser presents (time zone, language, screen) against where its traffic leaves, and what disagrees. */
