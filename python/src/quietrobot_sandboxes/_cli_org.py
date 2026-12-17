@@ -1,0 +1,293 @@
+"""Organization governance, wallets, templates, audit, usage, policy, report, and docs CLI commands."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from typing import Any, Optional
+
+from . import _cli_account
+from ._cli_common import _describe_limit, _limit, _print, _rules
+from .client import Sandboxes, SandboxesError
+from .docs import search_docs
+
+
+def cmd_wallets(qr: Sandboxes, a: argparse.Namespace) -> int:
+    action = a.action or "list"
+    out: Any
+    if action in ("list", "ls"):
+        rows = qr.wallets()
+        text = "\n".join(f"{w['name']:<16} {w['address']}  chains {', '.join(map(str, w['rules'].get('chains', []))) or 'none (set rules)'}" for w in rows) or "no wallets yet (make one on the dashboard's Wallets page, or: qr wallets create NAME)"
+        _cli_account._print(a, rows, text)
+    elif action == "create":
+        rules = json.loads(open(a.rules).read()) if a.rules else None
+        out = qr.create_wallet(a.name, rules=rules)
+        _cli_account._print(a, out, f"made {out['name']}: {out['address']}\nit signs nothing until its rules are set: qr wallets rules {out['name']} --set rules.json")
+    elif action == "rules":
+        out = qr.set_wallet_rules(a.name, json.loads(open(a.set).read())) if a.set else qr.wallet(a.name)
+        _cli_account._print(a, out["rules"], json.dumps(out["rules"], indent=2))
+    elif action == "requests":
+        rows = qr.wallet_requests(status=a.status, wallet=a.wallet_name)
+        text = "\n".join(f"{r['createdAt'][:19]}  {r['status']:<8} {r.get('wallet', ''):<12} {r['summary']}" for r in rows) or "no requests"
+        _cli_account._print(a, rows, text)
+    elif action == "delete":
+        out = qr.delete_wallet(a.name)
+        _cli_account._print(a, out, f"deleted {out['name']} and its key")
+    else:
+        raise SystemExit(f"qr wallets: unknown action {action}")
+    return 0
+
+
+def cmd_secrets(qr: Sandboxes, a: argparse.Namespace) -> int:
+    if a.action == "limits":
+        return cmd_secret_limits(qr, a)
+    return _cli_account.cmd_secrets(qr, a, _describe_limit)
+
+
+def cmd_secret_limits(qr: Sandboxes, a: argparse.Namespace) -> int:
+    changes: dict = {}
+    if a.clear_rules:
+        changes["rules"] = None
+    elif a.rule:
+        changes["rules"] = _rules(a.rule)
+    if a.clear_budget:
+        changes["budget"] = None
+    else:
+        budget: dict = {}
+        if a.per_run:
+            budget["perRun"] = _limit(a.per_run, "--per-run")
+        if a.per_month:
+            budget["perMonth"] = _limit(a.per_month, "--per-month")
+        if a.usd_per_request is not None:
+            budget["usdPerRequest"] = a.usd_per_request
+        if budget:
+            current = next((s for s in qr.secrets() if s["name"] == a.name), None)
+            changes["budget"] = {**((current or {}).get("budget") or {}), **budget}
+    if getattr(a, "clear_spend", False):
+        changes["spend"] = None
+    elif getattr(a, "spend", None):
+        try:
+            changes["spend"] = json.loads(a.spend)
+        except ValueError:
+            raise SystemExit('qr: --spend must be JSON, like \'{"provider": "privacy", "autoUnder": 5000, "blockOver": 20000}\'')
+    if not changes:
+        raise SystemExit("nothing to change: pass --rule, --per-run, --per-month, --usd-per-request, --clear-rules, --clear-budget, --spend or --clear-spend")
+    _print(a, qr.update_secret(a.name, **changes), f"{a.name}: rules and budget saved")
+    return 0
+
+
+def cmd_spend(qr: Sandboxes, a: argparse.Namespace) -> int:
+    if a.action == "holds":
+        holds = qr.spend_holds(a.status)
+        _print(a, holds, "\n".join(f"{h['id']}  {h['status']:<9} {h['summary']}" for h in holds) or "nothing is waiting")
+        return 0
+    try:
+        rules = json.loads(a.rules)
+        event = json.loads(a.event) if a.event else None
+        call = json.loads(a.call) if a.call else None
+    except ValueError:
+        raise SystemExit("qr: --rules, --event and --call must be JSON")
+    r = qr.test_spend_rules(rules, event=event, call=call)
+    _print(a, r, f"{r['action']}: {r['reason']}")
+    return 0
+
+
+def cmd_audit(qr: Sandboxes, a: argparse.Namespace) -> int:
+    rows = qr.get(a.id).audit() if a.id else qr.audit(limit=a.limit)
+    text = "\n".join(f"{e['createdAt']}  {e['action']:<22} {e.get('actorLabel') or e['actorKind']}" for e in rows)
+    _print(a, rows, text or "No events.")
+    return 0
+
+
+def cmd_usage(qr: Sandboxes, a: argparse.Namespace) -> int:
+    _print(a, qr.usage(a.days))
+    return 0
+
+
+def cmd_ai_usage(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.ai_key_usage(days=a.days, key=a.key)
+    money = lambda n: "$0" if not n else (f"${n:.4f}" if n < 0.01 else f"${n:.3f}" if n < 1 else f"${n:.2f}")
+    lines = [f"Your AI keys, {r['from']} to {r['to']}: {money(r['total']['usd'])} estimated, {r['total']['requests']} calls"]
+    for k in r["keys"]:
+        lines.append(f"  {k['key']}  {money(k['total']['usd'])}")
+        for s in k["bySource"]:
+            tokens = s["tokensIn"] + s["tokensOut"] + s["cacheRead"] + s["cacheWrite"]
+            lines.append(f"    {s['label']:<18} {s['requests']:>6} calls  {tokens:>10} tokens  {money(s['usd'])}")
+    if not r["keys"]:
+        lines.append("  No calls with your AI keys in this window.")
+    lines.append("Estimated at list price; your provider's bill is the record.")
+    _print(a, r, "\n".join(lines))
+    return 0
+
+
+def cmd_policy(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.policy()
+    d = r.get("defaults") or {}
+    lines = ["Defaults for new sandboxes:"]
+    net = d.get("egressMode", "?")
+    if d.get("egressAllow"):
+        net += " (" + ", ".join(d["egressAllow"]) + ")"
+    lines.append(f"  network      {net}{' locked' if d.get('egressLock') else ''}")
+    if d.get("egressDeny"):
+        lines.append(f"  always block {', '.join(d['egressDeny'])}")
+    lines.append(f"  time limit   {d.get('timeoutSec')} s")
+    lines.append(f"  at once      {d.get('maxConcurrent')}")
+    cap = d.get("spendCapUsd")
+    lines.append(f"  spend cap    {'none' if cap is None else f'${cap}'}")
+    rules = [x for x in r.get("approvalRules") or [] if x.get("enabled")]
+    lines.append(f"Approval rules ({len(rules)} on):")
+    for x in rules:
+        lines.append(f"  {x.get('pattern')}  {x.get('description') or ''}".rstrip())
+    lines.append("Change them on the dashboard's Policies page.")
+    _print(a, r, "\n".join(lines))
+    return 0
+
+
+def cmd_templates(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.templates()
+    lines = ["Ours:"] + [f"  {t['name']:<18} {t.get('title') or ''}" for t in r.get("official", [])]
+    lines += ["Yours:"] + ([f"  {t['name']:<18} {t['status']:<9} FROM quietrobot/{t.get('base') or '?'}" for t in r.get("templates", [])] or ["  none yet (qr template build NAME Dockerfile)"])
+    _print(a, r, "\n".join(lines))
+    return 0
+
+
+def cmd_template_build(qr: Sandboxes, a: argparse.Namespace) -> int:
+    dockerfile = sys.stdin.read() if a.dockerfile == "-" else open(a.dockerfile).read()
+    try:
+        existing = qr.template(a.name)
+    except SandboxesError as err:
+        if err.status != 404:
+            raise
+        existing = None
+    if existing:
+        qr.rebuild_template(a.name, dockerfile)
+        t = qr.wait_for_template(a.name) if not a.no_wait else qr.template(a.name)
+    else:
+        t = qr.create_template(a.name, dockerfile, a.description, wait=not a.no_wait)
+    for w in t.get("warnings") or []:
+        print(f"warning: {w}", file=sys.stderr)
+    _print(a, t, f"{t['name']} {t['status']}" + ("" if t["status"] == "ready" else f" (check with: qr template {t['name']})"))
+    return 0
+
+
+def cmd_template(qr: Sandboxes, a: argparse.Namespace) -> int:
+    t = qr.template(a.name)
+    builds = t.get("builds") or []
+    text = f"{t['name']} {t['status']} FROM quietrobot/{t.get('base') or '?'}"
+    if builds and a.log:
+        text += "\n" + (qr.template_build(builds[0]["id"]).get("log") or "")
+    elif builds and builds[0].get("error"):
+        text += f"\nlast build failed: {builds[0]['error']}"
+    _print(a, t, text)
+    return 0
+
+
+def cmd_template_rm(qr: Sandboxes, a: argparse.Namespace) -> int:
+    _print(a, qr.delete_template(a.name), f"{a.name} deleted")
+    return 0
+
+
+def cmd_report(qr: Sandboxes, a: argparse.Namespace) -> int:
+    sbx = qr.get(a.id)
+    if a.pdf:
+        data = sbx.report_pdf()
+        with open(a.pdf, "wb") as f:
+            f.write(data)
+        print(f"wrote {a.pdf} ({len(data)} bytes)")
+        return 0
+    _print(a, sbx.report())
+    return 0
+
+
+def cmd_docs(qr: Optional[Sandboxes], a: argparse.Namespace) -> int:
+    """Search the docs. Needs no key."""
+    r = search_docs(" ".join(a.query), product=a.product, limit=a.limit)
+    text = "\n\n".join(
+        f"{h['title']}{': ' + h['heading'] if h['heading'] else ''}\n  {h['markdown']}\n  {h['snippet']}" for h in r["results"]
+    ) or (f"Nothing found. Did you mean: {r['didYouMean']}?" if r.get("didYouMean") else "Nothing found. The index is https://www.quietrobot.ai/docs/llms.txt")
+    _print(a, r, text)
+    return 0
+
+
+def limits_args(sl: argparse.ArgumentParser) -> None:
+    sl.add_argument("name")
+    sl.add_argument(
+        "--rule",
+        action="append",
+        metavar="'METHODS PATHS'",
+        help="an allowed call, like 'POST /v1/chat/completions' or 'GET,HEAD /v1/models/*'; * is one path part, ** any number. Once set, other calls are refused (repeatable; replaces the list)",
+    )
+    sl.add_argument("--clear-rules", action="store_true", help="allow any call to the secret's hosts again")
+    sl.add_argument("--per-run", metavar="requests=N,usd=X", help="limit for one sandbox, or one whole Playground run")
+    sl.add_argument("--per-month", metavar="requests=N,usd=X", help="limit for a calendar month (UTC)")
+    sl.add_argument("--usd-per-request", type=float, metavar="X", help="what one call costs, for services that don't report usage")
+    sl.add_argument("--clear-budget", action="store_true", help="remove the budget")
+    sl.add_argument("--spend", metavar="JSON", help='spending rules for a card key (Privacy.com), in cents: \'{"provider": "privacy", "autoUnder": 5000, "blockOver": 20000, "newMerchants": "ask"}\'')
+    sl.add_argument("--clear-spend", action="store_true", help="remove the spending rules")
+
+
+def add_governance_and_wallet_parsers(sub: Any, add: Any, common: argparse.ArgumentParser) -> None:
+    _cli_account.add_secrets_parser(sub, common, cmd_secrets, limits_args)
+    limits_args(add("secret-limits", cmd_secret_limits, "set which calls a stored secret may make and how much it may be used"))
+    sp = add("spend", cmd_spend, "card keys: see what is waiting for a person, or try spending rules")
+    spa = sp.add_subparsers(dest="action", required=True)
+    sph = spa.add_parser("holds", parents=[common], help="card actions and charges waiting for a person (a person decides them on the Approvals page)")
+    sph.add_argument("--status", choices=["pending", "approved", "denied", "used", "expired"], help="only holds in this state")
+    spt = spa.add_parser("test", parents=[common], help="try spending rules on one card action or charge, without saving or sending anything")
+    spt.add_argument("--rules", required=True, metavar="JSON", help='spending rules in cents, like {"provider": "privacy", "autoUnder": 5000, "blockOver": 20000}')
+    spt.add_argument("--event", metavar="JSON", help='like {"kind": "charge", "amountCents": 4200, "merchant": "Acme"}')
+    spt.add_argument("--call", metavar="JSON", help='a call to Privacy\'s API, like {"method": "POST", "path": "/v1/cards", "body": {"type": "SINGLE_USE", "spend_limit": 2500}}')
+    _cli_account.add_approvals_parser(sub, common, _cli_account.cmd_approvals)
+    wl = sub.add_parser(
+        "wallets",
+        aliases=["wallet"],
+        parents=[common],
+        help="wallets whose keys sign for sandboxes but never leave: list, create, rules, requests",
+        description="Wallets whose private keys never leave Quiet Robot. A sandbox started with --wallet NAME asks one for each transaction; the rules sign it, hold it for a person, or refuse it.",
+    )
+    wl.set_defaults(fn=cmd_wallets, action=None)
+    wa = wl.add_subparsers(dest="action")
+    wa.add_parser("list", aliases=["ls"], parents=[common], help="your wallets with addresses and rules (never keys)")
+    wc = wa.add_parser("create", parents=[common], help="make a wallet whose key is generated on our servers (an owner or admin signed in to the dashboard; with a key, use the dashboard)")
+    wc.add_argument("name")
+    wc.add_argument("--rules", metavar="FILE", help="a JSON file of rules to start with")
+    wr = wa.add_parser("rules", parents=[common], help="show a wallet's rules, or replace them from a JSON file")
+    wr.add_argument("name")
+    wr.add_argument("--set", metavar="FILE", help="replace the rules with this JSON file")
+    wq = wa.add_parser("requests", aliases=["requests"], parents=[common], help="what sandboxes asked wallets to sign")
+    wq.add_argument("--status", choices=["signed", "held", "approved", "denied", "expired", "refused"])
+    wq.add_argument("--wallet", dest="wallet_name")
+    wd = wa.add_parser("delete", parents=[common], help="delete a wallet and its key for good")
+    wd.add_argument("name")
+
+
+def add_org_and_template_parsers(add: Any) -> None:
+    au = add("audit", cmd_audit, "show the audit log (for one sandbox, or the organization)")
+    au.add_argument("id", nargs="?")
+    au.add_argument("--limit", type=int)
+    add("usage", cmd_usage, "show this month's usage and limits").add_argument("--days", type=int)
+    add("policy", cmd_policy, "show your organization's rules: defaults for new sandboxes and the approval rules")
+    aiu = add("ai-usage", cmd_ai_usage, "show what your own Claude and OpenAI keys were used for, and the estimated cost")
+    aiu.add_argument("--days", type=int, help="1 to 400, default 30")
+    aiu.add_argument("--key", help="one key, by its secret name")
+    add("templates", cmd_templates, "list our templates and yours")
+    tb = add("template-build", cmd_template_build, "build (or rebuild) your own template from a Dockerfile", ["build"])
+    tb.add_argument("name")
+    tb.add_argument("dockerfile", help="path to the Dockerfile, or - for stdin")
+    tb.add_argument("--description")
+    tb.add_argument("--no-wait", action="store_true", help="return once the build has started")
+    tg = add("template", cmd_template, "show one of your templates")
+    tg.add_argument("name")
+    tg.add_argument("--log", action="store_true", help="print the latest build's log")
+    add("template-rm", cmd_template_rm, "delete one of your templates").add_argument("name")
+    rp = add("report", cmd_report, "what the agent did in a sandbox, from the audit log")
+    rp.add_argument("id")
+    rp.add_argument("--pdf", metavar="FILE", help="save it as a PDF")
+
+
+def add_docs_parser(add: Any) -> None:
+    dc = add("docs", cmd_docs, "search the docs (no key needed); each answer links its Markdown page")
+    dc.add_argument("query", nargs="+", help="what you want to know, in plain words")
+    dc.add_argument("--product", choices=["sandboxes", "runners", "playground", "kip", "sithu", "insights"], help="only this product's docs")
+    dc.add_argument("--limit", type=int, default=6, help="how many sections (default 6)")

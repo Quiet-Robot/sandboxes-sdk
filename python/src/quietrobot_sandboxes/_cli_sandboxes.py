@@ -1,0 +1,254 @@
+"""Sandbox lifecycle, snapshot, volume, sizing, and egress-learning CLI commands."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from typing import Any
+
+from ._cli_common import _create, _create_options, _kv, _print, _row, create_args
+from .client import Sandboxes
+
+
+def cmd_create(qr: Sandboxes, a: argparse.Namespace) -> int:
+    if getattr(a, "count", None) is not None:
+        r = qr.create_many(a.count, **_create_options(a))
+        ids = [s.id for s in r["sandboxes"]]
+        for err in r["failed"]:
+            print(f"qr: a sandbox didn't start: {err.get('message')} [{err.get('code')}]", file=sys.stderr)
+        _print(a, {"sandboxes": [s.info for s in r["sandboxes"]], "failed": r["failed"]}, "\n".join(ids))
+        return 0 if ids else 1
+    sbx = _create(qr, a)
+    _print(a, sbx.info, sbx.id)
+    return 0
+
+
+def cmd_ls(qr: Sandboxes, a: argparse.Namespace) -> int:
+    rows = qr.list(a.status)
+    _print(a, rows, "\n".join(_row(s) for s in rows) if rows else "No sandboxes.")
+    return 0
+
+
+def cmd_get(qr: Sandboxes, a: argparse.Namespace) -> int:
+    s = qr.get(a.id).info
+    _print(a, s)
+    return 0
+
+
+def cmd_simple(method: str):
+    def run(qr: Sandboxes, a: argparse.Namespace) -> int:
+        sbx = qr.get(a.id)
+        info = getattr(sbx, method)()
+        _print(a, info, f"{info['id']} {info['status']}")
+        return 0
+
+    return run
+
+
+def cmd_rm(qr: Sandboxes, a: argparse.Namespace) -> int:
+    meta = _kv(a.meta, "--meta")
+    if not a.ids and not meta:
+        print("qr rm: give sandbox ids, or --meta KEY=VALUE to destroy the ones that match. It never destroys everything.", file=sys.stderr)
+        return 2
+    if len(a.ids) == 1 and not meta:
+        info = qr.get(a.ids[0]).destroy()
+        _print(a, info, f"{info['id']} {info['status']}")
+        return 0
+    if a.ids:
+        # destroy_many takes 200 ids a call.
+        r: dict = {"destroyed": [], "notFound": [], "failed": [], "more": False}
+        for i in range(0, len(a.ids), 200):
+            part = qr.destroy_many(a.ids[i : i + 200], metadata=meta)
+            for k in ("destroyed", "notFound", "failed"):
+                r[k] += part[k]
+    else:
+        r = qr.destroy_matching(meta)
+    for ref in r["notFound"]:
+        print(f"qr: {ref} not found" + (" or its metadata doesn't match" if meta else ""), file=sys.stderr)
+    for f in r["failed"]:
+        print(f"qr: {f['id']} wasn't destroyed: {f.get('message')} [{f.get('code')}]", file=sys.stderr)
+    if r["more"]:
+        print("qr: more sandboxes match, but the last call couldn't destroy any; run it again", file=sys.stderr)
+    _print(a, r, "\n".join(r["destroyed"]) if r["destroyed"] else "No sandboxes destroyed.")
+    return 1 if r["failed"] or r["notFound"] or r["more"] else 0
+
+
+def cmd_timeout(qr: Sandboxes, a: argparse.Namespace) -> int:
+    info = qr.get(a.id).set_timeout(a.seconds)
+    _print(a, info, f"{info['id']} now has no time limit" if info.get("noTimeLimit") else f"{info['id']} now ends at {info['deadlineAt']}")
+    return 0
+
+
+def cmd_snapshot(qr: Sandboxes, a: argparse.Namespace) -> int:
+    snap = qr.get(a.id).snapshot(a.name)
+    _print(a, snap, snap["id"])
+    return 0
+
+
+def cmd_snapshots(qr: Sandboxes, a: argparse.Namespace) -> int:
+    rows = qr.snapshots()
+    text = "\n".join(f"{s['id']:<28} {s['status']:<9} {s['sizeBytes'] / 1e6:.1f} MB  {s.get('name') or ''}" for s in rows)
+    _print(a, rows, text or "No snapshots.")
+    return 0
+
+
+def cmd_fork(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.get(a.id).fork(a.count, snapshot_id=a.snapshot, name=a.name, cpu_class=a.cpu_class, cpus=a.cpus, memory_mb=a.memory_mb, disk_gb=a.disk_gb)
+    ids = [s.id for s in r["sandboxes"]]
+    for err in r.get("errors") or []:
+        print(f"qr: a copy failed: {err}", file=sys.stderr)
+    _print(a, {"snapshot": r["snapshot"], "sandboxes": [s.info for s in r["sandboxes"]], "errors": r.get("errors")}, "\n".join(ids))
+    return 0 if ids else 1
+
+
+def cmd_clone(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.get(a.id).clone(a.count, name=a.name, timeout_sec=a.timeout)
+    ids = [s.id for s in r["sandboxes"]]
+    for err in r.get("errors") or []:
+        print(f"qr: a copy failed: {err}", file=sys.stderr)
+    _print(a, {**r, "sandboxes": [s.info for s in r["sandboxes"]]}, "\n".join(ids))
+    return 0 if ids else 1
+
+
+def cmd_resize(qr: Sandboxes, a: argparse.Namespace) -> int:
+    if not (a.cpu_class or a.cpus or a.memory_mb or a.disk_gb):
+        print("qr: give --cpus, --memory-mb, --disk-gb or --cpu-class", file=sys.stderr)
+        return 2
+    s = qr.get(a.id).resize(cpu_class=a.cpu_class, cpus=a.cpus, memory_mb=a.memory_mb, disk_gb=a.disk_gb)
+    _print(a, s.info, f"{a.id} is now {s.id} ({s.info.get('cpus')} vCPU, {s.info.get('memoryMb')} MB, {s.status})")
+    return 0
+
+
+def cmd_rewind(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.get(a.id).rewind(a.snapshot, a.save_current or None)
+    saved = r.get("savedSnapshot")
+    _print(a, r, f"{r['sandbox']['id']} rewound" + (f"; saved the state before as {saved['id']}" if saved else ""))
+    return 0
+
+
+def cmd_metrics(qr: Sandboxes, a: argparse.Namespace) -> int:
+    _print(a, qr.get(a.id).metrics(a.hours))
+    return 0
+
+
+def cmd_volumes(qr: Sandboxes, a: argparse.Namespace) -> int:
+    rows = qr.volumes()
+    text = "\n".join(f"{v['id']:<24} {v['name']:<20} {v.get('mode', 'exclusive'):<10} {(v.get('sizeBytes') or 0) / 1e6:.1f} MB" for v in rows)
+    _print(a, rows, text or "No volumes.")
+    return 0
+
+
+def cmd_undo(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.undo(a.execution)
+    saved = r.get("savedSnapshot")
+    _print(a, r, f"{r['sandbox']['id']}: files put back to before {a.execution}" + (f"; saved the state before as {saved['id']}" if saved else ""))
+    return 0
+
+
+def cmd_learn(qr: Sandboxes, a: argparse.Namespace) -> int:
+    sbx = qr.get(a.id)
+    if a.action == "start":
+        _print(a, sbx.learn_egress(), f"{sbx.id}: learning; run your workload, then qr learn {sbx.id} show")
+    elif a.action == "show":
+        r = sbx.learned_egress()
+        _print(a, r, "\n".join(x["rule"] for x in r.get("suggestions", [])) or "Nothing seen yet.")
+    elif a.action == "apply":
+        _print(a, sbx.apply_learned_egress(a.allow or None), f"{sbx.id}: now allows only what it reached")
+    else:
+        _print(a, sbx.stop_learning_egress(), f"{sbx.id}: old rules back")
+    return 0
+
+
+def cmd_spend_cap(qr: Sandboxes, a: argparse.Namespace) -> int:
+    cap = None if a.dollars.lower() == "none" else float(a.dollars)
+    _print(a, qr.get(a.id).set_spend_cap(cap), f"{a.id}: spend cap {'removed' if cap is None else f'${cap:g}'}")
+    return 0
+
+
+def add_create_ls_get_parsers(add: Any) -> None:
+    cr = add("create", cmd_create, "start a sandbox, or --count N of them in one call")
+    create_args(cr)
+    cr.add_argument(
+        "--idempotency-key",
+        metavar="KEY",
+        help="a key you make up so retrying after a timeout returns the first answer instead of starting another sandbox (kept 24 hours)",
+    )
+    cr.add_argument(
+        "--count",
+        type=int,
+        metavar="N",
+        help="start N alike sandboxes (1 to 100) in one call and print their ids; with --name they are NAME-1, NAME-2, ...",
+    )
+
+    ls = add("ls", cmd_ls, "list sandboxes", ["list"])
+    ls.add_argument("--status", choices=["starting", "running", "paused", "stopped", "error"])
+
+    add("get", cmd_get, "show one sandbox").add_argument("id")
+
+
+def add_copy_and_size_parsers(add: Any) -> None:
+    fk = add("fork", cmd_fork, "start copies of a sandbox (its files as they are now)")
+    fk.add_argument("id")
+    fk.add_argument("--count", type=int, default=1)
+    fk.add_argument("--snapshot", help="copy this snapshot instead of taking a new one")
+    fk.add_argument("--name")
+    fk.add_argument("--cpu-class", choices=["eco", "standard", "performance"], help="a different CPU class for the copies")
+    fk.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16], help="a different size for the copies (how a sandbox is resized)")
+    fk.add_argument("--memory-mb", type=int)
+    fk.add_argument("--disk-gb", type=int, choices=[8, 16, 32], help="a different disk for the copies, in GB")
+    cl = add("clone", cmd_clone, "start running copies of a sandbox: memory, programs and files as they are this instant")
+    cl.add_argument("id")
+    cl.add_argument("--count", type=int, default=1, help="1 to 10")
+    cl.add_argument("--name", help="copies are named NAME-1, NAME-2, ...")
+    cl.add_argument("--timeout", type=int, help="each copy's time limit in seconds from now")
+    rz = add("resize", cmd_resize, "change a sandbox's size (copies it at the new size, then destroys the original; prints the new id)")
+    rz.add_argument("id")
+    rz.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16])
+    rz.add_argument("--memory-mb", type=int)
+    rz.add_argument("--disk-gb", type=int, choices=[8, 16, 32])
+    rz.add_argument("--cpu-class", choices=["eco", "standard", "performance"])
+    rw = add("rewind", cmd_rewind, "put a sandbox's files back to a snapshot (the latest by default)")
+    rw.add_argument("id")
+    rw.add_argument("--snapshot")
+    rw.add_argument("--save-current", action="store_true", help="snapshot the current state first")
+
+    m = add("metrics", cmd_metrics, "CPU, memory, disk and network for a sandbox")
+    m.add_argument("id")
+    m.add_argument("--hours", type=int)
+    add("volumes", cmd_volumes, "list volumes")
+
+
+def add_lifecycle_and_snapshot_parsers(add: Any) -> None:
+    for name, method, help in [("pause", "pause", "pause a sandbox"), ("resume", "resume", "resume a paused sandbox")]:
+        add(name, cmd_simple(method), help).add_argument("id")
+    rm = add("rm", cmd_rm, "destroy sandboxes: by id, or every one whose metadata matches --meta", ["destroy"])
+    rm.add_argument("ids", nargs="*", metavar="id", help="sandbox ids or saved sandbox names")
+    rm.add_argument(
+        "--meta",
+        action="append",
+        metavar="KEY=VALUE",
+        help="destroy the sandboxes not yet stopped whose metadata has every KEY=VALUE given (repeatable); with ids, only those ids that match",
+    )
+
+    t = add("timeout", cmd_timeout, "set the deadline to now + seconds (0: no time limit)")
+    t.add_argument("id")
+    t.add_argument("seconds", type=int, help="seconds from now, at least 10; 0 removes the time limit on plans with a card")
+
+    s = add("snapshot", cmd_snapshot, "save a sandbox's files as a snapshot")
+    s.add_argument("id")
+    s.add_argument("--name")
+    add("snapshots", cmd_snapshots, "list snapshots")
+
+
+def add_undo_and_learn_parsers(add: Any) -> None:
+    add("undo", cmd_undo, "put a sandbox's files back to just before a command ran").add_argument("execution")
+    le = add("learn", cmd_learn, "learn mode: record the hosts a sandbox reaches, then allow only those")
+    le.add_argument("id")
+    le.add_argument("action", choices=["start", "show", "apply", "stop"])
+    le.add_argument("--allow", action="append", metavar="HOST", help="with apply: allow only these (default: everything seen)")
+
+
+def add_spend_cap_parser(add: Any) -> None:
+    sc = add("spend-cap", cmd_spend_cap, "cap what a sandbox may spend (an API key may only lower it)")
+    sc.add_argument("id")
+    sc.add_argument("dollars", help="a dollar amount, or none")
