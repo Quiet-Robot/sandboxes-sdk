@@ -15,7 +15,7 @@ import { type ActionRule, CommandDeniedError, type SpendEvent, type SpendRules, 
 import { z } from "zod";
 import { DOCS_PRODUCTS, DOCS_SITE, INTENTS, matchIntents, searchDocs } from "./docs.js";
 
-export const VERSION = "0.5.1";
+export const VERSION = "0.5.2";
 const MAX = 30_000;
 
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };

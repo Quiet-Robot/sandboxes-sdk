@@ -27,9 +27,6 @@ It combines:
 
 ```sh
 pip install -r requirements.txt
-# For funded checkout, --humanize, and browser_identity before 0.5.1 is published on PyPI,
-# install the local SDK from a repository checkout instead:
-#   pip install -e ../../python
 export QR_API_KEY=qr_live_...        # Dashboard -> API keys
 export ANTHROPIC_API_KEY=sk-ant-...
 python agent.py "Find today's top story on news.ycombinator.com and summarize the discussion"

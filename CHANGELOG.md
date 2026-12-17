@@ -2,6 +2,21 @@
 
 The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship together at one version.
 
+## 0.5.2
+
+### Browser agent starter template
+- Rewrote `templates/browser-agent/` on top of the pre-built `browser-agent` template with warm `qr-browser` CDP
+  attachment, file-backed screenshots and overflow-safe JSON transport, interactive accessibility snapshots with
+  sensitive/card masking, isolated browser contexts, `browser_identity()` preflight warnings, optional `--humanize`
+  input planning, sandboxed file staging, a runtime-observed verification ledger (`shots/ledger.json`), parallel
+  isolated subagent fan-out, Watch live + `ask_for_help` handoffs, and governed checkout (`request_purchase` ->
+  `fill_approved_card` -> `record_receipt`) with 1Password CLI and Doppler templates.
+
+### Release workflow
+- Fixed the release tarball smoke-install step (`release.yml`) to use `npm install` when installing packed `.tgz`
+  archives into a fresh temporary directory without a lockfile, and kept `package-lock.json` synced when bumping
+  SDK versions (`scripts/set-sdk-version.sh`).
+
 ## 0.5.1
 
 ### 1Password CLI login vault sync

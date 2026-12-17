@@ -22,6 +22,9 @@ sed -i.bak -E "s/^export const SDK_VERSION = \"[^\"]+\";/export const SDK_VERSIO
 rm -f typescript/src/index.ts.bak
 sed -i.bak -E "s/^__version__ = \".*\"/__version__ = \"$v\"/" python/src/quietrobot_sandboxes/__init__.py
 rm -f python/src/quietrobot_sandboxes/__init__.py.bak
+if [ -f package-lock.json ] && command -v npm >/dev/null 2>&1; then
+  npm install --package-lock-only --no-audit --no-fund --ignore-scripts >/dev/null
+fi
 grep -n '"version"' typescript/package.json mcp/package.json ai/package.json cli-npm/package.json
 grep -n '"@quietrobot/sandboxes"' mcp/package.json ai/package.json
 grep -n '^export const VERSION' mcp/src/server.ts

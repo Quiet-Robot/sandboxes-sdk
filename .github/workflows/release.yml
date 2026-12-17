@@ -58,7 +58,7 @@ jobs:
       - name: Install the packs the way a user would, and load each one
         run: |
           mkdir /tmp/try && cd /tmp/try && npm init -y >/dev/null
-          npm ci --no-audit --no-fund "$GITHUB_WORKSPACE"/packs/*.tgz
+          npm install --no-audit --no-fund "$GITHUB_WORKSPACE"/packs/*.tgz
           node -e "import('@quietrobot/sandboxes').then(m => { if (!m.Sandboxes || !m.DEFAULT_BASE_URL) process.exit(1); console.log('sdk ok', m.DEFAULT_BASE_URL) })"
           node -e "import('@quietrobot/sandboxes-mcp').then(m => { if (!m.createServer) process.exit(1); console.log('mcp ok') })"
           node -e "import('@quietrobot/sandboxes-ai').then(m => { if (!Object.keys(m).length) process.exit(1); console.log('ai ok') })"

@@ -308,7 +308,7 @@ class BrowserSession:
                 setter = getattr(self._sbx, "set_browser_budget", None)
                 if not callable(setter):
                     raise RuntimeError(
-                        "quietrobot-sandboxes>=0.5.1 is required for purchase budgets and card fill "
+                        "quietrobot-sandboxes>=0.5.2 is required for purchase budgets and card fill "
                         "(run: pip install -U quietrobot-sandboxes, or pip install -e ../../python from a source checkout)."
                     )
                 b = self.config.budget

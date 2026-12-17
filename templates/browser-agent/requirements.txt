@@ -1,4 +1,2 @@
 anthropic>=1.1.0
-# Use >=0.5.0 from PyPI; for unreleased browser_identity / humanize / fill_card
-# helpers in a source checkout, run: pip install -e ../../python
-quietrobot-sandboxes>=0.5.0
+quietrobot-sandboxes>=0.5.2
