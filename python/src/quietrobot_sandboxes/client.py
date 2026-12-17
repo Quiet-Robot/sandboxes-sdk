@@ -2302,6 +2302,25 @@ class Sandbox:
             body["sites"] = sites
         return self._client.request("POST", f"/sandboxes/{_q(self.id)}/browser-fill-card", body)
 
+    def browser_look(self, max_chars: Optional[int] = None, all: bool = False) -> Json:
+        """The Agent Browser's open page as text for an agent: one numbered line per thing it can act
+        on (`[12] button "Save"`), headings, text, `*` on what is new since the last look. Password,
+        card and code fields show only dots. Returns {"snapshot"}."""
+        body: Dict[str, Any] = {}
+        if max_chars:
+            body["maxChars"] = max_chars
+        if all:
+            body["all"] = True
+        return self._client.request("POST", f"/sandboxes/{_q(self.id)}/browser-look", body)
+
+    def browser_act(self, action: str, **args: Any) -> Json:
+        """One action on the Agent Browser's open page: go (url=), back, click (id=), type (id=, text=),
+        press (key=), select (id=, option=), scroll (direction="up"|"down") or wait (ms=). Returns
+        {"result", "refused", "snapshot"}. Typing into a password, card or code field is refused: use
+        fill_login and fill_card. Raw DevTools access to the browser can reveal passwords, secrets and
+        card details; this is the safe way to drive it."""
+        return self._client.request("POST", f"/sandboxes/{_q(self.id)}/browser-act", {"action": action, **args})
+
     def ask_for_help(self, reason: str = "captcha", message: Optional[str] = None, url: Optional[str] = None, wait_sec: float = 1800) -> Json:
         """Asks a person for help with this sandbox's browser: a CAPTCHA ("captcha"), a
         sign-in step ("sign_in"), a bank or text-message code ("code") or anything only a person should do ("other"). The people

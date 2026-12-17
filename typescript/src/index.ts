@@ -729,7 +729,7 @@ export interface CreateOptions {
    * signed: true signs its https requests with Quiet Robot's agent identity
    * (Web Bot Auth), so sites that check can tell it's a known agent.
    */
-  browser?: { mode?: "chrome" | "light"; timezone?: string; locale?: string; screen?: string; proxy?: string; signed?: boolean };
+  browser?: { mode?: "chrome" | "light"; timezone?: string; locale?: string; screen?: string; proxy?: string; signed?: boolean; /** Default true. false closes the DevTools port: drive the browser with browserLook and browserAct. Raw DevTools access can reveal passwords, secrets and card details on the page. */ rawCdp?: boolean };
   /** A first command to run as soon as the sandbox is up, in the same request. Its result is in sandbox.info.run. */
   run?: { cmd: string; cwd?: string; env?: Record<string, string>; timeoutMs?: number; background?: boolean };
 }
@@ -3257,6 +3257,32 @@ export class Sandbox {
    */
   async fillCard(secret: string, card: string, opts: { sites?: string[]; submit?: boolean } = {}): Promise<{ filled: string[]; host: string | null; last4: string; submitted: boolean }> {
     return this.client.request("POST", this.path("/browser-fill-card"), { secret, card, ...opts });
+  }
+
+  /**
+   * The Agent Browser's open page as text, for an agent to read: one numbered
+   * line for each thing it can act on (`[12] button "Save"`), headings, text, and
+   * a `*` on what is new since the last look. Password, card and code fields show
+   * only dots, never their value. maxChars sets the size (default 3000; a long
+   * page keeps its top 80% and last 20%).
+   */
+  async browserLook(opts: { maxChars?: number; all?: boolean } = {}): Promise<{ snapshot: string }> {
+    return this.client.request("POST", this.path("/browser-look"), opts);
+  }
+
+  /**
+   * One action on the Agent Browser's open page: go, back, click, type, press,
+   * select, scroll or wait. Targets are the numbers from browserLook. Answers a
+   * one-line result and the new snapshot. Typing into a password, card or code
+   * field is refused (refused: true): use fillLogin and fillCard, which never show
+   * the value. This is the safe way to drive the browser: raw DevTools access
+   * (connecting Playwright or Puppeteer to the browser's DevTools port) can
+   * reveal passwords, secrets and card details on the page.
+   */
+  async browserAct(
+    action: { action: "go"; url: string } | { action: "back" } | { action: "click"; id: number } | { action: "type"; id: number; text: string } | { action: "press"; key: string } | { action: "select"; id: number; option: string } | { action: "scroll"; direction: "up" | "down" } | { action: "wait"; ms: number },
+  ): Promise<{ result: string; refused: boolean; snapshot: string }> {
+    return this.client.request("POST", this.path("/browser-act"), action);
   }
 
   /**

@@ -662,6 +662,7 @@ export function createServer(opts: ServerOptions = {}) {
         screen: z.string().optional(),
         proxy: z.string().optional().describe("A browser proxy's name (see list_browser_proxies): the browser's traffic leaves through it. Free to use"),
         signed: z.boolean().optional().describe("Sign the browser's https requests with Quiet Robot's agent identity, so sites that check can tell it's a known agent"),
+        rawCdp: z.boolean().optional().describe("Default true. false closes the browser's DevTools port, so it is driven only through browser_look and browser_act (password, card and code fields show as dots). Raw DevTools access can reveal passwords, secrets and card details on the page."),
       })
       .passthrough()
       .optional()
@@ -1088,6 +1089,58 @@ export function createServer(opts: ServerOptions = {}) {
     async (a) => {
       try {
         return json(await (await sandbox(a.sandboxId)).fillCard(a.secret, a.card, { ...(a.sites ? { sites: a.sites } : {}), ...(a.submit === undefined ? {} : { submit: a.submit }) }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "browser_look",
+    {
+      title: "Read the browser's page",
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+      description:
+        "Reads the page open in the sandbox's Quiet Robot Agent Browser as text: one numbered line for each thing you can act on (`[12] button \"Save\"`), headings, text, and a `*` on what is new since your last look. Password, card and code fields show only dots. Use the numbers with browser_act. Safer and cheaper than raw DevTools access, which can reveal passwords, secrets and card details.",
+      inputSchema: {
+        sandboxId: sid,
+        maxChars: z.number().int().min(200).max(200000).optional().describe("Size of the snapshot (default 3000)"),
+        all: z.boolean().optional().describe("Mark nothing as new"),
+      },
+    },
+    async (a) => {
+      try {
+        return json(await (await sandbox(a.sandboxId)).browserLook({ ...(a.maxChars ? { maxChars: a.maxChars } : {}), ...(a.all ? { all: true } : {}) }));
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "browser_act",
+    {
+      title: "Act on the browser's page",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      description:
+        "Does one thing on the page open in the sandbox's Quiet Robot Agent Browser, then answers a one-line result (navigated, page changed, no change) and the new page, so you rarely need browser_look in between. Actions: go (url), back, click (id), type (id, text), press (key), select (id, option), scroll (direction), wait (ms). ids are the numbers from browser_look. Typing into a password, card or code field is refused: use fill_login and fill_card, which never show you the value.",
+      inputSchema: {
+        sandboxId: sid,
+        action: z.enum(["go", "back", "click", "type", "press", "select", "scroll", "wait"]),
+        url: z.string().optional().describe("For go: an http or https address"),
+        id: z.number().int().optional().describe("For click, type and select: the number in front of a line of the page"),
+        text: z.string().optional().describe("For type"),
+        key: z.enum(["Enter", "Tab", "Escape", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "PageDown", "PageUp", "Home", "End"]).optional().describe("For press"),
+        option: z.string().optional().describe("For select: the option's text or value"),
+        direction: z.enum(["up", "down"]).optional().describe("For scroll"),
+        ms: z.number().int().min(0).max(30000).optional().describe("For wait"),
+      },
+    },
+    async (a) => {
+      try {
+        const { sandboxId: _s, ...body } = a;
+        // The API checks every field of the chosen action; the SDK type is for callers.
+        return json(await (await sandbox(a.sandboxId)).browserAct(body as never));
       } catch (e) {
         return failure(e);
       }

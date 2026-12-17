@@ -269,3 +269,13 @@ def test_fill_card() -> None:
     sbx = qr.get("sbx_1")
     sbx.fill_card("privacy", "tok_1", sites=["shop.example.com"])
     assert calls[-1] == ("POST", "/sandboxes/sbx_1/browser-fill-card", {"secret": "privacy", "card": "tok_1", "submit": False, "sites": ["shop.example.com"]})
+
+
+def test_browser_look_and_act() -> None:
+    qr, calls = client()
+    qr.request = lambda m, p, b=None, **_: (calls.append((m, p, b)), {"id": "sbx_1", "status": "running"})[1]  # type: ignore[method-assign]
+    sbx = qr.get("sbx_1")
+    sbx.browser_look(max_chars=500)
+    assert calls[-1] == ("POST", "/sandboxes/sbx_1/browser-look", {"maxChars": 500})
+    sbx.browser_act("click", id=12)
+    assert calls[-1] == ("POST", "/sandboxes/sbx_1/browser-act", {"action": "click", "id": 12})

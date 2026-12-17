@@ -259,6 +259,8 @@ def _browser(a: argparse.Namespace) -> "dict | None":
     """--chrome or --light and --timezone/--locale/--screen/--proxy/--signed, as the create option browser.
     Left out, browser-agent starts as Chrome and browser light (the server decides)."""
     b = {k: v for k, v in (("timezone", a.browser_timezone), ("locale", a.browser_locale), ("screen", a.browser_screen), ("proxy", a.browser_proxy), ("signed", a.browser_signed or None), ("residential", a.browser_residential)) if v}
+    if getattr(a, "browser_no_raw_cdp", False):
+        b["rawCdp"] = False
     if getattr(a, "light", False):
         return {"mode": "light", **b}
     if a.chrome or b:
@@ -955,6 +957,44 @@ def cmd_fill_card(qr: Sandboxes, a: argparse.Namespace) -> int:
     r = qr.get(a.id).fill_card(a.secret, a.card, sites=a.site or None, submit=a.submit)
     _print(a, r, f"typed {', '.join(r.get('filled') or []) or 'nothing'} (card ending {r.get('last4')}) on {r.get('host')}")
     return 0
+
+
+def cmd_browser_look(qr: Sandboxes, a: argparse.Namespace) -> int:
+    """Prints a sandbox browser's open page as text (numbered lines to act on)."""
+    r = qr.get(a.id).browser_look(max_chars=a.max_chars, all=a.all)
+    _print(a, r, r.get("snapshot", ""))
+    return 0
+
+
+def cmd_browser_act(qr: Sandboxes, a: argparse.Namespace) -> int:
+    """One action on a sandbox browser's open page; prints the result and the new page."""
+    args: Dict[str, Any] = {}
+    act, rest = a.action[0], a.action[1:]
+    try:
+        if act == "go" and len(rest) == 1:
+            args["url"] = rest[0]
+        elif act in ("back",) and not rest:
+            pass
+        elif act == "click" and len(rest) == 1:
+            args["id"] = int(rest[0].strip("[]"))
+        elif act == "type" and len(rest) >= 2:
+            args["id"], args["text"] = int(rest[0].strip("[]")), " ".join(rest[1:])
+        elif act == "press" and len(rest) == 1:
+            args["key"] = rest[0]
+        elif act == "select" and len(rest) >= 2:
+            args["id"], args["option"] = int(rest[0].strip("[]")), " ".join(rest[1:])
+        elif act == "scroll" and len(rest) == 1:
+            args["direction"] = rest[0]
+        elif act == "wait" and len(rest) == 1:
+            args["ms"] = int(rest[0])
+        else:
+            raise ValueError
+    except ValueError:
+        print("usage: qr browser-act SANDBOX go URL | back | click ID | type ID TEXT | press KEY | select ID OPTION | scroll up|down | wait MS", file=sys.stderr)
+        return 2
+    r = qr.get(a.id).browser_act(act, **args)
+    _print(a, r, f"{r.get('result')}\n\n{r.get('snapshot', '')}")
+    return 1 if r.get("refused") else 0
 
 
 def cmd_ask_help(qr: Sandboxes, a: argparse.Namespace) -> int:
@@ -1700,6 +1740,7 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument("--screen", dest="browser_screen", metavar="WxH", help="with --chrome: a screen size, like 1920x1080")
         c.add_argument("--proxy", dest="browser_proxy", metavar="NAME", help="send the browser's traffic through one of your browser proxies (see qr proxies)")
         c.add_argument("--residential", dest="browser_residential", metavar="COUNTRY", help=argparse.SUPPRESS)
+        c.add_argument("--no-raw-cdp", dest="browser_no_raw_cdp", action="store_true", help="close the browser's DevTools port, so it is driven only with qr browser-look and browser-act. Raw DevTools access (Playwright, Puppeteer, browser-use) can reveal passwords, secrets and card details on the page")
         c.add_argument("--signed", dest="browser_signed", action="store_true", help="sign the browser's https requests with Quiet Robot's agent identity, so sites that check can tell it's a known agent")
         c.add_argument(
             "--login",
@@ -1912,6 +1953,15 @@ def parser() -> argparse.ArgumentParser:
     fl.add_argument("id", help="the sandbox")
     fl.add_argument("login", help="the saved login")
     fl.add_argument("--no-submit", action="store_true", help="don't press Enter after the last field")
+
+    bl = add("browser-look", cmd_browser_look, "print a sandbox browser's open page as text (numbered lines to act on; password and card fields show dots)")
+    bl.add_argument("id", help="the sandbox")
+    bl.add_argument("--max-chars", type=int, help="size of the snapshot (default 3000)")
+    bl.add_argument("--all", action="store_true", help="mark nothing as new")
+
+    ba = add("browser-act", cmd_browser_act, "do one thing on a sandbox browser's page: go, back, click, type, press, select, scroll, wait")
+    ba.add_argument("id", help="the sandbox")
+    ba.add_argument("action", nargs="+", help="go URL | back | click ID | type ID TEXT | press KEY | select ID OPTION | scroll up|down | wait MS")
 
     fc = add("fill-card", cmd_fill_card, "type a Privacy card into the checkout page in a sandbox's browser (the number is never shown)")
     fc.add_argument("id", help="the sandbox whose browser has the checkout page open")
