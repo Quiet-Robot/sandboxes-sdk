@@ -30,7 +30,7 @@ GROUPS = [
     ("GitHub runners", ["runners"]),
     ("Flows and runs", ["flows", "agents", "recipes", "graph"]),
     ("Templates", ["templates", "template-build", "template", "template-rm"]),
-    ("Network and spending", ["learn", "spend-cap"]),
+    ("Spending", ["spend-cap"]),
     ("Looking around", ["docs", "metrics", "audit", "report", "usage", "ai-usage", "policy"]),
     ("Support", ["support"]),
 ]

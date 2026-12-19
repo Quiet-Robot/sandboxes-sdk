@@ -77,14 +77,6 @@ export interface OfficialTemplateInfo {
   [k: string]: unknown;
 }
 
-/** What learn mode has seen, as allow rules. */
-export interface EgressSuggestions {
-  since: string | null;
-  how: "open" | "watch" | null;
-  suggestions: { rule: string; [k: string]: unknown }[];
-  [k: string]: unknown;
-}
-
 export interface BrowserProxyInfo {
   id: string;
   name: string;
@@ -3535,33 +3527,6 @@ export class Sandbox {
    */
   async setEgress(egress: { mode?: EgressMode; allow?: string[]; deny?: string[] }) {
     this.info = await this.client.request<SandboxInfo>("PUT", this.path("/egress"), egress);
-    return this.info;
-  }
-
-  /**
-   * Learn mode: records the hosts the sandbox reaches so you can turn them
-   * into allow rules. Then read learnedEgress() and either applyLearnedEgress()
-   * or stopLearningEgress() to put the old rules back.
-   */
-  async learnEgress(): Promise<SandboxInfo> {
-    this.info = await this.client.request<SandboxInfo>("POST", this.path("/egress/learn"));
-    return this.info;
-  }
-
-  async learnedEgress(): Promise<EgressSuggestions> {
-    return this.client.request("GET", this.path("/egress/learn"));
-  }
-
-  /** Stops learn mode and puts the old rules back. */
-  async stopLearningEgress(): Promise<SandboxInfo> {
-    this.info = await this.client.request<SandboxInfo>("DELETE", this.path("/egress/learn"));
-    return this.info;
-  }
-
-  /** Stops learn mode and allows only these hosts (by default, every suggestion). */
-  async applyLearnedEgress(allow?: string[]): Promise<SandboxInfo> {
-    if (!allow) allow = (await this.learnedEgress()).suggestions.map((s) => s.rule);
-    this.info = await this.client.request<SandboxInfo>("POST", this.path("/egress/learn/apply"), { allow });
     return this.info;
   }
 

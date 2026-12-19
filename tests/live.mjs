@@ -118,13 +118,6 @@ try {
     ok("image", typeof img === "object" && img !== null);
   });
 
-  await step("learn mode", 60_000, async () => {
-    await sbx.learnEgress();
-    const l = await sbx.learnedEgress();
-    ok("learn mode", Array.isArray(l.suggestions), JSON.stringify(l).slice(0, 200));
-    await sbx.stopLearningEgress();
-  });
-
   await step("spend cap", 30_000, async () => {
     const i = await sbx.setSpendCap(1);
     ok("spend cap", i.id === sbx.id, JSON.stringify(i).slice(0, 200));

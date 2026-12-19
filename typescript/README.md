@@ -327,9 +327,9 @@ if (job) {
   `await qr.createTemplate({ name: "my-agent", dockerfile })` waits for the
   build; also `qr.templates()`, `qr.template(name)`, `qr.rebuildTemplate()`,
   `qr.updateTemplate()`, `qr.deleteTemplate()`, `qr.templateBuild(id)`.
-- Outbound learn mode: `sbx.learnEgress()`, run your workload,
-  `sbx.learnedEgress()`, then `sbx.applyLearnedEgress()` (allow only what it
-  reached) or `sbx.stopLearningEgress()`.
+- Not sure what to allow? Start with `egress: { mode: "allowlist", allow: [] }`,
+  run your workload, and add the hosts the audit log shows as blocked with
+  `sbx.setEgress({ allow: [...] })`.
 - After the fact: `sbx.report()` (or `sbx.reportPdf()`) says what the agent
   did; `qr.undo(executionId)` puts the files back to just before a command;
   `sbx.image()` lists the exact package versions; `sbx.setSpendCap(dollars)`.

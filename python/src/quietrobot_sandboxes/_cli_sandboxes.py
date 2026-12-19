@@ -1,4 +1,4 @@
-"""Sandbox lifecycle, snapshot, volume, sizing, and egress-learning CLI commands."""
+"""Sandbox lifecycle, snapshot, volume, and sizing CLI commands."""
 
 from __future__ import annotations
 
@@ -156,20 +156,6 @@ def cmd_undo(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_learn(qr: Sandboxes, a: argparse.Namespace) -> int:
-    sbx = qr.get(a.id)
-    if a.action == "start":
-        _print(a, sbx.learn_egress(), f"{sbx.id}: learning; run your workload, then qr learn {sbx.id} show")
-    elif a.action == "show":
-        r = sbx.learned_egress()
-        _print(a, r, "\n".join(x["rule"] for x in r.get("suggestions", [])) or "Nothing seen yet.")
-    elif a.action == "apply":
-        _print(a, sbx.apply_learned_egress(a.allow or None), f"{sbx.id}: now allows only what it reached")
-    else:
-        _print(a, sbx.stop_learning_egress(), f"{sbx.id}: old rules back")
-    return 0
-
-
 def cmd_spend_cap(qr: Sandboxes, a: argparse.Namespace) -> int:
     cap = None if a.dollars.lower() == "none" else float(a.dollars)
     _print(a, qr.get(a.id).set_spend_cap(cap), f"{a.id}: spend cap {'removed' if cap is None else f'${cap:g}'}")
@@ -251,12 +237,8 @@ def add_lifecycle_and_snapshot_parsers(add: Any) -> None:
     add("snapshots", cmd_snapshots, "list snapshots")
 
 
-def add_undo_and_learn_parsers(add: Any) -> None:
+def add_undo_parser(add: Any) -> None:
     add("undo", cmd_undo, "put a sandbox's files back to just before a command ran").add_argument("execution")
-    le = add("learn", cmd_learn, "learn mode: record the hosts a sandbox reaches, then allow only those")
-    le.add_argument("id")
-    le.add_argument("action", choices=["start", "show", "apply", "stop"])
-    le.add_argument("--allow", action="append", metavar="HOST", help="with apply: allow only these (default: everything seen)")
 
 
 def add_spend_cap_parser(add: Any) -> None:

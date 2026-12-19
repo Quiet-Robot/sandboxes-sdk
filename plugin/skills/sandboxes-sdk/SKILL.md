@@ -71,8 +71,8 @@ with qr.create(template="code-interpreter", egress={"mode": "allowlist", "allow"
   set `approvalTimeoutMs` / `approval_timeout`. Catch `CommandDeniedError`
   and surface it; never retry a denied command in another form.
 - **Network**: start with `egress: { mode: "allowlist", allow: [...] }` or
-  `"deny"`. `learnEgress()` then `applyLearnedEgress()` records what a
-  workload reaches and allows only that.
+  `"deny"`. To find out what a workload needs, run it on an allow list and
+  add the hosts the audit log shows as blocked.
 - **Secrets**: pass stored secret names in `secrets` so the sandbox can use a
   key without holding it. Don't write keys into files or commands.
 - **Speed**: start from the closest template (`list` with `qr.templates()`),

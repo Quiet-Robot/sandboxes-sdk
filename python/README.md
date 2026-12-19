@@ -167,9 +167,9 @@ AI providers' APIs allowed unless you pass `egress`. `qr.create_template("my-age
 for it; also `qr.templates()`, `qr.template()`, `qr.rebuild_template()`,
 `qr.update_template()`, `qr.delete_template()`, `qr.template_build()`.
 
-Outbound learn mode: `sbx.learn_egress()`, run your workload,
-`sbx.learned_egress()`, then `sbx.apply_learned_egress()` or
-`sbx.stop_learning_egress()`. After the fact: `sbx.report()` /
+Not sure what to allow? Start with an allow list, run your workload, and add the
+hosts the audit log shows as blocked with `sbx.set_egress(allow=[...])`.
+After the fact: `sbx.report()` /
 `sbx.report_pdf()`, `qr.undo(execution_id)`, `sbx.image()`,
 `sbx.set_spend_cap(dollars)`.
 
@@ -401,7 +401,6 @@ qr usage --days 7
 qr ai-usage --days 30                         # what your own Claude/OpenAI keys paid for
 qr templates                                  # ours and yours
 qr build my-agent ./Dockerfile                # build your own template (waits)
-qr learn sbx_123 start                        # then: show, apply or stop
 qr report sbx_123 --pdf report.pdf            # what the agent did
 qr undo exe_456                               # files back to before that command
 qr spend-cap sbx_123 5

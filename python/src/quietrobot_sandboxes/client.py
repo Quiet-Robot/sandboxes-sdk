@@ -2250,25 +2250,6 @@ class Sandbox:
             body["deny"] = deny
         return self._set("/egress", body=body, method="PUT")
 
-    def learn_egress(self) -> Json:
-        """Learn mode: records the hosts the sandbox reaches so you can turn them into allow
-        rules. Then read learned_egress() and apply_learned_egress() or stop_learning_egress()."""
-        return self._set("/egress/learn")
-
-    def learned_egress(self) -> Json:
-        """{"since", "how", "suggestions": [{"rule": ...}, ...]}"""
-        return self._client.request("GET", f"/sandboxes/{_q(self.id)}/egress/learn")
-
-    def stop_learning_egress(self) -> Json:
-        """Stops learn mode and puts the old rules back."""
-        return self._set("/egress/learn", "DELETE")
-
-    def apply_learned_egress(self, allow: Optional[List[str]] = None) -> Json:
-        """Stops learn mode and allows only these hosts (by default, every suggestion)."""
-        if allow is None:
-            allow = [x["rule"] for x in self.learned_egress().get("suggestions", [])]
-        return self._set("/egress/learn/apply", "POST", {"allow": allow})
-
     def set_spend_cap(self, cap_usd: Optional[float]) -> Json:
         """Caps what this sandbox may spend, in dollars (None for none). An API key may only
         lower the cap; raising or removing it needs a person in the dashboard."""

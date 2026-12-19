@@ -4,6 +4,12 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+### Learn mode for network rules is removed
+- `learnEgress`, `learnedEgress`, `applyLearnedEgress` and `stopLearningEgress` (Python `learn_egress`, `learned_egress`,
+  `apply_learned_egress`, `stop_learning_egress`) and `qr learn` are gone, and the API no longer has the calls they made.
+  To find out what a sandbox needs, start it on an allow list, run the work, and add the hosts its audit log shows as
+  blocked with `setEgress` (`set_egress`).
+
 ### CAPTCHA solving with your own key
 - `sandbox.solveCaptcha({ kind, siteKey, url })` (Python `solve_captcha`, CLI `qr captcha`, MCP `solve_captcha`) asks the
   organization's own CapSolver or 2Captcha account to solve one CAPTCHA and returns the token once. `client.captchaSolver.get()`
