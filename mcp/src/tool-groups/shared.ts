@@ -6,6 +6,9 @@ import { z } from "zod";
 
 const MAX = 30_000;
 
+/** The dashboard, for links a person opens. */
+const BILLING_BASE = "https://www.quietrobot.ai/app";
+
 export type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
 export const yamlDoc = z.string().max(1_000_000).optional().describe("The flow as YAML text, in place of flow: the same keys. Quote text like 1.10 that would read as a number; no anchors or aliases");
 
@@ -16,9 +19,33 @@ export const clip = (s: string | null | undefined) => {
   return s.length <= MAX ? s : `${s.slice(0, MAX / 2)}\n...[${s.length - MAX} characters cut]...\n${s.slice(-MAX / 2)}`;
 };
 
+/**
+ * Billing page and a plain next step for the errors that mean "the plan, the card or the money is the problem". Only a
+ * person can fix them, in the browser: no tool can start Pro, add a card or pay.
+ */
+export function billingHelp(code: string): string | null {
+  const base = BILLING_BASE;
+  const person = "Tell the person; they confirm any payment themselves in the browser. You can't pay, add a card or start a plan, so don't retry until they have.";
+  switch (code) {
+    case "usage_limit":
+      return `Next step: this month's usage limit is reached. Someone who manages the organization can raise the monthly limit (${base}/dashboard/billing?tab=limits), add a card, or start Pro (${base}/dashboard/billing#pro). ${person}`;
+    case "no_credit":
+      return `Next step: the prepaid balance is used up. Add funds at ${base}/dashboard/billing?tab=payment#add-funds, or start Pro at ${base}/dashboard/billing#pro. ${person}`;
+    case "card_required":
+      return `Next step: this needs a card on file. Add one on the Billing page (${base}/dashboard/billing), or start Pro, which adds it (${base}/dashboard/billing#pro). ${person}`;
+    case "plan_limit":
+      return `Next step: the current plan doesn't allow this. Pro lifts most plan limits: ${base}/dashboard/billing#pro. ${person}`;
+    default:
+      return null;
+  }
+}
+
 export function failure(e: unknown): Text {
   if (e instanceof CommandDeniedError) return text(`Denied: ${e.message}. Don't retry it; try another way or ask the user.`, true);
-  if (e instanceof SandboxesError) return text(`Error ${e.status} ${e.code}: ${e.message || "no details"}`, true);
+  if (e instanceof SandboxesError) {
+    const help = billingHelp(e.code);
+    return text(`Error ${e.status} ${e.code}: ${e.message || "no details"}${help ? `\n${help}` : ""}`, true);
+  }
   // Never an empty message: a timeout or a dropped connection can throw one.
   const msg = e instanceof Error ? e.message || e.name : String(e);
   return text(`Error: ${msg || "something went wrong with no details; check list_sandboxes before trying again"}`, true);
