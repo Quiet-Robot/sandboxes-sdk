@@ -318,6 +318,7 @@ function registerVolumeTools(ctx: McpToolContext) {
       title: "Make a volume",
       description:
         "Makes an empty volume. mode exclusive (default) is held by one sandbox at a time. mode shared is a live folder many sandboxes mount at once; refused while shared volumes aren't offered. durability (shared only): peer (default, a write is on a second machine before fsync returns) or local (faster, lost with its host until the bucket copy catches up).",
+      annotations: { readOnlyHint: false, destructiveHint: false },
       inputSchema: {
         name: z.string().describe("1 to 63 letters, digits, dots, dashes or underscores"),
         mode: z.enum(["exclusive", "shared"]).optional(),

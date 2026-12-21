@@ -1,0 +1,19 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "ai.quietrobot/sandboxes",
+  "title": "Quiet Robot Sandboxes",
+  "description": "Run code, test repos and use a real browser in isolated Linux sandboxes, with spending limits.",
+  "version": "0.2.1",
+  "websiteUrl": "https://quietrobot.ai/sandboxes",
+  "repository": {
+    "url": "https://github.com/Quiet-Robot/sandboxes-sdk",
+    "source": "github",
+    "subfolder": "mcp"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://api.quietrobot.ai/mcp/directory"
+    }
+  ]
+}
