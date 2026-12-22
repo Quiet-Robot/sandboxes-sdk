@@ -125,3 +125,17 @@ test("current store round-trips across create_sandbox and destroy_sandbox, and c
   await client.close();
   await server.close();
 });
+
+// Tools that publish something, type a saved credential, hand out a signed-in link or write to a person
+// are marked destructive, so a client that auto-approves quiet tools still asks before running them.
+test("tools with outside effects are not marked harmless", async () => {
+  const { server } = createServer({ client: new Sandboxes({ apiKey: "qr_test", baseUrl: "http://fake", fetch: async () => new Response("{}") }), keep: true });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  const c = new Client({ name: "test", version: "1" });
+  await c.connect(b);
+  const tools = Object.fromEntries((await c.listTools()).tools.map((t) => [t.name, t]));
+  for (const name of ["expose_port", "fill_login", "fill_card", "open_editor", "contact_support", "reply_to_support", "destroy_sandboxes"]) {
+    assert.equal(tools[name].annotations.destructiveHint, true, name);
+  }
+});

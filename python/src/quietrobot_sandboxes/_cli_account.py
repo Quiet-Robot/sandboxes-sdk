@@ -100,15 +100,35 @@ def _post_json(url: str, body: Dict[str, Any]) -> Dict[str, Any]:
             return {"error": f"HTTP {err.code}"}
 
 
+def _origin(url: str) -> str:
+    u = urllib.parse.urlsplit(url)
+    return f"{u.scheme}://{u.netloc}".lower()
+
+
 def _metadata(root: str) -> Dict[str, str]:
+    """The sign-in addresses the API names. The server that answers is only trusted for what it can be
+    held to: it must name itself, and the places a code or token is sent must be on its own origin.
+    The page the person approves on (authorization_endpoint) may be elsewhere, such as the dashboard,
+    but must be https (or this computer)."""
     m = _get_json(root + "/.well-known/oauth-authorization-server")
-    return {
+    home = _origin(root)
+    if m.get("issuer") and _origin(m["issuer"]) != home:
+        raise SystemExit(f"qr: {root} named a different server as its sign-in issuer; nothing was sent")
+    out = {
         "issuer": m.get("issuer") or root,
         "authorization_endpoint": m.get("authorization_endpoint") or "",
         "token_endpoint": m.get("token_endpoint") or root + "/oauth/token",
         "registration_endpoint": m.get("registration_endpoint") or root + "/oauth/register",
         "revocation_endpoint": m.get("revocation_endpoint") or root + "/oauth/revoke",
+        "iss_required": "1" if m.get("authorization_response_iss_parameter_supported") else "",
     }
+    for key in ("token_endpoint", "registration_endpoint", "revocation_endpoint"):
+        if _origin(out[key]) != home:
+            raise SystemExit(f"qr: {root} named a sign-in address on another server ({key}); nothing was sent")
+    auth = urllib.parse.urlsplit(out["authorization_endpoint"]) if out["authorization_endpoint"] else None
+    if auth and not (auth.scheme == "https" or (auth.scheme == "http" and (auth.hostname or "") in ("localhost", "127.0.0.1", "::1"))):
+        raise SystemExit("qr: the sign-in page isn't served over https; nothing was sent")
+    return out
 
 
 def _client_id(root: str, meta: Dict[str, str]) -> str:
@@ -222,6 +242,8 @@ def browser_login(root: str, open_browser: bool = True) -> Dict[str, Any]:
     back = _wait_for_code(state, open_browser, url_for)
     if back.get("error"):
         raise SystemExit(f"qr: sign-in refused: {back.get('error_description') or back['error']}")
+    if back.get("iss") is None and meta.get("iss_required"):
+        raise SystemExit("qr: sign-in answered without saying who it came from; nothing was saved")
     if back.get("iss") and back["iss"].rstrip("/") != meta["issuer"].rstrip("/"):
         raise SystemExit("qr: sign-in answered by an unexpected server; nothing was saved")
     tokens = _credentials.post_form(

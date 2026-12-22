@@ -4,6 +4,22 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+### Uploads, addresses and tool prompts
+- A folder upload (`qr cp`, `qr run --upload`, the GitHub Action) leaves out files that commonly hold secrets (`.env`,
+  `.npmrc`, `.pypirc`, `.netrc`, `*.pem`, `*.key`, `id_*` private keys) and prints their names. `--include-secrets` (the
+  Action's `include-secrets: true`) copies them too. The `coding-agent` template does the same with `QR_INCLUDE_SECRETS=1`
+  and also follows `.gitignore` and skips links.
+- The API address must start with `https://`; `http://` is accepted for `localhost`, and `QR_ALLOW_INSECURE_HTTP=1`
+  allows it elsewhere. A TypeScript client given its own `fetch` is not checked.
+- `qr login` uses the token, registration and revocation addresses on the API's own origin.
+- `--api-key VALUE` prints a note that `QR_API_KEY` or `qr login` keeps the key out of shell history.
+- `expose_port`, `fill_login`, `fill_card`, `open_editor`, `contact_support` and `reply_to_support` are listed as
+  destructive tools, so some MCP clients ask before running them.
+- `@quietrobot/cli` checks its kept `qr` binary against its checksum before each run.
+- `install.sh` runs only once it has downloaded in full.
+- Releases are made from tags on `main`.
+- The n8n trigger ignores a delivery id it has seen in the last ten minutes.
+
 ### Three templates archived
 - `go`, `mcp-toolbox` and `reverse-engineering` are no longer offered. Starting one answers `410 template_archived` with a
   message that names a template to use instead (`base`, `browser-agent` or `coding-agent`), and a Dockerfile that builds on

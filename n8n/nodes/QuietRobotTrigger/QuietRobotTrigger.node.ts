@@ -127,6 +127,20 @@ export function verifySignature(
 	});
 }
 
+/**
+ * Remembers delivery ids for ten minutes (twice the signature window) in the node's static data and
+ * says whether this one was already seen, so a captured signed request can't start the workflow again.
+ */
+export function seenBefore(store: IDataObject, id: string, nowSec = Date.now() / 1000, keepSec = 600): boolean {
+	const seen = (store.seenDeliveries ?? {}) as Record<string, number>;
+	const fresh: Record<string, number> = {};
+	for (const [k, t] of Object.entries(seen)) if (nowSec - t < keepSec) fresh[k] = t;
+	const dup = id in fresh;
+	if (!dup) fresh[id] = nowSec;
+	store.seenDeliveries = fresh as unknown as IDataObject;
+	return dup;
+}
+
 function header(v: string | string[] | undefined): string | undefined {
 	return Array.isArray(v) ? v[0] : v;
 }
@@ -259,6 +273,9 @@ export class QuietRobotTrigger implements INodeType {
 		if (!ok) {
 			res.status(401).json({ error: 'The signature does not match' });
 			return { noWebhookResponse: true };
+		}
+		if (seenBefore(this.getWorkflowStaticData('node'), String(header(req.headers['webhook-id'])))) {
+			return { webhookResponse: { received: true, duplicate: true } };
 		}
 		const event = (raw ? JSON.parse(body) : req.body) as IDataObject;
 		const events = this.getNodeParameter('events') as string[];

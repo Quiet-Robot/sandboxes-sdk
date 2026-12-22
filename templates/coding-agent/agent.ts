@@ -11,44 +11,36 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { CommandDeniedError, Sandboxes } from "@quietrobot/sandboxes";
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { z } from "zod";
+import { collect } from "./collect.ts";
 
 const [dir = ".", ...words] = process.argv.slice(2);
 const task = words.join(" ") || "Run the tests and fix anything that fails.";
-const SKIP = new Set([".git", "node_modules", ".venv", "__pycache__", "dist", "build", ".next"]);
 const MAX_OUT = 20_000;
 const clip = (s: string | null) => ((s ?? "").length > MAX_OUT ? `${s!.slice(0, MAX_OUT / 2)}\n...[cut]...\n${s!.slice(-MAX_OUT / 2)}` : (s ?? ""));
-
-function* files(root: string, at = root): Generator<string> {
-  for (const name of readdirSync(at)) {
-    if (SKIP.has(name)) continue;
-    const p = join(at, name);
-    const st = statSync(p);
-    if (st.isDirectory()) yield* files(root, p);
-    else if (st.isFile() && st.size < 2_000_000) yield relative(root, p);
-  }
-}
 
 const qr = new Sandboxes();
 const sbx = await qr.create({
   timeoutSec: 3600,
-  // Package registries only. Widen this, or let your policy decide, as the task needs.
+  // Package registries and GitHub. Widen this, or let your policy decide, as the task needs.
   egress: { mode: "allowlist", allow: ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org", "github.com", "*.githubusercontent.com"] },
   metadata: { template: "coding-agent" },
 });
 console.error(`sandbox ${sbx.id}`);
 
 try {
+  const { files, leftOut } = collect(dir);
   let n = 0;
-  for (const f of files(dir)) {
+  for (const f of files) {
     await sbx.files.write(`repo/${f}`, readFileSync(join(dir, f)));
     n++;
   }
   // A baseline commit, so the patch at the end is exactly what the agent changed.
   await sbx.exec("cd repo && git init -q && git add -A && git -c user.email=agent@sandbox -c user.name=agent commit -qm base");
   console.error(`copied ${n} files`);
+  if (leftOut.length) console.error(`left out (may hold secrets): ${leftOut.slice(0, 10).join(", ")}${leftOut.length > 10 ? ", ..." : ""}. Set QR_INCLUDE_SECRETS=1 to copy them.`);
 
   const tools = [
     betaZodTool({

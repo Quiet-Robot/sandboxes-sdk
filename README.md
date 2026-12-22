@@ -38,7 +38,9 @@ export QR_API_KEY=qr_live_...
 ```
 
 Everything here reads `QR_API_KEY`, and `QR_BASE_URL` if you need to point it
-somewhere other than `https://api.quietrobot.ai`. The full API is described at
+somewhere other than `https://api.quietrobot.ai`. The address must be `https://`
+(plain `http://` is accepted for `localhost`; set `QR_ALLOW_INSECURE_HTTP=1` to
+use it on a network you trust). The full API is described at
 `https://api.quietrobot.ai/api/v1/openapi.json`.
 
 ## What the SDKs do

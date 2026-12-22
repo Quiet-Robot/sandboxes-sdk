@@ -9,6 +9,13 @@ The action copies your checkout in, runs the command there, copies any
 results back, and destroys the sandbox. The step fails with the command's exit
 code.
 
+What is copied in: the folder in `upload` (default `.`), without a top-level
+`.git`, `node_modules`, `.venv` or `__pycache__`, and without files that
+commonly hold secrets (`.env`, `.npmrc`, `.pypirc`, `.netrc`, `*.pem`, `*.key`,
+`id_*` private keys). The step's log names what was left out. Set
+`include-secrets: true` to copy those too. Check out with `persist-credentials: false` so the job's token is not
+left in `.git/config` on the runner.
+
 ## Run tests
 
 ```yaml
@@ -18,6 +25,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: Quiet-Robot/sandboxes-sdk/action@v0
         with:
           api-key: ${{ secrets.QR_API_KEY }}

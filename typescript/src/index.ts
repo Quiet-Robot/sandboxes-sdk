@@ -2100,6 +2100,30 @@ function query(params: Record<string, unknown>): string {
   return q ? `?${q}` : "";
 }
 
+function isLoopbackHost(host: string): boolean {
+  return ["localhost", "127.0.0.1", "[::1]"].includes(host) || host.endsWith(".localhost");
+}
+
+function plainHttpAllowed(u: URL, allowInsecure: boolean): boolean {
+  if (u.protocol !== "http:") return false;
+  return allowInsecure || isLoopbackHost(u.hostname.toLowerCase());
+}
+
+/** Refuses a plain-http API address unless it is this computer (or QR_ALLOW_INSECURE_HTTP=1), so the key never crosses a network in clear. */
+function checkBaseUrl(raw: string, allowInsecure: boolean): void {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    throw new Error(`The API address ${JSON.stringify(raw)} is not a web address.`);
+  }
+  if (u.protocol === "https:") return;
+  if (plainHttpAllowed(u, allowInsecure)) return;
+  throw new Error(
+    `The API address ${JSON.stringify(raw)} must start with https:// (http:// is allowed only for localhost). Set QR_ALLOW_INSECURE_HTTP=1 to send your key over plain http on a network you trust.`,
+  );
+}
+
 export class Sandboxes {
   private apiKey: string;
   private base: string;
@@ -2111,7 +2135,10 @@ export class Sandboxes {
     const env = typeof process !== "undefined" && process ? process.env : ({} as Record<string, string | undefined>);
     this.apiKey = opts.apiKey ?? env.QR_API_KEY ?? "";
     if (!this.apiKey) throw new Error("No API key. Set QR_API_KEY (or pass apiKey). Create a key at https://quietrobot.ai/app/dashboard/keys");
-    this.base = (opts.baseUrl ?? env.QR_BASE_URL ?? DEFAULT_BASE_URL).replace(/\/$/, "") + "/api/v1";
+    const root = (opts.baseUrl ?? env.QR_BASE_URL ?? DEFAULT_BASE_URL).replace(/\/$/, "");
+    // A caller that supplies its own fetch owns the transport, so only the built-in one is held to this.
+    checkBaseUrl(root, env.QR_ALLOW_INSECURE_HTTP === "1" || opts.fetch !== undefined);
+    this.base = root + "/api/v1";
     this.f = opts.fetch ?? fetch;
   }
 

@@ -27,6 +27,7 @@ while IFS= read -r d; do
   [[ -n "$d" ]] && args+=(--download "$d")
 done <<< "$IN_DOWNLOAD"
 [[ "$IN_KEEP" == "true" ]] && args+=(--keep)
+[[ "${IN_INCLUDE_SECRETS:-}" == "true" ]] && args+=(--include-secrets)
 
 cmd="$IN_RUN"
 if [[ -n "$IN_SETUP" ]]; then

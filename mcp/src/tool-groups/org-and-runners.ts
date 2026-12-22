@@ -239,7 +239,7 @@ function registerAiKeyAndContactSupportTools(ctx: McpToolContext) {
         sandboxId: z.string().optional().describe("The sandbox it's about, if any"),
         runId: z.string().optional().describe("The Playground run it's about, if any"),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     },
     async (a) => json(await qr().request("POST", "/support", { ...a, via: "mcp" })),
   );
@@ -265,7 +265,7 @@ function registerSupportFollowUpAndOrgTools(ctx: McpToolContext) {
       title: "Reply on a support request",
       description: "Adds to a support request, for example the details we asked for. A closed request opens again.",
       inputSchema: { id: z.string().describe("The request's id"), message: z.string().min(1).max(10_000) },
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     },
     async (a) => json(await qr().request("POST", `/support/${encodeURIComponent(a.id)}/messages`, { message: a.message, via: "mcp" })),
   );

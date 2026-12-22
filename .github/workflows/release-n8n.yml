@@ -33,6 +33,11 @@ jobs:
         working-directory: n8n
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: The tag is on main
+        if: startsWith(github.ref, 'refs/tags/')
+        run: ../scripts/check-tag-on-main.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
@@ -50,7 +55,14 @@ jobs:
           npm run lint
           npm run build
           npm test
-          npm pack --dry-run
+          mkdir -p ../packs
+          npm pack --pack-destination ../packs
+          ls -l ../packs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: n8n-package
+          path: packs/*.tgz
+          if-no-files-found: error
 
   publish:
     needs: check
@@ -61,11 +73,12 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    defaults:
-      run:
-        working-directory: n8n
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Publishes the tarball the check job built and tested. Nothing is installed or built here,
+      # so no dependency's code runs next to the publish identity.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: n8n-package
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -85,6 +98,4 @@ jobs:
             exit 1
           fi
 
-          npm ci --no-audit --no-fund
-          npm run build
-          RELEASE_MODE=1 npm publish --provenance --access public --registry https://registry.npmjs.org/
+          npm publish ./n8n-nodes-quietrobot-*.tgz --provenance --access public --registry https://registry.npmjs.org/

@@ -15,6 +15,9 @@ inputs:
   upload:
     description: Local folder (or file) to copy in first. The command runs in it. Empty to copy nothing.
     default: "."
+  include-secrets:
+    description: "true: also copy .env, .npmrc, key files and the like when uploading a folder (left out by default)."
+    default: "false"
   upload-to:
     description: Where the upload goes in the sandbox (relative to /home/sandbox).
     default: work
@@ -84,6 +87,7 @@ runs:
         IN_SETUP: ${{ inputs.setup }}
         IN_UPLOAD: ${{ inputs.upload }}
         IN_UPLOAD_TO: ${{ inputs.upload-to }}
+        IN_INCLUDE_SECRETS: ${{ inputs.include-secrets }}
         IN_DOWNLOAD: ${{ inputs.download }}
         IN_EGRESS: ${{ inputs.egress }}
         IN_ALLOW: ${{ inputs.allow }}

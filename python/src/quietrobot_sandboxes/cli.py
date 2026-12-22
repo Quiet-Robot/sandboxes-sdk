@@ -128,6 +128,8 @@ def _dispatch_command(a: argparse.Namespace) -> int:
     fn = getattr(a, "fn", None)
     if fn is cmd_docs or _uses_in_sandbox_channels(a):
         return fn(None, a)
+    if a.api_key:
+        print("qr: a key given with --api-key shows in shell history and the process list; set QR_API_KEY or run `qr login` instead.", file=sys.stderr)
     qr = Sandboxes(api_key=a.api_key, base_url=a.base_url)
     return fn(qr, a)
 

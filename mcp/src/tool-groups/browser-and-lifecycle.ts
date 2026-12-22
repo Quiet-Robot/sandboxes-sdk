@@ -30,7 +30,7 @@ function registerBrowserAuthTools(ctx: McpToolContext) {
     "fill_login",
     {
       title: "Sign in with a saved login",
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       description:
         "Types a saved login's username, password and current two-step code into the sandbox's Quiet Robot Agent Browser and presses Enter, so you can sign in without ever seeing them. Open the site's sign-in page first: it types only into an https page of the login's own sites (wrong_site otherwise). Sites that ask for the username, the password and the code on separate pages need one call per page. list_browser_logins shows which logins have a password or two-step code saved.",
       inputSchema: {
@@ -46,7 +46,7 @@ function registerBrowserAuthTools(ctx: McpToolContext) {
     "fill_card",
     {
       title: "Type a card into the checkout page",
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       description:
         "Types a Privacy card's number, expiry and security code into the checkout page open in the sandbox's Quiet Robot Agent Browser, so you can pay without ever seeing the number. The saved Privacy key's spending rules decide first: a small card goes, a bigger one waits for a person (approval_required: send the same call again after they approve), an unlimited or too large one is refused. It types only into an https page (sites narrows it to given hosts) and shows the fields as dots. Open the payment step first (no_card_fields otherwise).",
       inputSchema: {

@@ -187,17 +187,43 @@ def _split(target: str):
     return None, target
 
 
-def _tar_local_dir(local: str) -> bytes:
+_SKIP_DIRS = frozenset((".git", "node_modules", ".venv", "__pycache__"))
+_SECRET_NAMES = frozenset((".env", ".npmrc", ".pypirc", ".netrc", ".git-credentials"))
+_SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx")
+
+
+def _looks_secret(name: str) -> bool:
+    n = name.lower()
+    if n in _SECRET_NAMES or n.startswith(".env.") or n.endswith(_SECRET_SUFFIXES):
+        return True
+    return n.startswith(("id_rsa", "id_dsa", "id_ecdsa", "id_ed25519")) and not n.endswith(".pub")
+
+
+def _tar_local_dir(local: str, skipped: "list[str] | None" = None, include_secrets: bool = False) -> bytes:
+    """Packs a folder. Build folders and `.git` are left out at the top level. Files that commonly
+    hold secrets (.env, .npmrc, keys) are left out unless include_secrets; their names go into
+    `skipped` when it is given."""
+
+    def keep(info: tarfile.TarInfo) -> "tarfile.TarInfo | None":
+        parts = info.name.split("/")
+        if parts[0] in _SKIP_DIRS:
+            return None
+        if not include_secrets and not info.isdir() and _looks_secret(parts[-1]):
+            if skipped is not None:
+                skipped.append(info.name)
+            return None
+        return info
+
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         for name in sorted(os.listdir(local)):
-            if name not in (".git", "node_modules", ".venv", "__pycache__"):
-                tar.add(os.path.join(local, name), arcname=name)
+            tar.add(os.path.join(local, name), arcname=name, filter=keep)
     return buf.getvalue()
 
 
-def _upload_directory(sbx: Sandbox, local: str, remote: str) -> str:
-    archive = _tar_local_dir(local)
+def _upload_directory(sbx: Sandbox, local: str, remote: str, include_secrets: bool = False) -> str:
+    skipped: list[str] = []
+    archive = _tar_local_dir(local, skipped, include_secrets)
     tmp = ".qr/upload.tgz"
     sbx.exec("mkdir -p ~/.qr")
     sbx.files.write(tmp, archive)
@@ -205,7 +231,11 @@ def _upload_directory(sbx: Sandbox, local: str, remote: str) -> str:
     e = sbx.exec(f"mkdir -p {q} && tar -xzf ~/{tmp} -C {q} && rm -f ~/{tmp}")
     if e.get("exitCode") != 0:
         raise SandboxesError(500, "upload_failed", e.get("stderr") or "tar failed")
-    return f"Copied {local} to {remote} ({len(archive)} bytes compressed)"
+    note = ""
+    if skipped:
+        names = ", ".join(sorted(skipped)[:10]) + (", ..." if len(skipped) > 10 else "")
+        note = f"; left out {len(skipped)} file{'s' if len(skipped) != 1 else ''} that may hold secrets ({names}). Add --include-secrets to copy them"
+    return f"Copied {local} to {remote} ({len(archive)} bytes compressed{note})"
 
 
 def _upload_file(sbx: Sandbox, local: str, remote: str) -> str:
@@ -219,20 +249,50 @@ def _upload_file(sbx: Sandbox, local: str, remote: str) -> str:
     return f"Wrote {r['bytes']} bytes to {r['path']}"
 
 
-def upload(sbx: Sandbox, local: str, remote: str) -> str:
-    """Copies a local file or folder into the sandbox. Folders go as one tar."""
+def upload(sbx: Sandbox, local: str, remote: str, include_secrets: bool = False) -> str:
+    """Copies a local file or folder into the sandbox. Folders go as one tar; files that commonly
+    hold secrets are left out of a folder unless include_secrets."""
     if os.path.isdir(local):
-        return _upload_directory(sbx, local, remote)
+        return _upload_directory(sbx, local, remote, include_secrets)
     return _upload_file(sbx, local, remote)
+
+
+def _check_member(member: tarfile.TarInfo, dest: str) -> None:
+    """Refuses an archive entry that would be written outside `dest` or is not a plain file, folder or safe link."""
+    root = os.path.realpath(dest)
+    name = member.name
+    if os.path.isabs(name) or ".." in name.split("/") or (os.sep != "/" and ".." in name.split(os.sep)):
+        raise SandboxesError(500, "download_failed", f"The archive has an unsafe path: {name!r}")
+    target = os.path.realpath(os.path.join(root, name))
+    if target != root and not target.startswith(root + os.sep):
+        raise SandboxesError(500, "download_failed", f"The archive has an unsafe path: {name!r}")
+    if member.issym() or member.islnk():
+        # A symbolic link is resolved from the folder that holds it (not from where an existing link of
+        # the same name already points); a hard link names a path from the archive's root.
+        base = os.path.realpath(os.path.join(root, os.path.dirname(name))) if member.issym() else root
+        link = os.path.realpath(os.path.join(base, member.linkname))
+        if os.path.isabs(member.linkname) or (link != root and not link.startswith(root + os.sep)):
+            raise SandboxesError(500, "download_failed", f"The archive has a link that leaves the folder: {name!r}")
+    elif not (member.isfile() or member.isdir()):
+        raise SandboxesError(500, "download_failed", f"The archive has an entry that isn't a file or folder: {name!r}")
 
 
 def _extract_tar(data: bytes, local: str) -> None:
     os.makedirs(local, exist_ok=True)
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
-        try:
-            tar.extractall(local, filter="data")
-        except TypeError:  # Python before 3.12
-            tar.extractall(local)
+        # Always check every entry first. On Python 3.12 and the patched older releases the
+        # "data" filter also applies; on older ones the checks above are all there is, so a
+        # link is refused outright rather than risk a write through it.
+        members = tar.getmembers()
+        for m in members:
+            _check_member(m, local)
+        if hasattr(tarfile, "data_filter"):
+            tar.extractall(local, members=members, filter="data")
+        else:
+            for m in members:
+                if m.issym() or m.islnk():
+                    raise SandboxesError(500, "download_failed", f"This Python can't safely unpack links: {m.name!r}. Update Python.")
+            tar.extractall(local, members=members)
 
 
 def download(sbx: Sandbox, remote: str, local: str) -> str:
@@ -261,7 +321,7 @@ def cmd_cp(qr: Sandboxes, a: argparse.Namespace) -> int:
         print("qr cp: one side must be a sandbox path (sbx_123:path), the other a local path", file=sys.stderr)
         return 2
     if dst_id:
-        msg = upload(qr.get(dst_id), src, dst)
+        msg = upload(qr.get(dst_id), src, dst, getattr(a, "include_secrets", False))
     else:
         msg = download(qr.get(src_id), src, dst)
     print(msg)
@@ -323,10 +383,10 @@ def cmd_code(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 1 if r.get("error") else 0
 
 
-def _upload_run_inputs(sbx: Sandbox, uploads: list) -> None:
+def _upload_run_inputs(sbx: Sandbox, uploads: list, include_secrets: bool = False) -> None:
     for up in uploads:
         local, _, remote = up.partition(":")
-        print("qr: " + upload(sbx, local, remote or "work"), file=sys.stderr)
+        print("qr: " + upload(sbx, local, remote or "work", include_secrets), file=sys.stderr)
 
 
 def _download_run_outputs(sbx: Sandbox, downloads: list) -> None:
@@ -358,7 +418,7 @@ def cmd_run(qr: Sandboxes, a: argparse.Namespace) -> int:
     code = 1
     try:
         uploads = a.upload or []
-        _upload_run_inputs(sbx, uploads)
+        _upload_run_inputs(sbx, uploads, getattr(a, "include_secrets", False))
         a.cwd = a.cwd or ((uploads[0].partition(":")[2] or "work") if uploads else None)
         code = _run(sbx, _command(a.cmd), a)
         _download_run_outputs(sbx, a.download or [])
@@ -386,6 +446,7 @@ def add_exec_and_run_parsers(add: Any, cmd_run_fn: Any) -> None:
     )
     create_args(r)
     r.add_argument("--upload", action="append", metavar="LOCAL[:REMOTE]", help="copy a file or folder in first (default folder: work); the command runs there")
+    r.add_argument("--include-secrets", action="store_true", help="also copy .env, .npmrc, key files and the like when uploading a folder (left out by default)")
     r.add_argument("--download", action="append", metavar="REMOTE[:LOCAL]", help="copy a file or folder out afterwards (repeatable)")
     r.add_argument("--cwd")
     r.add_argument("--timeout-ms", type=int, help="the command's time limit (default 10 minutes)")
@@ -408,6 +469,7 @@ def add_interactive_and_port_parsers(add: Any) -> None:
     cp = add("cp", cmd_cp, "copy a file or folder in or out: qr cp ./src sbx_123:app, qr cp sbx_123:out ./out")
     cp.add_argument("src")
     cp.add_argument("dst")
+    cp.add_argument("--include-secrets", action="store_true", help="also copy .env, .npmrc, key files and the like when uploading a folder (left out by default)")
 
     co = add("code", cmd_code, "run Python in the sandbox's notebook kernel (variables persist)")
     co.add_argument("id")

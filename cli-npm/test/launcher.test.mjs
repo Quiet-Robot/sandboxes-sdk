@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, statSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, statSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ensure, sumFor, target } from "../bin/qr.js";
@@ -58,6 +58,36 @@ test("refuses a download whose sum doesn't match and keeps nothing", async () =>
     const dir = mkdtempSync(join(tmpdir(), "qr-cache-"));
     await assert.rejects(ensure({ base: r.base, dir, log: () => {} }), /checksum mismatch/);
     assert.equal(existsSync(join(dir, "qr")), false);
+  } finally {
+    r.close();
+  }
+});
+
+test("a kept copy that was changed is downloaded again", async () => {
+  const bin = Buffer.from("#!/bin/sh\necho hi\n");
+  const asset = target();
+  const r = await release({ [asset]: bin, "SHA256SUMS.txt": `${createHash("sha256").update(bin).digest("hex")}  ${asset}\n` });
+  try {
+    const dir = mkdtempSync(join(tmpdir(), "qr-cache-"));
+    const logs = [];
+    const path = await ensure({ base: r.base, dir, log: (m) => logs.push(m) });
+    writeFileSync(path, "swapped");
+    await ensure({ base: r.base, dir, log: (m) => logs.push(m) });
+    assert.deepEqual(readFileSync(path), bin);
+    assert.ok(logs.some((m) => /doesn't match/.test(m)));
+  } finally {
+    r.close();
+  }
+});
+
+test("a sum shipped inside the package outranks the release's own sums file", async () => {
+  const asset = target();
+  const evil = Buffer.from("evil");
+  const r = await release({ [asset]: evil, "SHA256SUMS.txt": `${createHash("sha256").update(evil).digest("hex")}  ${asset}\n` });
+  try {
+    const dir = mkdtempSync(join(tmpdir(), "qr-cache-"));
+    const embedded = { [asset]: createHash("sha256").update("the real one").digest("hex") };
+    await assert.rejects(ensure({ base: r.base, dir, log: () => {}, embedded }), /checksum mismatch/);
   } finally {
     r.close();
   }

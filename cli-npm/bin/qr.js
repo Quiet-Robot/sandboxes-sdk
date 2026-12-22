@@ -10,7 +10,7 @@
 //   QR_CACHE_DIR=/somewhere  where downloads are kept
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,28 +42,54 @@ export function sumFor(sums, file) {
   return null;
 }
 
+const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
+
+/** The sums a release build put inside this package (checksums.json), or null when it carries none. */
+function embeddedSums() {
+  try {
+    return JSON.parse(readFileSync(join(here, "..", "checksums.json"), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
 async function get(url) {
   const res = await fetch(url, { redirect: "follow" });
   if (!res.ok) throw new Error(`${url} answered ${res.status}`);
   return Buffer.from(await res.arrayBuffer());
 }
 
-export async function ensure({ base = `https://github.com/${REPO}/releases/download/v${version}`, dir = join(cacheDir(), version), log = (m) => process.stderr.write(m + "\n") } = {}) {
+export async function ensure({
+  base = `https://github.com/${REPO}/releases/download/v${version}`,
+  dir = join(cacheDir(), version),
+  log = (m) => process.stderr.write(m + "\n"),
+  embedded = embeddedSums(),
+} = {}) {
   const asset = target();
   if (!asset) throw new Error(`no qr build for ${process.platform} ${process.arch}. Use: pipx install quietrobot-sandboxes`);
   const bin = join(dir, process.platform === "win32" ? "qr.exe" : "qr");
-  if (existsSync(bin)) return bin;
+  const side = `${bin}.sha256`;
+  if (existsSync(bin)) {
+    // A kept copy is checked again before it runs: against the sum shipped inside this package,
+    // else against the one written beside it when it was downloaded.
+    const known = embedded?.[asset] ?? (existsSync(side) ? readFileSync(side, "utf8").trim() : null);
+    if (known && sha256(readFileSync(bin)) === known.toLowerCase()) return bin;
+    log("qr: the kept copy doesn't match its checksum, downloading it again…");
+    rmSync(bin, { force: true });
+  }
   log(`qr: downloading ${asset} ${version} (once)…`);
   const [body, sums] = await Promise.all([get(`${base}/${asset}`), get(`${base}/SHA256SUMS.txt`)]);
-  const want = sumFor(sums.toString("utf8"), asset);
+  // The sum inside this package, when it has one, outranks the file next to the download.
+  const want = embedded?.[asset]?.toLowerCase() ?? sumFor(sums.toString("utf8"), asset);
   if (!want) throw new Error(`${asset} isn't listed in the release's SHA256SUMS.txt`);
-  const got = createHash("sha256").update(body).digest("hex");
+  const got = sha256(body);
   if (got !== want) throw new Error(`checksum mismatch for ${asset} (expected ${want}, got ${got}); nothing was kept`);
   mkdirSync(dir, { recursive: true });
   const tmp = `${bin}.${process.pid}.tmp`;
   writeFileSync(tmp, body, { mode: 0o755 });
   chmodSync(tmp, 0o755);
   renameSync(tmp, bin);
+  writeFileSync(side, got + "\n");
   return bin;
 }
 

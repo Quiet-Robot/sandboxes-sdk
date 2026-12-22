@@ -917,6 +917,33 @@ def _create_body(o: Dict[str, Any]) -> Json:
     }
 
 
+_LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
+def _is_loopback(host: str) -> bool:
+    return host in _LOOPBACK_HOSTS or host.endswith(".localhost")
+
+
+def _plain_http_allowed(u: urllib.parse.SplitResult) -> bool:
+    if u.scheme != "http":
+        return False
+    if os.environ.get("QR_ALLOW_INSECURE_HTTP") == "1":
+        return True
+    return _is_loopback((u.hostname or "").lower())
+
+
+def _check_base_url(root: str) -> None:
+    """Refuses a plain-http API address unless it is this computer (or QR_ALLOW_INSECURE_HTTP=1),
+    so the API key is never sent in clear over a network."""
+    u = urllib.parse.urlsplit(root)
+    if u.scheme == "https" or _plain_http_allowed(u):
+        return
+    raise ValueError(
+        f"The API address {root!r} must start with https:// (http:// is allowed only for localhost). "
+        "Set QR_ALLOW_INSECURE_HTTP=1 to send your key over plain http on a network you trust."
+    )
+
+
 class Sandboxes:
     """Client for the Sandboxes API.
 
@@ -925,6 +952,7 @@ class Sandboxes:
 
     def __init__(self, api_key: Optional[str] = None, base_url: Optional[str] = None, timeout: float = 120.0):
         root = (base_url or os.environ.get("QR_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
+        _check_base_url(root)
         self.root = root
         #: "argument", "env" or "login": where the key came from.
         self.key_source = "argument" if api_key else "env" if os.environ.get("QR_API_KEY") else "login"

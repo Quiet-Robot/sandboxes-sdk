@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import sys
 import time
 import urllib.error
@@ -61,12 +62,29 @@ def load_all() -> Dict[str, Any]:
 def save_all(data: Dict[str, Any]) -> None:
     d = config_dir()
     os.makedirs(d, mode=0o700, exist_ok=True)
-    tmp = path() + f".{os.getpid()}.tmp"
-    # Created readable only by its owner, then moved into place in one step.
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
-    os.replace(tmp, path())
+    if os.name == "posix":
+        # makedirs leaves a folder that already existed as it was. One that others can write to
+        # could have the file swapped under us, so tighten it when it is ours.
+        st = os.stat(d)
+        if st.st_mode & 0o022 and st.st_uid == os.getuid():
+            os.chmod(d, 0o700)
+    # A name nobody can guess, created only if it doesn't exist and never through a link, readable
+    # only by its owner, then moved into place in one step.
+    tmp = path() + f".{os.getpid()}.{secrets.token_hex(8)}.tmp"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(tmp, flags, 0o600)
+    try:
+        if os.name == "posix":
+            os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+        os.replace(tmp, path())
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def get(base_url: str) -> Optional[Dict[str, Any]]:

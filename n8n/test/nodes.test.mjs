@@ -6,7 +6,7 @@ import { createHmac } from "node:crypto";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { verifySignature, EVENTS, QuietRobotTrigger } = require("../dist/nodes/QuietRobotTrigger/QuietRobotTrigger.node.js");
+const { verifySignature, seenBefore, EVENTS, QuietRobotTrigger } = require("../dist/nodes/QuietRobotTrigger/QuietRobotTrigger.node.js");
 const { codeCommand, heredocTag } = require("../dist/nodes/QuietRobot/shared/transport.js");
 const { QuietRobot } = require("../dist/nodes/QuietRobot/QuietRobot.node.js");
 
@@ -60,4 +60,45 @@ test("the action node can be used by an AI agent and names its credential", () =
   for (const op of ["sandbox:create", "command:run", "code:run", "file:read", "file:write", "sandbox:destroy", "flow:run", "browser:openPage", "browser:askForHelp"]) {
     assert.ok(ops.includes(op), op);
   }
+});
+
+test("a delivery id seen in the last ten minutes is recognised, and forgotten after", () => {
+  const store = {};
+  assert.equal(seenBefore(store, "msg_1", 1000), false);
+  assert.equal(seenBefore(store, "msg_1", 1100), true);
+  assert.equal(seenBefore(store, "msg_2", 1100), false);
+  assert.equal(seenBefore(store, "msg_1", 1700), false); // older than ten minutes: remembered no more
+});
+
+// Calls the node's webhook() with a stand-in for n8n's context.
+async function deliver({ store, headers, body, events = ["*"] }) {
+  const sent = { status: null };
+  const res = { status: (c) => ((sent.status = c), { json: () => {} }) };
+  const ctx = {
+    getRequestObject: () => ({ headers, rawBody: Buffer.from(body), body: JSON.parse(body) }),
+    getResponseObject: () => res,
+    getWorkflowStaticData: () => store,
+    getNodeParameter: () => events,
+    helpers: { returnJsonArray: (a) => a },
+  };
+  const out = await QuietRobotTrigger.prototype.webhook.call(ctx);
+  return { out, sent };
+}
+
+test("a replayed signed delivery starts the workflow once, and an unsigned one is not remembered", async () => {
+  const store = { secret };
+  const ts = String(Math.floor(Date.now() / 1000));
+  const body = JSON.stringify({ id: "evt_9", type: "run.finished", data: {} });
+  const headers = { "webhook-id": "evt_9", "webhook-timestamp": ts, "webhook-signature": sign("evt_9", ts, body) };
+
+  // An unsigned request is refused and does not mark the real delivery id as seen.
+  const bad = await deliver({ store, headers: { ...headers, "webhook-signature": "v1,AAAA" }, body });
+  assert.equal(bad.sent.status, 401);
+  assert.equal(bad.out.noWebhookResponse, true);
+
+  const first = await deliver({ store, headers, body });
+  assert.ok(first.out.workflowData, "the first signed delivery starts the workflow");
+  const again = await deliver({ store, headers, body });
+  assert.deepEqual(again.out.webhookResponse, { received: true, duplicate: true });
+  assert.equal(again.out.workflowData, undefined);
 });

@@ -15,8 +15,10 @@ git -C ../my-repo apply "$PWD/agent.patch"
 What it does, in `agent.ts`:
 
 1. Starts a sandbox with network access limited to npm, PyPI and GitHub.
-2. Copies the folder in (skipping `.git`, `node_modules` and build output) and
-   commits it, so the patch is exactly the agent's changes.
+2. Copies the folder in and commits it. It follows `.gitignore` when the folder
+   is a git checkout, skips links, and leaves out files that may hold secrets
+   (`.env`, `.npmrc`, `*.pem`, `*.key`, `id_*` private keys); the log names
+   them, and `QR_INCLUDE_SECRETS=1` copies them too. That way the patch is exactly the agent's changes.
 3. Runs Claude with three tools, `run_command`, `read_file` and `write_file`,
    until it is done. A command your rules hold waits for approval in the
    dashboard; a denied one goes back to Claude as "denied".

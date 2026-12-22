@@ -40,6 +40,8 @@ class Fake:
         self.refresh_tokens = {}
         self.revoked = []
         self.n = 0
+        self.iss_promised = False  # metadata says every answer carries iss
+        self.iss = "own"  # what the answer carries as iss: its own address, another, or None for none
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -91,7 +93,7 @@ class Fake:
         self.calls.append((method, path))
         u = self.url
         if path == "/.well-known/oauth-authorization-server":
-            return 200, {"issuer": u, "authorization_endpoint": u + "/authorize", "token_endpoint": u + "/oauth/token", "registration_endpoint": u + "/oauth/register", "revocation_endpoint": u + "/oauth/revoke"}, None
+            return 200, {"issuer": u, "authorization_endpoint": u + "/authorize", "token_endpoint": u + "/oauth/token", "registration_endpoint": u + "/oauth/register", "revocation_endpoint": u + "/oauth/revoke", **({"authorization_response_iss_parameter_supported": True} if self.iss_promised else {})}, None
         if path == "/oauth/register":
             body = json.loads(raw)
             assert body["redirect_uris"] == ["http://127.0.0.1/callback"] and body["token_endpoint_auth_method"] == "none"
@@ -100,7 +102,7 @@ class Fake:
             # Stands in for the person approving on the consent page.
             code = f"code{len(self.codes)}"
             self.codes[code] = q
-            loc = q["redirect_uri"] + "?" + urllib.parse.urlencode({"code": code, "state": q["state"], "iss": u})
+            loc = q["redirect_uri"] + "?" + urllib.parse.urlencode({"code": code, "state": q["state"], **({"iss": u if self.iss == "own" else self.iss} if self.iss else {})})
             return 302, None, {"Location": loc}
         if path == "/oauth/token":
             f = dict(urllib.parse.parse_qsl(raw.decode()))
@@ -220,6 +222,27 @@ def test_browser_login_saves_a_refreshing_sign_in(api, monkeypatch, capsys):
     # A second sign-in reuses this computer's registration.
     assert main(["login"]) == 0
     assert api.calls.count(("POST", "/oauth/register")) == 1
+
+
+def test_login_is_refused_when_a_promised_issuer_is_missing_or_wrong(api, monkeypatch):
+    import pytest
+
+    from quietrobot_sandboxes import _cli_account
+
+    assert _cli_account._metadata(api.url)["iss_required"] == ""
+    api.iss_promised = True
+    assert _cli_account._metadata(api.url)["iss_required"] == "1"
+    # The server promised an issuer and the answer has none: nothing is saved.
+    api.iss = None
+    browser_that_approves(monkeypatch)
+    with pytest.raises(SystemExit, match="who it came from"):
+        main(["login"])
+    assert _credentials.get(api.url) is None
+    # An answer that names another server is refused too.
+    api.iss = "https://evil.test"
+    with pytest.raises(SystemExit, match="unexpected server"):
+        main(["login"])
+    assert _credentials.get(api.url) is None
 
 
 def test_a_401_refreshes_once_and_retries(api, monkeypatch):
@@ -383,3 +406,20 @@ def test_a_held_question_reads_as_a_question():
     assert "Draft to check:" in text and "    Thanks." in text
     assert _cli_account._held_text("git push") == "$ git push"
     assert _cli_account._held_text(_cli_account._ASK_MARK + "{not json") .startswith("$ ")
+
+
+def test_metadata_naming_another_server_is_refused(monkeypatch):
+    import pytest
+
+    from quietrobot_sandboxes import _cli_account
+
+    good = {"issuer": "https://api.example.test", "authorization_endpoint": "https://www.example.test/app/oauth/authorize",
+            "token_endpoint": "https://api.example.test/oauth/token", "registration_endpoint": "https://api.example.test/oauth/register",
+            "revocation_endpoint": "https://api.example.test/oauth/revoke"}
+    monkeypatch.setattr(_cli_account, "_get_json", lambda url: dict(good))
+    assert _cli_account._metadata("https://api.example.test")["token_endpoint"] == good["token_endpoint"]  # the sign-in page may live on another host
+    for bad in ({"token_endpoint": "https://evil.test/token"}, {"registration_endpoint": "https://evil.test/r"}, {"revocation_endpoint": "https://evil.test/x"},
+                {"issuer": "https://evil.test"}, {"authorization_endpoint": "http://www.example.test/authorize"}):
+        monkeypatch.setattr(_cli_account, "_get_json", lambda url, b=bad: {**good, **b})
+        with pytest.raises(SystemExit):
+            _cli_account._metadata("https://api.example.test")

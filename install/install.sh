@@ -40,6 +40,9 @@ sha256() {
   fi
 }
 
+# Everything below runs inside main, called on the last line, so a download cut short
+# leaves a script that does nothing.
+main() {
 os=$(uname -s)
 arch=$(uname -m)
 case "$os" in
@@ -112,3 +115,6 @@ esac
 say ""
 say "Next:  qr login      (signs in with your browser)"
 say "Then:  qr run -- echo hello"
+}
+
+main "$@"

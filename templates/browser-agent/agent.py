@@ -96,7 +96,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--card-token",
-        help="Privacy virtual card token (defaults to QR_CARD_TOKEN env, e.g. from Doppler).",
+        help="Privacy virtual card token. Prefer the QR_CARD_TOKEN env (e.g. from Doppler): an argument shows in shell history and the process list.",
     )
     parser.add_argument("--model", default=DEFAULT_MODEL, help=f"Claude model (default: {DEFAULT_MODEL}).")
     parser.add_argument(
