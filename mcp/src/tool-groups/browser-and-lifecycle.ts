@@ -440,6 +440,41 @@ function registerPowerLifecycleTools(ctx: McpToolContext) {
   }
 }
 
+/** Switch a running sandbox between the two products in place (docs/designs/ephemeral-and-persistent-sandboxes.md). */
+function registerModeTools(ctx: McpToolContext) {
+  const { server, load, sandbox, sid } = ctx;
+  server.registerTool(
+    "persist_sandbox",
+    {
+      title: "Make a sandbox persistent",
+      annotations: { readOnlyHint: false, destructiveHint: false },
+      description:
+        "Makes a running ephemeral sandbox persistent, in place: same id, same VM, no restart. Its home folder is saved to object storage first, so its files survive pauses, the time limit and a lost host; a paid plan keeps it until you delete it (Free: 7 days after its last use) and stored files are billed per GiB-month. Pass name to give it one, which also works as its id. Only a running sandbox; resume it first otherwise.",
+      inputSchema: { sandboxId: sid, name: z.string().optional().describe("A name for it: 1 to 63 letters, digits, dots, dashes or underscores") },
+    },
+    async (a) => {
+      if (!a.sandboxId && !(await load())) return text("No current sandbox.", true);
+      const info = await (await sandbox(a.sandboxId)).persist(a.name ? { name: a.name } : {});
+      return json({ id: info.id, name: info.name, mode: info.mode, status: info.status });
+    },
+  );
+  server.registerTool(
+    "release_sandbox",
+    {
+      title: "Make a sandbox ephemeral",
+      annotations: { readOnlyHint: false, destructiveHint: true },
+      description:
+        "Makes a running persistent sandbox ephemeral, in place. Its stored copy is deleted and from then on a stop or the time limit deletes its files, so ask the person first and pass confirm: true. Only a running sandbox with no volumes attached.",
+      inputSchema: { sandboxId: sid, confirm: z.boolean().describe("Must be true: the stored copy is deleted") },
+    },
+    async (a) => {
+      if (!a.sandboxId && !(await load())) return text("No current sandbox.", true);
+      const info = await (await sandbox(a.sandboxId)).release({ confirm: a.confirm === true });
+      return json({ id: info.id, mode: info.mode, status: info.status });
+    },
+  );
+}
+
 export function registerBrowserAndLifecycleTools(ctx: McpToolContext) {
   registerBrowserAuthTools(ctx);
   registerBrowserPageTools(ctx);
@@ -452,4 +487,5 @@ export function registerBrowserAndLifecycleTools(ctx: McpToolContext) {
   registerResizeSandboxTool(ctx);
   registerRewindSandboxTool(ctx);
   registerPowerLifecycleTools(ctx);
+  registerModeTools(ctx);
 }

@@ -909,6 +909,7 @@ def _create_body(o: Dict[str, Any]) -> Json:
         "autoPauseSec": o.get("auto_pause_sec"),
         "durable": o.get("durable"),
         "ephemeral": o.get("ephemeral"),
+        "mode": o.get("mode"),
         "ifExists": o.get("if_exists"),
         "volumes": o.get("volumes"),
         "browserLogin": o.get("browser_login"),
@@ -1129,6 +1130,7 @@ class Sandboxes:
         auto_pause_sec: Optional[int] = None,
         durable: Optional[bool] = None,
         ephemeral: Optional[bool] = None,
+        mode: Optional[str] = None,
         if_exists: Optional[str] = None,
         volumes: Optional[List[Json]] = None,
         browser_login: Optional[str] = None,
@@ -1174,7 +1176,8 @@ class Sandboxes:
         snapshot to keep files longer). A saved
         sandbox's name works as its id. ephemeral=True makes a throwaway one,
         deleted when it stops; durable=True insists on saved (an error if it
-        can't be). if_exists ("error" or "return") says what happens when a
+        can't be). mode="persistent" or "ephemeral" says the same in words (an error
+        if it disagrees with durable or ephemeral). if_exists ("error" or "return") says what happens when a
         saved sandbox already has that name. volumes attaches folders kept between sandboxes:
         [{"name": "cache", "path": "cache"}].
 
@@ -2227,6 +2230,14 @@ class Sandbox:
     def pause(self) -> Json:
         """Freezes the sandbox, keeping memory, files and processes. Paused time isn't billed."""
         return self._set("/pause")
+
+    def persist(self, name: Optional[str] = None) -> Json:
+        """Makes a running ephemeral sandbox persistent in place (same id, same VM, no restart): its home folder is saved to object storage first. A name also works as its id."""
+        return self._set("/persist", "POST", {"name": name} if name else {})
+
+    def release(self, confirm: bool = False) -> Json:
+        """Makes a running persistent sandbox ephemeral in place. Its stored copy is deleted and a stop deletes its files, so confirm=True is required."""
+        return self._set("/release", "POST", {"confirm": bool(confirm)})
 
     def resume(self) -> Json:
         """Resumes a paused sandbox with the session time it had left."""

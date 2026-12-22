@@ -73,6 +73,16 @@ export const INTENTS: Intent[] = [
     docs: [D("sandboxes/pause-and-resume"), D("sandboxes/lifecycle")],
   },
   {
+    id: "ephemeral-persistent",
+    title: "Ephemeral or persistent: choose, and switch a running sandbox",
+    words: ["ephemeral", "persistent", "persist", "release", "throwaway", "keep files", "durable", "saved", "burst", "long lived", "switch", "mode"],
+    tools: ["create_sandbox", "persist_sandbox", "release_sandbox", "check_sandbox"],
+    steps: ["create_sandbox's mode is ephemeral (deleted when it stops, nothing stored) or persistent (files kept through pauses, the time limit and a lost host).", "persist_sandbox switches a running ephemeral sandbox to persistent in place: same id, no restart. release_sandbox goes the other way and needs confirm: true because it deletes the stored copy."],
+    example: { tool: "persist_sandbox", arguments: { sandboxId: "sbx_...", name: "my-agent" } },
+    cli: "qr persist sbx_... --name my-agent",
+    docs: [D("sandboxes/ephemeral-and-persistent"), D("sandboxes/lifecycle")],
+  },
+  {
     id: "snapshot-rewind",
     title: "Undo, checkpoint, or copy a sandbox's files",
     words: ["snapshot", "checkpoint", "undo", "rewind", "restore", "roll back", "backup", "copy sandbox", "clone", "fork", "volume", "persist files"],

@@ -61,6 +61,12 @@ const createShape = {
     .record(z.string(), z.object({ requests: z.number().int().min(1).optional(), usd: z.number().min(0.01).optional() }))
     .optional()
     .describe("Tighter limits for this sandbox's secrets, by name, e.g. {\"OPENAI_KEY\": {\"requests\": 200, \"usd\": 2}}. Can only lower a secret's own budget; calls past it are refused"),
+  mode: z
+    .enum(["ephemeral", "persistent"])
+    .optional()
+    .describe(
+      "ephemeral: deleted when it stops, nothing stored, nothing billed when idle. persistent: files kept through pauses, the time limit and a lost host (a paid plan keeps it until you delete it). The same choice as ephemeral, in words; switch later with persist_sandbox and release_sandbox",
+    ),
   ephemeral: z
     .boolean()
     .optional()
@@ -91,6 +97,7 @@ function buildCreateOptions(defaults: McpToolContext["defaults"], a: CreateArgs)
     ...(a.browserLogin ? { browserLogin: a.browserLogin } : {}),
     ...(a.browser ? { browser: a.browser } : {}),
     ...(a.ephemeral ? { ephemeral: true } : {}),
+    ...(a.mode ? { mode: a.mode } : {}),
     egress: a.egress || a.allow ? { mode: a.egress ?? "allowlist", allow: a.allow } : defaults.egress,
   };
 }

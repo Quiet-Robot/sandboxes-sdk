@@ -45,6 +45,21 @@ def cmd_simple(method: str):
     return run
 
 
+def cmd_persist(qr: Sandboxes, a: argparse.Namespace) -> int:
+    info = qr.get(a.id).persist(name=a.name)
+    _print(a, info, f"{info['id']} {info.get('mode', 'persistent')}")
+    return 0
+
+
+def cmd_release(qr: Sandboxes, a: argparse.Namespace) -> int:
+    if not a.yes:
+        print("qr release: this deletes the sandbox's stored copy, and a stop then deletes its files. Add --yes to confirm.", file=sys.stderr)
+        return 2
+    info = qr.get(a.id).release(confirm=True)
+    _print(a, info, f"{info['id']} {info.get('mode', 'ephemeral')}")
+    return 0
+
+
 def _destroy_ids_in_chunks(qr: Sandboxes, ids: list, meta: Any) -> dict:
     # destroy_many takes 200 ids a call.
     r: dict = {"destroyed": [], "notFound": [], "failed": [], "more": False}
@@ -218,6 +233,12 @@ def add_copy_and_size_parsers(add: Any) -> None:
 def add_lifecycle_and_snapshot_parsers(add: Any) -> None:
     for name, method, help in [("pause", "pause", "pause a sandbox"), ("resume", "resume", "resume a paused sandbox")]:
         add(name, cmd_simple(method), help).add_argument("id")
+    pe = add("persist", cmd_persist, "make a running ephemeral sandbox persistent, in place (no restart)")
+    pe.add_argument("id")
+    pe.add_argument("--name", help="give it a name (a persistent sandbox's name also works as its id)")
+    rl = add("release", cmd_release, "make a running persistent sandbox ephemeral, in place; deletes its stored copy")
+    rl.add_argument("id")
+    rl.add_argument("--yes", action="store_true", help="confirm that its stored copy is deleted")
     rm = add("rm", cmd_rm, "destroy sandboxes: by id, or every one whose metadata matches --meta", ["destroy"])
     rm.add_argument("ids", nargs="*", metavar="id", help="sandbox ids or saved sandbox names")
     rm.add_argument(

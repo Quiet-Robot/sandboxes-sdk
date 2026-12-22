@@ -156,6 +156,7 @@ def _create_options(a: argparse.Namespace) -> dict:
         channels=a.channel,
         wallets=getattr(a, "wallet", None),
         ephemeral=a.ephemeral or None,
+        mode=getattr(a, "mode", None),
         auto_pause_sec=a.auto_pause,
         browser_login=a.login,
         browser=_browser(a),
@@ -210,6 +211,11 @@ def create_args(c: argparse.ArgumentParser) -> None:
         "--ephemeral",
         action="store_true",
         help="delete it when it stops (sandboxes are saved by default: files kept, kept until you delete it on a paid plan, deleted after 7 days unused on Free)",
+    )
+    c.add_argument(
+        "--mode",
+        choices=["ephemeral", "persistent"],
+        help="ephemeral: deleted when it stops, nothing stored. persistent: files kept through pauses and host loss (the same as the defaults above, in words). Switch later with qr persist / qr release",
     )
     # Saved is the default now; the old flag still works and changes nothing.
     c.add_argument("--durable", action="store_true", help=argparse.SUPPRESS)

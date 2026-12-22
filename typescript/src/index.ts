@@ -126,6 +126,8 @@ export interface SandboxInfo {
    * deleted when it stops.
    */
   durable?: boolean;
+  /** The same flag in words: "persistent" is durable, "ephemeral" is deleted when it stops. Switch with persist() and release(). */
+  mode?: "ephemeral" | "persistent";
   /** Saved sandboxes only, while stopped: when it is deleted if nothing wakes it (ISO time). */
   storage?: { tier: "hot" | "warm" | "cold" | null; sizeBytes: number | null; archivedAt: string | null; deletesAt?: string | null } | null;
   metadata: Record<string, string>;
@@ -669,6 +671,11 @@ export interface CreateOptions {
   durable?: boolean;
   /** Delete the sandbox and its files when it stops or reaches its time limit, for throwaway runs. */
   ephemeral?: boolean;
+  /**
+   * "persistent" or "ephemeral": the same choice as durable and ephemeral, in words. Sending it with a durable or
+   * ephemeral that disagrees is an error. Left out: as before (persistent when it can be).
+   */
+  mode?: "ephemeral" | "persistent";
   /** Saved only: when the name is taken, "error" (default) or "return" that sandbox. */
   ifExists?: "error" | "return";
   /**
@@ -3258,6 +3265,25 @@ export class Sandbox {
    */
   async pause() {
     this.info = await this.client.request<SandboxInfo>("POST", this.path("/pause"));
+    return this.info;
+  }
+
+  /**
+   * Makes a running ephemeral sandbox persistent, in place: same id, same VM, no restart. Its home folder is saved
+   * to object storage first. Pass a name to give it one (a persistent sandbox's name also works as its id).
+   * Fails with 409 not_running, name_taken or already_persistent, or 403 plan_limit.
+   */
+  async persist(opts: { name?: string } = {}) {
+    this.info = await this.client.request<SandboxInfo>("POST", this.path("/persist"), opts.name ? { name: opts.name } : {});
+    return this.info;
+  }
+
+  /**
+   * Makes a running persistent sandbox ephemeral, in place. Its stored copy is deleted and a stop deletes its files,
+   * so confirm: true is required. Fails with 400 confirm_required, or 409 not_running or volume_in_use.
+   */
+  async release(opts: { confirm: boolean }) {
+    this.info = await this.client.request<SandboxInfo>("POST", this.path("/release"), { confirm: opts.confirm });
     return this.info;
   }
 
