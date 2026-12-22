@@ -38,8 +38,8 @@ export type EgressMode = "deny" | "allowlist" | "open";
 /** Our templates. Any name you gave one of your own templates works too. */
 export type OfficialTemplate =
   | "base" | "minimal" | "code-interpreter" | "browser" | "desktop" | "coding-agent"
-  | "fullstack-js" | "go" | "rust" | "postgres" | "github-runner" | "github-runner-slim" | "github-runner-full" | "agent-frameworks"
-  | "documents" | "browser-agent" | "mcp-toolbox" | "reverse-engineering" | "docker" | "ubuntu";
+  | "fullstack-js" | "rust" | "postgres" | "github-runner" | "github-runner-slim" | "github-runner-full" | "agent-frameworks"
+  | "documents" | "browser-agent" | "docker" | "ubuntu";
 
 /** A template you built from a Dockerfile (POST /templates). */
 export interface TemplateInfo {

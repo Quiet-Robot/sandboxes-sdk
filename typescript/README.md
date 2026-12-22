@@ -317,13 +317,12 @@ if (job) {
 - Recipes carry `links` (`open`, `simulate`, `run`): pages to hand a person
   that open the recipe in their Playground.
 - Templates: start from one of ours with `template: "code-interpreter"` (or
-  `browser`, `desktop`, `coding-agent`, `fullstack-js`, `go`, `rust`,
+  `browser`, `desktop`, `coding-agent`, `fullstack-js`, `rust`,
   `postgres`, `github-runner`, `agent-frameworks`, `documents`,
-  `browser-agent`, `mcp-toolbox`, `reverse-engineering`, `ubuntu`), or build your own
+  `browser-agent`, `ubuntu`), or build your own
   from a Dockerfile. `ubuntu` is Ubuntu 24.04 LTS with what `base` has
-  (`ubuntu:24.04` also works); the rest are Debian. `reverse-engineering` has REA and Ghidra for taking apart
-  a program you don't trust, and starts with only the AI providers' APIs
-  allowed unless you pass `egress`. Build your own:
+  (`ubuntu:24.04` also works); the rest are Debian. `go`, `mcp-toolbox` and `reverse-engineering` are archived
+  (December 2026) and answer with an error that names what to use instead. Build your own:
   `await qr.createTemplate({ name: "my-agent", dockerfile })` waits for the
   build; also `qr.templates()`, `qr.template(name)`, `qr.rebuildTemplate()`,
   `qr.updateTemplate()`, `qr.deleteTemplate()`, `qr.templateBuild(id)`.

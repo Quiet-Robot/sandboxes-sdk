@@ -4,6 +4,13 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+### Three templates archived
+- `go`, `mcp-toolbox` and `reverse-engineering` are no longer offered. Starting one answers `410 template_archived` with a
+  message that names a template to use instead (`base`, `browser-agent` or `coding-agent`), and a Dockerfile that builds on
+  `quietrobot/go`, `quietrobot/mcp-toolbox` or `quietrobot/reverse-engineering` is refused the same way. They are gone from
+  the `OfficialTemplate` type and from `list_templates`. Nothing else changes; sandboxes you already ran from them are kept
+  as records.
+
 ### Learn mode for network rules is removed
 - `learnEgress`, `learnedEgress`, `applyLearnedEgress` and `stopLearningEgress` (Python `learn_egress`, `learned_egress`,
   `apply_learned_egress`, `stop_learning_egress`) and `qr learn` are gone, and the API no longer has the calls they made.
