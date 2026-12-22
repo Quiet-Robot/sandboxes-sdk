@@ -1,7 +1,7 @@
 {
   "name": "quietrobot-sandboxes",
   "version": "0.1.0",
-  "description": "Governed Linux sandboxes for your agent: run commands and code, edit files and share web servers in a Firecracker microVM, with your organization's policy and approvals on every command.",
+  "description": "Governed Linux sandboxes for your agent: run commands and code, edit files and share web servers in a microVM, with your organization's policy and approvals on every command.",
   "author": {
     "name": "Quiet Robot",
     "url": "https://quietrobot.ai"
@@ -9,13 +9,13 @@
   "homepage": "https://quietrobot.ai/sandboxes",
   "repository": "https://github.com/Quiet-Robot/sandboxes-sdk",
   "license": "Apache-2.0",
-  "keywords": ["sandbox", "microvm", "firecracker", "code-execution", "mcp", "approvals"],
+  "keywords": ["sandbox", "microvm", "code-execution", "mcp", "approvals"],
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Quiet Robot Sandboxes",
     "shortDescription": "Run code in governed sandboxes",
-    "longDescription": "Start Linux sandboxes (Firecracker microVMs) from Codex: run commands and Python, edit files, share a web server on a private link, snapshot, rewind, pause and resume. Your organization's policy applies to every command, and a command a rule holds waits for a person to approve it.",
+    "longDescription": "Start Linux sandboxes (microVMs) from Codex: run commands and Python, edit files, share a web server on a private link, snapshot, rewind, pause and resume. Your organization's policy applies to every command, and a command a rule holds waits for a person to approve it.",
     "developerName": "Quiet Robot",
     "category": "Coding",
     "capabilities": ["Interactive", "Read", "Write"],

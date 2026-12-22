@@ -1,6 +1,6 @@
 """Parallel browser subagent orchestrator powered by Claude and Quiet Robot microVMs.
 
-Each BrowserTask runs in its own isolated Firecracker microVM (`template="browser-agent"`),
+Each BrowserTask runs in its own isolated microVM (`template="browser-agent"`),
 giving the model Chrome DevTools-style inspection/automation tools plus Quiet Robot's
 governed handoffs (saved logins, human help via Watch live, and budget-gated checkout).
 """
@@ -22,7 +22,7 @@ DEFAULT_MAX_ITERATIONS = 40
 DEFAULT_MAX_CONCURRENCY = 4
 
 SYSTEM_PROMPT = (
-    "You are an isolated browser subagent driving a real Chromium inside a Quiet Robot Firecracker microVM. "
+    "You are an isolated browser subagent driving a real Chromium inside a Quiet Robot microVM. "
     "Follow the Chrome DevTools automation workflow: navigate -> wait_for (when dynamic) -> take_snapshot -> "
     "act using element uids (prefer fill_form to populate multiple fields in one turn). Element uids are "
     "ephemeral and regenerated on every take_snapshot. "

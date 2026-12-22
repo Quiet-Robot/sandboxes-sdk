@@ -1,12 +1,12 @@
 # Browser agent
 
-Claude drives a real Chromium inside Quiet Robot's `browser-agent` Firecracker
+Claude drives a real Chromium inside Quiet Robot's `browser-agent`
 microVM—connecting straight to the warm `qr-browser` in seconds instead of
 installing Playwright on first boot.
 
 It combines:
 
-- **Quiet Robot Agent Browser governance**: Firecracker microVM isolation, warm
+- **Quiet Robot Agent Browser governance**: microVM isolation, warm
   ordinary-Chrome mode, microVM egress allowlists, private Watch live view with
   Take control (`port 9300`), saved logins + server-side credential vault
   (`fill_login`), human help handoffs (`ask_for_help`), and budget-gated Privacy
@@ -34,7 +34,7 @@ python agent.py "Find today's top story on news.ycombinator.com and summarize th
 
 ## Parallel subagents with domain allowlists
 
-Fan out across multiple sites concurrently—each task gets its own Firecracker
+Fan out across multiple sites concurrently—each task gets its own
 microVM and clean browser state:
 
 ```sh

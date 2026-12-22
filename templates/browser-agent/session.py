@@ -1,4 +1,4 @@
-"""Governed browser session running inside one Quiet Robot Firecracker microVM.
+"""Governed browser session running inside one Quiet Robot microVM.
 
 Uses the official `browser-agent` template (warm qr-browser on CDP 127.0.0.1:9222,
 qr-live on port 9300, Playwright + Chrome DevTools MCP) and enforces fail-closed

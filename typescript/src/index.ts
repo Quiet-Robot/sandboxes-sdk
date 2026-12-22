@@ -101,7 +101,7 @@ export interface SandboxInfo {
   pausedAt: string | null;
   /** The snapshot this sandbox started from, if any. */
   fromSnapshotId: string | null;
-  /** True when the sandbox was handed out from a pre-started VM instead of booting one. */
+  /** True when the sandbox was ready before you asked. */
   warmStart: boolean;
   cpus: number;
   memoryMb: number;
@@ -517,7 +517,7 @@ export interface VolumeInfo {
   name: string;
   /** exclusive: one sandbox at a time. shared: a live folder many sandboxes mount at once. */
   mode?: "exclusive" | "shared";
-  /** Shared volumes only: peer (default) or local (faster, lost with its host until the bucket copy catches up). */
+  /** Shared volumes only: peer (default: a write survives the loss of a machine) or local (faster, but the last few seconds of writes can be lost if the machine fails). */
   durability?: "peer" | "local";
   sizeBytes: number | null;
   createdAt: string;
@@ -659,7 +659,7 @@ export interface CreateOptions {
   reservationId?: string;
   /** Start with the files from this snapshot. */
   snapshotId?: string;
-  /** Set false to always boot a fresh VM rather than take a pre-started one. */
+  /** Set false to start a fresh sandbox rather than one that was ready. */
   pool?: boolean;
   /**
    * Sandboxes are saved by default: the files are kept through pauses, the
@@ -3270,7 +3270,7 @@ export class Sandbox {
 
   /**
    * Makes a running ephemeral sandbox persistent, in place: same id, same VM, no restart. Its home folder is saved
-   * to object storage first. Pass a name to give it one (a persistent sandbox's name also works as its id).
+   * first. Pass a name to give it one (a persistent sandbox's name also works as its id).
    * Fails with 409 not_running, name_taken or already_persistent, or 403 plan_limit.
    */
   async persist(opts: { name?: string } = {}) {

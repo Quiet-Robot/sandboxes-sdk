@@ -1559,7 +1559,7 @@ class Sandboxes:
 
     def create_volume(self, name: str, mode: Optional[str] = None, durability: Optional[str] = None) -> Json:
         """mode "shared" is a live folder many sandboxes mount at once (refused while not offered).
-        durability (shared only): "peer" (default) or "local" (faster, lost with its host until the bucket copy catches up)."""
+        durability (shared only): "peer" (default: a write survives the loss of a machine) or "local" (faster, but the last few seconds of writes can be lost if the machine fails)."""
         body: Json = {"name": name}
         if mode is not None:
             body["mode"] = mode
@@ -2232,7 +2232,7 @@ class Sandbox:
         return self._set("/pause")
 
     def persist(self, name: Optional[str] = None) -> Json:
-        """Makes a running ephemeral sandbox persistent in place (same id, same VM, no restart): its home folder is saved to object storage first. A name also works as its id."""
+        """Makes a running ephemeral sandbox persistent in place (same id, same VM, no restart): its home folder is saved first. A name also works as its id."""
         return self._set("/persist", "POST", {"name": name} if name else {})
 
     def release(self, confirm: bool = False) -> Json:

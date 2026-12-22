@@ -28,7 +28,7 @@ export interface QuietRobotBrowserOptions {
   readonly memoryMb?: number | undefined;
   readonly region?: string | undefined;
   readonly reservationId?: string | undefined;
-  /** Set false to always boot a fresh VM rather than take a pre-started one. */
+  /** Set false to start a fresh sandbox rather than one that was ready. */
   readonly pool?: boolean | undefined;
   /** How long a sandbox may live, in seconds: the backstop for a run that died before it released or swept. Default 3600. */
   readonly timeoutSec?: number | undefined;

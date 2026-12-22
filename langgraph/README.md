@@ -4,7 +4,7 @@ Run LangGraph nodes and tools in [Quiet Robot Sandboxes](https://quietrobot.ai/s
 with approvals as graph interrupts.
 
 LangGraph decides which step runs next. Quiet Robot gives each step a
-Firecracker microVM to run in, network rules, and approvals a person makes
+microVM to run in, network rules, and approvals a person makes
 outside the model. When your rules hold a command, the graph pauses with an
 interrupt and picks up once someone approves it in Quiet Robot. The agent
 can't approve its own command: an API key can't approve anything, and the

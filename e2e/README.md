@@ -94,7 +94,7 @@ gets a new browser context on it, as in a local run, so a test never sees
 another test's cookies, storage, or permissions.
 
 `scope: 'attempt'` leases a new sandbox for each attempt, retries included.
-Each test pays for a sandbox start (a few seconds from a pre-started one), and
+Each test pays for a sandbox start (a few seconds), and
 the [limits of a per-attempt lease](https://e2e.com/docs/reference/web#hosted-browsers)
 apply.
 

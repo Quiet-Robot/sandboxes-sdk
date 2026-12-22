@@ -317,7 +317,7 @@ function registerVolumeTools(ctx: McpToolContext) {
     {
       title: "Make a volume",
       description:
-        "Makes an empty volume. mode exclusive (default) is held by one sandbox at a time. mode shared is a live folder many sandboxes mount at once; refused while shared volumes aren't offered. durability (shared only): peer (default, a write is on a second machine before fsync returns) or local (faster, lost with its host until the bucket copy catches up).",
+        "Makes an empty volume. mode exclusive (default) is held by one sandbox at a time. mode shared is a live folder many sandboxes mount at once; refused while shared volumes aren't offered. durability (shared only): peer (default: a write survives the loss of a machine) or local (faster, but the last few seconds of writes can be lost if the machine fails).",
       annotations: { readOnlyHint: false, destructiveHint: false },
       inputSchema: {
         name: z.string().describe("1 to 63 letters, digits, dots, dashes or underscores"),
@@ -449,7 +449,7 @@ function registerModeTools(ctx: McpToolContext) {
       title: "Make a sandbox persistent",
       annotations: { readOnlyHint: false, destructiveHint: false },
       description:
-        "Makes a running ephemeral sandbox persistent, in place: same id, same VM, no restart. Its home folder is saved to object storage first, so its files survive pauses, the time limit and a lost host; a paid plan keeps it until you delete it (Free: 7 days after its last use) and stored files are billed per GiB-month. Pass name to give it one, which also works as its id. Only a running sandbox; resume it first otherwise.",
+        "Makes a running ephemeral sandbox persistent, in place: same id, same machine, no restart. Its home folder is saved first, so its files survive pauses, the time limit and a lost host; a paid plan keeps it until you delete it (Free: 7 days after its last use) and stored files are billed per GiB-month. Pass name to give it one, which also works as its id. Only a running sandbox; resume it first otherwise.",
       inputSchema: { sandboxId: sid, name: z.string().optional().describe("A name for it: 1 to 63 letters, digits, dots, dashes or underscores") },
     },
     async (a) => {

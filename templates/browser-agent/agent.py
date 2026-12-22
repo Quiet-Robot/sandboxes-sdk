@@ -1,6 +1,6 @@
 """Quiet Robot Browser Agent CLI.
 
-Combines Quiet Robot's Firecracker microVM Agent Browser (warm Chrome mode,
+Combines Quiet Robot's microVM Agent Browser (warm Chrome mode,
 Watch live, saved logins, human help handoffs, and budget-gated Privacy cards),
 Chrome DevTools-style a11y snapshots and debugging tools, and parallel isolated
 browser subagents.
