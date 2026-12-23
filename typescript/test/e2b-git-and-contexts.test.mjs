@@ -217,3 +217,26 @@ test("fork answers with a sandbox or an error for each copy", async () => {
   assert.deepEqual(bodies["/sandboxes/sbx_9/clone"], { count: 1 });
   await assert.rejects(Sandbox.fork("sbx_9", { count: 20 }), /1 to 10/);
 });
+
+test("a name that git would read as an option is refused", async () => {
+  const { git } = await Sandbox.create();
+  const before = ran.length;
+  for (const call of [
+    () => git.push("repo", { branch: "--mirror" }),
+    () => git.push("repo", { remote: "--all" }),
+    () => git.pull("repo", { branch: "--upload-pack=touch x" }),
+    () => git.pull("repo", { remote: "--all" }),
+    () => git.createBranch("repo", "--detach"),
+    () => git.checkoutBranch("repo", "--force"),
+    () => git.deleteBranch("repo", "--all"),
+    () => git.reset("repo", { target: "--hard" }),
+    () => git.remoteAdd("repo", "--mirror=push", "https://example.com/a.git"),
+    () => git.remoteAdd("repo", "origin", "--fetch"),
+    () => git.remoteGet("repo", "--all"),
+    () => git.init("--bare"),
+    () => git.setConfig("--unset", "user.name"),
+    () => git.getConfig("--list"),
+  ])
+    await assert.rejects(call, (e) => e instanceof e2b.InvalidArgumentError && /can't start with a dash/.test(e.message));
+  assert.equal(ran.length, before);
+});

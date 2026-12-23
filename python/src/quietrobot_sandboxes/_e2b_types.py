@@ -184,7 +184,10 @@ class Client(Sandboxes):
 
 def connect_client(api_key: Optional[str] = None, domain: Optional[str] = None) -> Client:
     """A client from E2B's options. An E2B key or address is passed over for ours, so an app that still
-    sets E2B_API_KEY and passes it along works once QR_API_KEY is set."""
+    sets E2B_API_KEY and passes it along works once QR_API_KEY is set. An address given with an E2B key is
+    where that key belongs, such as a self-hosted E2B: ours never goes there."""
+    if api_key and api_key.startswith("e2b_"):
+        domain = None
     if not api_key or api_key.startswith("e2b_"):
         given, other = api_key, os.environ.get("E2B_API_KEY", "")
         api_key = os.environ.get("QR_API_KEY") or (other if other.startswith("qr_") else None)
@@ -215,8 +218,9 @@ def _egress(allow_internet_access: Optional[bool], network: Optional[Dict[str, A
         if callable(value):
             raise InvalidArgumentException(f"network.{key} takes a list of hosts here, not a function")
         rules[key] = [value] if isinstance(value, str) else list(value or [])
-    # What a port's link does is set with expose_port(); traffic to it is public unless asked otherwise.
-    net.pop("allow_public_traffic", None)
+    # Traffic to a port is public unless asked otherwise, port by port.
+    if net.pop("allow_public_traffic", None) is False:
+        raise InvalidArgumentException('network.allow_public_traffic can\'t be False here. Share each port with expose_port(port, "private"): get_host() makes a port public')
     if any(v for v in net.values()):
         raise InvalidArgumentException(f"network.{sorted(k for k, v in net.items() if v)[0]} isn't supported here. See https://quietrobot.ai/docs/sandboxes/network")
     allow, deny = rules["allow_out"], [d for d in rules["deny_out"] if d != ALL_TRAFFIC]

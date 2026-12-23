@@ -208,6 +208,8 @@ export class Client extends Sandboxes {
 export function connectClient(o: ConnectionOpts = {}): Client {
   const env = typeof process !== "undefined" && process ? process.env : ({} as Record<string, string | undefined>);
   let { apiKey, domain } = o;
+  // An address given with an E2B key is where that key belongs, such as a self-hosted E2B: ours never goes there.
+  if (apiKey?.startsWith("e2b_")) domain = undefined;
   if (!apiKey || apiKey.startsWith("e2b_")) {
     const given = apiKey;
     apiKey = env.QR_API_KEY || (env.E2B_API_KEY?.startsWith("qr_") ? env.E2B_API_KEY : undefined);
@@ -231,7 +233,7 @@ export interface SandboxNetworkUpdate {
 }
 
 export interface SandboxNetworkOpts extends SandboxNetworkUpdate {
-  /** Accepted and not used: what a port's link does is set with exposePort(). */
+  /** Only true, as it is unless you ask otherwise. For a port that isn't public, use exposePort(port, "private"). */
   allowPublicTraffic?: boolean;
 }
 
@@ -266,7 +268,8 @@ export interface SandboxOpts extends ConnectionOpts {
 const TEMPLATES: Record<string, string> = { "code-interpreter-v1": "code-interpreter", "code-interpreter-beta": "code-interpreter" };
 
 export function egress(allowInternetAccess: boolean | undefined, network: SandboxNetworkUpdate = {}): { mode: EgressMode; allow?: string[]; deny?: string[] } | undefined {
-  const { allowOut, denyOut, allowInternetAccess: also, allowPublicTraffic: _, ...other } = network as SandboxNetworkOpts;
+  const { allowOut, denyOut, allowInternetAccess: also, allowPublicTraffic, ...other } = network as SandboxNetworkOpts;
+  if (allowPublicTraffic === false) throw new InvalidArgumentError('network.allowPublicTraffic can\'t be false here. Share each port with exposePort(port, "private"): getHost() makes a port public');
   const hosts = (key: string, value: unknown): string[] => {
     if (typeof value === "function") throw new InvalidArgumentError(`network.${key} takes a list of hosts here, not a function`);
     return typeof value === "string" ? [value] : [...((value as string[]) ?? [])];

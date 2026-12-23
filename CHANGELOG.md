@@ -2,7 +2,9 @@
 
 The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship together at one version.
 
-## Unreleased
+## 0.8.0
+
+A minor release, because the E2B layers changed three behaviors and the first Python cell after the upgrade starts a fresh kernel. Each is marked **Changed** below. Everything else is additive or fixes a wrong answer.
 
 ### A terminal in your own web page
 - `sandbox.tokens` (Python `sbx.tokens`, `qr token`) makes a token for one sandbox that a web page can hold in place of
@@ -20,6 +22,8 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
   standard template. Your own templates work by name.
 - **Changed:** `user: "root"` runs the command or file call with `sudo`, which an approval rule on `sudo` sees.
 - **Changed:** `Sandbox.list()` gives a paginator, as E2B's does: `has_next` / `hasNext` and `next_items()` / `nextItems()`.
+- `network.allow_public_traffic` / `allowPublicTraffic` can't be false: share each port with `expose_port(port, "private")` /
+  `exposePort(port, "private")` instead.
 - A script or file call that the sandbox never answered is an error. It used to look like a success.
 - The layers also have code contexts, `sandbox.git`, `fork()`, and signed file links (`download_url` / `downloadUrl`,
   `upload_url` / `uploadUrl`).

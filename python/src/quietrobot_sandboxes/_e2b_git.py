@@ -173,6 +173,13 @@ def _git(*args: Any, path: Optional[str] = None) -> str:
     return " ".join(["git", *(["-C", shlex.quote(path)] if path else []), *(a if isinstance(a, _Raw) else shlex.quote(str(a)) for a in args)])
 
 
+def _name_of(what: str, value: str) -> str:
+    """A name for git's command line. Git would read one that starts with a dash as an option."""
+    if value.startswith("-"):
+        raise InvalidArgumentException(f"A {what} can't start with a dash: {value}")
+    return value
+
+
 def _split(url: str) -> Tuple[str, str, str]:
     """An address without its user name and password, and those two."""
     u = urlsplit(url)
@@ -258,12 +265,13 @@ class Git:
         return self._remote("clone", cmd, bool(envs), envs, opts)
 
     def init(self, path: str, bare: bool = False, initial_branch: Optional[str] = None, **opts: Any) -> CommandResult:
-        return self._run(_git("init", *(["--initial-branch", initial_branch] if initial_branch else []), *(["--bare"] if bare else []), path), **opts)
+        return self._run(_git("init", *(["--initial-branch", initial_branch] if initial_branch else []), *(["--bare"] if bare else []), _name_of("path", path)), **opts)
 
     def remote_add(self, path: str, name: str, url: str, fetch: bool = False, overwrite: bool = False, **opts: Any) -> CommandResult:
         """Adds a remote. overwrite changes the address of one that is there already."""
         if not name or not url:
             raise InvalidArgumentException("remote_add needs a name and an address")
+        _name_of("remote", name), _name_of("remote's address", url)
         envs = {"QR_GIT_URL": url}
         at = _Raw('"$QR_GIT_URL"') if _split(url)[0] != url else url
         cmd = _git("remote", "add", name, at, path=path)
@@ -277,7 +285,7 @@ class Git:
         """A remote's address, or None when there is no such remote."""
         if not name:
             raise InvalidArgumentException("remote_get needs the remote's name")
-        return self._run(_git("remote", "get-url", name, path=path) + " || true", **opts).stdout.strip() or None
+        return self._run(_git("remote", "get-url", _name_of("remote", name), path=path) + " || true", **opts).stdout.strip() or None
 
     def status(self, path: str, **opts: Any) -> GitStatus:
         return git_status(self._run(_git("-c", "core.quotePath=false", "status", "--porcelain=1", "-b", path=path), **opts).stdout)
@@ -288,13 +296,13 @@ class Git:
 
     def create_branch(self, path: str, branch: str, **opts: Any) -> CommandResult:
         """Makes a branch and switches to it."""
-        return self._run(_git("checkout", "-b", branch, path=path), **opts)
+        return self._run(_git("checkout", "-b", _name_of("branch", branch), path=path), **opts)
 
     def checkout_branch(self, path: str, branch: str, **opts: Any) -> CommandResult:
-        return self._run(_git("checkout", branch, path=path), **opts)
+        return self._run(_git("checkout", _name_of("branch", branch), path=path), **opts)
 
     def delete_branch(self, path: str, branch: str, force: bool = False, **opts: Any) -> CommandResult:
-        return self._run(_git("branch", "-D" if force else "-d", branch, path=path), **opts)
+        return self._run(_git("branch", "-D" if force else "-d", _name_of("branch", branch), path=path), **opts)
 
     def add(self, path: str, files: Optional[Sequence[str]] = None, all: bool = True, **opts: Any) -> CommandResult:
         """Stages these files, or everything."""
@@ -309,7 +317,7 @@ class Git:
     def reset(self, path: str, mode: Optional[str] = None, target: Optional[str] = None, paths: Optional[Sequence[str]] = None, **opts: Any) -> CommandResult:
         if mode and mode not in ("soft", "mixed", "hard", "merge", "keep"):
             raise InvalidArgumentException("mode is soft, mixed, hard, merge or keep")
-        return self._run(_git("reset", *([f"--{mode}"] if mode else []), *([target] if target else []), *(["--", *paths] if paths else []), path=path), **opts)
+        return self._run(_git("reset", *([f"--{mode}"] if mode else []), *([_name_of("target", target)] if target else []), *(["--", *paths] if paths else []), path=path), **opts)
 
     def restore(
         self, path: str, paths: Sequence[str], staged: Optional[bool] = None, worktree: Optional[bool] = None, source: Optional[str] = None, **opts: Any
@@ -333,6 +341,7 @@ class Git:
         **opts: Any,
     ) -> CommandResult:
         """Pushes the branch, or the current one. With a remote, set_upstream makes the branch follow it from then on."""
+        _name_of("remote", remote or ""), _name_of("branch", branch or "")
         login, envs, only = self._to_remote("push", path, remote, username, password, opts)
         remote = remote or only or ("origin" if branch else None)
         keep = set_upstream and bool(remote)
@@ -344,6 +353,7 @@ class Git:
     def pull(
         self, path: str, remote: Optional[str] = None, branch: Optional[str] = None, username: Optional[str] = None, password: Optional[str] = None, **opts: Any
     ) -> CommandResult:
+        _name_of("remote", remote or ""), _name_of("branch", branch or "")
         login, envs, only = self._to_remote("fetch", path, remote, username, password, opts)
         args = ["pull", *([remote or only or "origin"] if remote or branch else []), *([branch] if branch else [])]
         return self._remote("pull", _git(*login, *args, path=path), bool(username), envs, opts)
@@ -372,14 +382,14 @@ class Git:
         if not key:
             raise InvalidArgumentException("set_config needs a key")
         where, repo = _scope(scope, path)
-        return self._run(_git("config", where, key, value, path=repo), **opts)
+        return self._run(_git("config", where, _name_of("key", key), value, path=repo), **opts)
 
     def get_config(self, key: str, scope: str = "global", path: Optional[str] = None, **opts: Any) -> Optional[str]:
         """The value, or None when it isn't set."""
         if not key:
             raise InvalidArgumentException("get_config needs a key")
         where, repo = _scope(scope, path)
-        return self._run(_git("config", where, "--get", key, path=repo) + " || true", **opts).stdout.strip() or None
+        return self._run(_git("config", where, "--get", _name_of("key", key), path=repo) + " || true", **opts).stdout.strip() or None
 
     def dangerously_authenticate(self, username: str, password: str, host: str = "github.com", protocol: str = "https", **opts: Any) -> CommandResult:
         """Saves a user name and password for every git command in the sandbox. They are kept in plain text in

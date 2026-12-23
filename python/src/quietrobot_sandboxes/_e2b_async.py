@@ -459,7 +459,7 @@ class AsyncSandbox:
 
     def download_url(self, path: str, user: Optional[str] = None, use_signature_expiration: Optional[int] = None) -> str:
         """A link that downloads the file with no API key. Like E2B's this isn't awaited, so it blocks for one
-        short request. `(await sbx.raw.files.link(path))["url"]` doesn't."""
+        short request. `await asyncio.to_thread(sbx.download_url, path)` doesn't."""
         return self._sync.download_url(path, user, use_signature_expiration)
 
     def upload_url(self, path: Optional[str] = None, user: Optional[str] = None, use_signature_expiration: Optional[int] = None) -> str:

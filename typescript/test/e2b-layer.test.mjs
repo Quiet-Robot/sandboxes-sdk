@@ -72,6 +72,7 @@ test("network options become an egress mode", async () => {
   assert.deepEqual(await mode({ network: { denyOut: [e2b.ALL_TRAFFIC], allowOut: ["pypi.org"] } }), { mode: "allowlist", allow: ["pypi.org"] });
   assert.deepEqual(await mode({ network: { denyOut: ["evil.com"] } }), { mode: "open", deny: ["evil.com"] });
   assert.deepEqual(await mode({ network: { allowOut: "pypi.org", allowPublicTraffic: true } }), { mode: "open" });
+  await assert.rejects(Sandbox.create({ network: { allowPublicTraffic: false } }), /exposePort\(port, "private"\)/);
   await assert.rejects(Sandbox.create({ network: { maskRequestHost: "x" } }), /network\.maskRequestHost isn't supported here/);
   await assert.rejects(Sandbox.create({ network: { allowOut: () => [] } }), e2b.InvalidArgumentError);
 });
@@ -81,6 +82,9 @@ test("an E2B key or address gives way to ours", async () => {
   assert.deepEqual([calls[0].key, calls[0].origin], ["Bearer qr_live_test", "https://api.quietrobot.ai"]);
   await Sandbox.create({ domain: "qr.example.com" });
   assert.equal(calls[1].origin, "https://qr.example.com");
+  // Ours never goes to a self-hosted E2B.
+  await Sandbox.create({ apiKey: "e2b_abc", domain: "e2b.example.com" });
+  assert.deepEqual([calls[2].key, calls[2].origin], ["Bearer qr_live_test", "https://api.quietrobot.ai"]);
   delete process.env.QR_API_KEY;
   await assert.rejects(Sandbox.create({ apiKey: "e2b_abc" }), (e) => e instanceof e2b.AuthenticationError && /That is an E2B key/.test(e.message));
   await assert.rejects(Sandbox.create(), e2b.AuthenticationError);

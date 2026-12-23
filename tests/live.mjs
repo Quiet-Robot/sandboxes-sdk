@@ -86,7 +86,7 @@ try {
   await step("ports", 90_000, async () => {
     await sbx.spawn("python3 -m http.server 8000", { cwd: "work" });
     const port = await sbx.ports.expose(8000, "public");
-    ok("ports expose", port.url?.startsWith("https://8000-"), port.url);
+    ok("ports expose", /^https:\/\/[a-z0-9-]+\.quietrobot\.dev$/.test(port.url ?? ""), port.url);
     let body = "";
     let last = "";
     for (let i = 0; i < 20 && !body.includes("a.txt"); i++) {
@@ -96,7 +96,9 @@ try {
         .catch((e) => ((last = String(e?.cause ?? e)), ""));
     }
     ok("preview url serves", body.includes("a.txt"), `${last} ${body.slice(0, 120)}`);
-    ok("host()", sbx.host(8000) === new URL(port.url).host, sbx.host(8000));
+    // host() names the port by number, without asking the API; it opens the same server.
+    const byNumber = await fetch(`https://${sbx.host(8000)}`).then((r) => r.text()).catch((e) => String(e));
+    ok("host()", byNumber.includes("a.txt"), sbx.host(8000));
   });
 
   await step("metrics", 30_000, async () => {

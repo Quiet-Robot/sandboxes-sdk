@@ -61,7 +61,8 @@ try:
             ok("fork has files", f.files.read_text("work/x.txt") == "x")
             f.destroy()
     finally:
-        qr.delete_snapshot(fork["snapshot"]["id"])
+        if fork.get("snapshot"):
+            qr.delete_snapshot(fork["snapshot"]["id"])
 finally:
     sbx.destroy()
 

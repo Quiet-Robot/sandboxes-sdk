@@ -162,9 +162,17 @@ def test_an_option_we_do_not_have_is_refused_not_dropped(api: Api, options: dict
         Sandbox.create(**options)
 
 
+def test_closing_every_port_is_refused_not_dropped(api: Api) -> None:
+    with pytest.raises(e2b.InvalidArgumentException, match="expose_port"):
+        Sandbox.create(network={"allow_public_traffic": False})
+    Sandbox.create(network={"allow_public_traffic": True})
+
+
 def test_an_e2b_key_or_address_gives_way_to_ours(api: Api, monkeypatch: pytest.MonkeyPatch) -> None:
     c = Sandbox.create(api_key="e2b_123", domain="e2b.app").raw._client
     assert (c.api_key, c.root) == ("qr_live_x", client.DEFAULT_BASE_URL)
+    c = Sandbox.create(api_key="e2b_123", domain="e2b.example.com").raw._client
+    assert (c.api_key, c.root) == ("qr_live_x", client.DEFAULT_BASE_URL)  # ours never goes to a self-hosted E2B
     monkeypatch.delenv("QR_API_KEY")
     with pytest.raises(e2b.AuthenticationException, match="E2B key"):
         Sandbox.create(api_key="e2b_123")

@@ -370,3 +370,30 @@ def test_the_async_sandbox_has_them_too(shell: Shell) -> None:
 
     asyncio.run(go())
     assert {n for n in dir(e2b.Git) if n[0] != "_"} == {n for n in dir(e2b.AsyncGit) if n[0] != "_"}
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda g: g.push("repo", branch="--mirror"),
+        lambda g: g.push("repo", remote="--all"),
+        lambda g: g.pull("repo", branch="--upload-pack=touch x"),
+        lambda g: g.pull("repo", remote="--all"),
+        lambda g: g.create_branch("repo", "--detach"),
+        lambda g: g.checkout_branch("repo", "--force"),
+        lambda g: g.delete_branch("repo", "--all"),
+        lambda g: g.reset("repo", target="--hard"),
+        lambda g: g.remote_add("repo", "--mirror=push", "https://example.com/a.git"),
+        lambda g: g.remote_add("repo", "origin", "--fetch"),
+        lambda g: g.remote_get("repo", "--all"),
+        lambda g: g.init("--bare"),
+        lambda g: g.set_config("--unset", "user.name"),
+        lambda g: g.get_config("--list"),
+    ],
+)
+def test_a_name_that_git_would_read_as_an_option_is_refused(shell: Shell, call: Any) -> None:
+    git = Sandbox.create().git
+    before = len(shell.ran)
+    with pytest.raises(e2b.InvalidArgumentException, match="can't start with a dash"):
+        call(git)
+    assert len(shell.ran) == before

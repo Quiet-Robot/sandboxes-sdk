@@ -210,6 +210,12 @@ const git = (path: string | undefined, ...args: Arg[]) => ["git", ...(path ? ["-
 /** These arguments when there is a value for them. */
 const when = (value: unknown, ...args: string[]) => (value ? args : []);
 
+/** A name for git's command line. Git would read one that starts with a dash as an option. */
+function nameOf<T extends string | undefined>(what: string, value: T): T {
+  if (value?.startsWith("-")) throw new InvalidArgumentError(`A ${what} can't start with a dash: ${value}`);
+  return value;
+}
+
 const isWeb = (url: string) => /^https?:\/\//i.test(url);
 
 /** An address without its user name and password, and those two. */
@@ -272,11 +278,13 @@ export class Git {
   }
 
   async init(path: string, opts: GitInitOpts = {}): Promise<CommandResult> {
-    return this.run(git(undefined, "init", ...when(opts.initialBranch, "--initial-branch", opts.initialBranch!), ...when(opts.bare, "--bare"), path), opts);
+    return this.run(git(undefined, "init", ...when(opts.initialBranch, "--initial-branch", opts.initialBranch!), ...when(opts.bare, "--bare"), nameOf("path", path)), opts);
   }
 
   async remoteAdd(path: string, name: string, url: string, opts: GitRemoteAddOpts = {}): Promise<CommandResult> {
     if (!name || !url) throw new InvalidArgumentError("remoteAdd needs a name and an address");
+    nameOf("remote", name);
+    nameOf("remote's address", url);
     const secret = split(url).username !== undefined;
     const at = secret ? URL_FROM_ENV : url;
     let cmd = git(path, "remote", "add", name, at);
@@ -288,7 +296,7 @@ export class Git {
   /** A remote's address, or undefined when there is no such remote. */
   async remoteGet(path: string, name: string, opts?: GitRequestOpts): Promise<string | undefined> {
     if (!name) throw new InvalidArgumentError("remoteGet needs the remote's name");
-    return (await this.run(`${git(path, "remote", "get-url", name)} || true`, opts)).stdout.trim() || undefined;
+    return (await this.run(`${git(path, "remote", "get-url", nameOf("remote", name))} || true`, opts)).stdout.trim() || undefined;
   }
 
   async status(path: string, opts?: GitRequestOpts): Promise<GitStatus> {
@@ -303,15 +311,15 @@ export class Git {
 
   /** Makes a branch and switches to it. */
   async createBranch(path: string, branch: string, opts?: GitRequestOpts): Promise<CommandResult> {
-    return this.run(git(path, "checkout", "-b", branch), opts);
+    return this.run(git(path, "checkout", "-b", nameOf("branch", branch)), opts);
   }
 
   async checkoutBranch(path: string, branch: string, opts?: GitRequestOpts): Promise<CommandResult> {
-    return this.run(git(path, "checkout", branch), opts);
+    return this.run(git(path, "checkout", nameOf("branch", branch)), opts);
   }
 
   async deleteBranch(path: string, branch: string, opts: GitDeleteBranchOpts = {}): Promise<CommandResult> {
-    return this.run(git(path, "branch", opts.force ? "-D" : "-d", branch), opts);
+    return this.run(git(path, "branch", opts.force ? "-D" : "-d", nameOf("branch", branch)), opts);
   }
 
   /** Stages these files, or everything. */
@@ -329,7 +337,7 @@ export class Git {
   async reset(path: string, opts: GitResetOpts = {}): Promise<CommandResult> {
     const { mode, target, paths = [] } = opts;
     if (mode && !["soft", "mixed", "hard", "merge", "keep"].includes(mode)) throw new InvalidArgumentError("mode is soft, mixed, hard, merge or keep");
-    return this.run(git(path, "reset", ...when(mode, `--${mode}`), ...when(target, target!), ...when(paths.length, "--", ...paths)), opts);
+    return this.run(git(path, "reset", ...when(mode, `--${mode}`), ...when(target, nameOf("target", target)!), ...when(paths.length, "--", ...paths)), opts);
   }
 
   /** Undoes changes to files, or with staged: true unstages them. */
@@ -341,6 +349,8 @@ export class Git {
 
   /** Pushes the branch, or the current one. */
   async push(path: string, opts: GitPushOpts = {}): Promise<CommandResult> {
+    nameOf("remote", opts.remote);
+    nameOf("branch", opts.branch);
     const to = await this.toRemote("push", path, opts);
     const remote = opts.remote ?? to.name ?? (opts.branch ? "origin" : undefined);
     const keep = remote && (opts.setUpstream ?? true);
@@ -350,6 +360,8 @@ export class Git {
   }
 
   async pull(path: string, opts: GitPullOpts = {}): Promise<CommandResult> {
+    nameOf("remote", opts.remote);
+    nameOf("branch", opts.branch);
     const to = await this.toRemote("fetch", path, opts);
     const { branch } = opts;
     const remote = opts.remote ?? (branch ? (to.name ?? "origin") : undefined);
@@ -376,14 +388,14 @@ export class Git {
   async setConfig(key: string, value: string, opts: GitConfigOpts = {}): Promise<CommandResult> {
     if (!key) throw new InvalidArgumentError("setConfig needs a key");
     const { where, repo } = scoped(opts);
-    return this.run(git(repo, "config", where, key, value), opts);
+    return this.run(git(repo, "config", where, nameOf("key", key), value), opts);
   }
 
   /** The value, or undefined when it isn't set. */
   async getConfig(key: string, opts: GitConfigOpts = {}): Promise<string | undefined> {
     if (!key) throw new InvalidArgumentError("getConfig needs a key");
     const { where, repo } = scoped(opts);
-    return (await this.run(`${git(repo, "config", where, "--get", key)} || true`, opts)).stdout.trim() || undefined;
+    return (await this.run(`${git(repo, "config", where, "--get", nameOf("key", key))} || true`, opts)).stdout.trim() || undefined;
   }
 
   /**

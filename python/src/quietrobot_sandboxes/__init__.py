@@ -1,6 +1,6 @@
 """Quiet Robot Sandboxes: governed sandboxes for AI agents."""
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
 
 from .aio import AsyncSandbox, AsyncSandboxes
 from .docs import search_docs
