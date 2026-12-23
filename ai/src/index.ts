@@ -114,12 +114,15 @@ export const TOOLS: ToolSpec[] = [
         const s = await session.sandbox();
         const r = await s.runCode(i.code, { waitForApproval: session.waitForApproval });
         if (r.execution.status === "pending_approval") return pending(r.execution.id);
-        const value = r.results.find((x) => !x.png)?.text;
+        const shown = r.results.filter((x) => !x.png || x.main);
+        const value = shown.find((x) => x.main) ?? shown[0];
+        const displayed = shown.filter((x) => x !== value).map((x) => x.text); // what display() was given
         const figures = r.results.filter((x) => x.png).length;
         return JSON.stringify({
           stdout: clip(r.stdout),
           stderr: r.stderr ? clip(r.stderr) : undefined,
-          result: value !== undefined ? clip(value) : undefined,
+          result: value ? clip(value.text) : undefined,
+          displayed: displayed.length ? clip(displayed.join("\n")) : undefined,
           figures: figures || undefined,
           error: r.error ? clip(r.error.traceback || `${r.error.name}: ${r.error.value}`) : undefined,
         });

@@ -43,6 +43,9 @@ under `tests/` need `QR_API_KEY` and create real sandboxes.
 * **One kernel copy.** Edit `python/src/quietrobot_sandboxes/_kernel.py` and run
   `scripts/sync-kernel.sh` to update `typescript/src/kernel.ts`. Never edit the
   generated file by hand.
+* **One Python client.** `aio.py`, the async client, is written from `client.py`:
+  after a change there run `python3 scripts/async-client.py`. The tests fail when
+  it is out of date.
 * **Leave release versions alone in feature changes.** The TypeScript, Python,
   MCP, `ai`, and `cli-npm` packages share one version, set at release time with
   `scripts/set-sdk-version.sh`; the default API address is set with

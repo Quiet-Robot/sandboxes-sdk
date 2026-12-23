@@ -2,6 +2,30 @@
 
 The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship together at one version.
 
+## Unreleased
+
+### Moving from E2B
+- The E2B layers (`quietrobot_sandboxes.e2b`, `@quietrobot/sandboxes/e2b`) run real E2B programs with only the import
+  changed: E2B's error names, `AsyncSandbox`, network and lifecycle options, users, terminals, file details, folder
+  watching, snapshots and other script languages. The readmes list what they cover.
+- `quietrobot_sandboxes.e2b_code_interpreter` and `@quietrobot/sandboxes/e2b-code-interpreter` stand in for E2B's code
+  interpreter packages, and `e2b_desktop` / `e2b-desktop` for its desktop ones.
+- **Changed:** a template name the layer doesn't know is an error, a `TemplateNotFoundException`. It used to start the
+  standard template. Your own templates work by name.
+- **Changed:** `user: "root"` runs the command or file call with `sudo`, which an approval rule on `sudo` sees.
+- **Changed:** `Sandbox.list()` gives a paginator, as E2B's does: `has_next` / `hasNext` and `next_items()` / `nextItems()`.
+- A script or file call that the sandbox never answered is an error. It used to look like a success.
+
+### Python
+- `AsyncSandboxes` has the calls of `Sandboxes` to await.
+
+### Python cells (`runCode`, `run_code`, the MCP tool `run_code`)
+- A cell takes what notebooks do: `!command`, `x = !command`, `%pip`, `%%time`, `await` outside a function, and code
+  indented as a whole.
+- `restartCode()` (`restart_code()`) also ends what `!command` lines started.
+- The Python agent tools return the value of the cell's last expression as the result, and what `display()` showed as
+  `displayed`.
+
 ## 0.7.0
 
 A minor release, because `resize` now asks the API to do the work: it is refused with `busy` while a command runs and with `not_supported` for a sandbox with volumes. A sandbox that names a region now always runs there. Everything else is additive or fixes a wrong answer.

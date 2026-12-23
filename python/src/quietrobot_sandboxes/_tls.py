@@ -38,6 +38,16 @@ _lock = threading.Lock()
 _cached: Optional[ssl.SSLContext] = None
 
 
+def _after_fork() -> None:
+    """Another thread may have held the lock when the process was forked: the child has no such thread."""
+    global _lock
+    _lock = threading.Lock()
+
+
+if hasattr(os, "register_at_fork"):  # not on Windows, which has no fork
+    os.register_at_fork(after_in_child=_after_fork)
+
+
 def context() -> ssl.SSLContext:
     """The SSL context for HTTPS calls, made once and shared (contexts are thread-safe)."""
     global _cached

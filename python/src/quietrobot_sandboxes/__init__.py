@@ -2,6 +2,7 @@
 
 __version__ = "0.7.0"
 
+from .aio import AsyncSandbox, AsyncSandboxes
 from .docs import search_docs
 from .humanize import AsyncHumanizer, Humanizer, humanize, mouse_path, scroll_plan, typing_plan
 from .client import (
@@ -24,6 +25,8 @@ from .client import (
 
 __all__ = [
     "AsyncHumanizer",
+    "AsyncSandbox",
+    "AsyncSandboxes",
     "Humanizer",
     "humanize",
     "mouse_path",

@@ -28,6 +28,23 @@ with qr.create(egress={"mode": "allowlist", "allow": ["pypi.org"]}, timeout_sec=
 # leaving the block destroys the sandbox
 ```
 
+### Async
+
+`AsyncSandboxes` has the same methods to `await`:
+
+```python
+import asyncio
+from quietrobot_sandboxes import AsyncSandboxes
+
+async def main():
+    async with AsyncSandboxes() as qr:
+        async with await qr.create() as sbx:
+            run = await sbx.exec("python3 --version")
+            print(run["stdout"])
+
+asyncio.run(main())
+```
+
 ### Commands
 
 ```python
@@ -60,6 +77,8 @@ to cap the wait, or `on_pending` to be told when a command starts waiting.
 A notebook-style Python kernel: variables persist between calls, the value of
 the last line comes back, and matplotlib figures come back as base64 PNG. The
 code is part of the command, so policy rules and the audit log see every cell.
+A line that starts with `!`, such as `!pip install httpx`, runs in the shell, and
+`await` works at the top level.
 
 ```python
 sbx.run_code("import pandas as pd\ndf = pd.DataFrame({'a': [1, 2, 3]})")
@@ -325,12 +344,15 @@ qr flows delete flw_123
 ## E2B-compatible mode
 
 ```python
-from quietrobot_sandboxes.e2b import Sandbox   # instead of: from e2b_code_interpreter import Sandbox
+from quietrobot_sandboxes.e2b import Sandbox   # instead of: from e2b import Sandbox
 
 with Sandbox() as sbx:
     print(sbx.commands.run("echo hi").stdout)
     print(sbx.run_code("1 + 1").text)
 ```
+
+`AsyncSandbox` is there too. `quietrobot_sandboxes.e2b_code_interpreter` and `quietrobot_sandboxes.e2b_desktop` stand
+in for `e2b_code_interpreter` and `e2b_desktop`. What the layer covers and what it doesn't: [Switch from E2B](https://quietrobot.ai/docs/sandboxes/switch-from-e2b).
 
 ## Agent frameworks
 

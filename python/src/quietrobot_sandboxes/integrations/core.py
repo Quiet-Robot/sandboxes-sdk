@@ -77,9 +77,12 @@ class SandboxTools:
         except CommandDeniedError as err:
             return f"Denied: {err.message}."
         out: Dict[str, Any] = {"stdout": _clip(r["stdout"]), "stderr": _clip(r["stderr"])}
-        texts = [x.get("text") for x in r["results"] if x.get("text") != "<Figure>"]
-        if texts:
-            out["result"] = _clip(texts[0])
+        shown = [x for x in r["results"] if x.get("text") != "<Figure>"]
+        value = next((x for x in shown if x.get("main")), shown[0] if shown else None)
+        if value:
+            out["result"] = _clip(value.get("text"))
+        if len(shown) > 1:  # what display() was given
+            out["displayed"] = _clip("\n".join(x.get("text") or "" for x in shown if x is not value))
         figs = sum(1 for x in r["results"] if x.get("png"))
         if figs:
             out["figures"] = f"{figs} figure(s) made"

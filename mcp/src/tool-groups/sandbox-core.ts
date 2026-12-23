@@ -434,7 +434,7 @@ function registerRunCodeTool(ctx: McpToolContext) {
       title: "Run Python",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       description:
-        "Runs Python in a notebook-style kernel in the sandbox. Variables, imports and loaded data persist between calls. Returns printed output, the last expression's value and any error. Figures from matplotlib come back as images; more than about 3 MB of them are saved in the sandbox instead, and the answer says where. A cell past its time limit is stopped and its variables stay. For shell commands use run_command.",
+        "Runs Python in a notebook-style kernel in the sandbox. Variables, imports and loaded data persist between calls. Lines that start with ! run in the shell (!pip install pandas), and await works outside a function. Returns printed output, the last expression's value and any error. Figures from matplotlib come back as images; more than about 3 MB of them are saved in the sandbox instead, and the answer says where. A cell past its time limit is stopped and its variables stay. For shell commands use run_command.",
       inputSchema: {
         sandboxId: sid,
         code: z.string(),

@@ -28,7 +28,7 @@ class KernelTest(unittest.TestCase):
         subprocess.run([sys.executable, str(KERNEL), "restart"], env=self.env, check=True, timeout=10)
 
     def pid(self):
-        return int(Path(self.tmp.name, ".qr", "kernel3.pid").read_text())
+        return int(Path(self.tmp.name, ".qr", "kernel4.pid").read_text())
 
     def run_cell(self, code, timeout=30):
         """The answer and the raw output; None when the cell ran past timeout and its command was killed."""
@@ -47,10 +47,46 @@ class KernelTest(unittest.TestCase):
 
     def test_variables_stay_and_errors_are_told(self):
         self.assertEqual(self.cell("x = 20\nprint('hi')")["stdout"], "hi\n")
-        self.assertEqual(self.cell("x + 1")["results"], [{"text": "21"}])
+        self.assertEqual(self.cell("x + 1")["results"], [{"text": "21", "main": True}])
         self.assertEqual(self.cell("1/0")["error"]["name"], "ZeroDivisionError")
         self.assertEqual(self.cell("import sys; sys.exit(3)")["error"]["name"], "SystemExit")
-        self.assertEqual(self.cell("x")["results"], [{"text": "20"}])
+        self.assertEqual(self.cell("x")["results"], [{"text": "20", "main": True}])
+
+    def test_shell_lines_run_and_can_use_the_cells_values(self):
+        self.assertEqual(self.cell("n = 3\n!echo {n + 1} $n ${HOME:+home} '{print $1}'\nprint('after')")["stdout"], "4 3 home {print $1}\nafter\n")
+        self.assertEqual(self.cell("for i in range(2):\n    !echo {i}")["stdout"], "0\n1\n")
+        self.assertEqual(self.cell("out = !printf 'a\\nb'\nout")["results"], [{"text": "['a', 'b']", "main": True}])
+        self.assertEqual(self.cell("!echo one \\\n  two\n!exit 3\n_exit_code")["results"], [{"text": "3", "main": True}])
+        self.assertEqual(self.cell("!echo it's \n!echo fine")["stdout"].splitlines()[-1], "fine")
+        self.assertIn(" pip ", " " + self.cell("%pip --version")["stdout"])
+        self.assertEqual(self.cell("%%bash\nx=5\necho $x {n}")["stdout"], "5 {n}\n")
+        self.assertEqual(self.cell("%matplotlib inline\n%cd /tmp\n%pwd")["results"], [{"text": "'/tmp'", "main": True}])
+        self.assertIn("isn't supported here", self.cell("%lsmagic")["error"]["value"])
+
+    def test_python_that_looks_like_a_shell_line_is_left_alone(self):
+        self.assertEqual(self.cell("s = '''\n!ls\n%pip\n'''\ns")["results"][0]["text"], "'\\n!ls\\n%pip\\n'")
+        self.assertEqual(self.cell("(7\n% 4)")["results"][0]["text"], "3")
+        self.assertEqual(self.cell("x = (1")["error"]["name"], "SyntaxError")
+
+    def test_code_indented_as_a_whole_runs(self):
+        self.assertEqual(self.cell("\n    x = 1\n    if x:\n        print(x)\n")["stdout"], "1\n")
+        self.assertEqual(self.cell("x = 1\n    y = 2")["error"]["name"], "IndentationError")
+
+    def test_a_cell_can_await(self):
+        self.cell("import asyncio\nasync def f():\n    await asyncio.sleep(0)\n    return 7")
+        self.assertEqual(self.cell("v = await f()\nawait f() + v")["results"], [{"text": "14", "main": True}])
+        self.assertEqual(self.cell("asyncio.run(f())")["results"], [{"text": "7", "main": True}])
+        self.assertIsNone(self.cell("await asyncio.sleep(30)\nprint('never')", timeout=2))
+        self.assertEqual(self.cell("await f()")["results"], [{"text": "7", "main": True}])
+
+    def test_what_child_processes_print_is_the_cells(self):
+        r = self.cell("import os, subprocess\nprint('a')\nos.system('echo b; echo c >&2')\nsubprocess.run(['echo', 'd'])\nNone")
+        self.assertEqual((r["stdout"], r["stderr"]), ("a\nb\nd\n", "c\n"))
+
+    def test_display_adds_results_and_the_last_value_is_the_main_one(self):
+        self.cell("class V:\n    def __repr__(self): return 'V'\n    def _repr_svg_(self): return '<svg/>'\n    def _repr_mimebundle_(self, **k): return {'text/html': '<b>v</b>'}")
+        self.assertEqual(self.cell("display(V())\n1")["results"], [{"text": "V", "html": "<b>v</b>", "svg": "<svg/>"}, {"text": "1", "main": True}])
+        self.assertEqual(self.cell("2;")["results"], [])
 
     def test_a_long_answer_goes_through_a_file(self):
         r, raw = self.run_cell("print('a' * 300_000)")
@@ -83,17 +119,17 @@ class KernelTest(unittest.TestCase):
         r = self.cell("class E(Exception):\n  def __str__(self): raise ValueError('no')\nraise E()")
         self.assertEqual(r["error"]["name"], "E")
         r = self.cell("class J:\n  def __repr__(self): return 'J'\n  def _repr_json_(self): return {(1, 2): 3}\nJ()")
-        self.assertEqual((r["results"], r["error"]), ([{"text": "J"}], None))
+        self.assertEqual((r["results"], r["error"]), ([{"text": "J", "main": True}], None))
         r = self.cell("class R:\n  def __repr__(self): raise ValueError('no')\nR()")
         self.assertEqual(r["error"]["name"], "ValueError")
-        self.assertEqual(self.cell("x")["results"], [{"text": "5"}])
+        self.assertEqual(self.cell("x")["results"], [{"text": "5", "main": True}])
         os.kill(self.pid(), 0)
 
     def test_a_picture_may_come_with_metadata(self):
         r = self.cell("class P:\n  def __repr__(self): return 'P'\n  def _repr_png_(self): return b'png', {'width': 9}\nP()")
-        self.assertEqual(r["results"], [{"text": "P", "png": "cG5n"}])
+        self.assertEqual(r["results"], [{"text": "P", "png": "cG5n", "main": True}])
         r = self.cell("class P:\n  def __repr__(self): return 'P'\n  def _repr_png_(self): return 7\nP()")
-        self.assertEqual(r["results"], [{"text": "P"}])
+        self.assertEqual(r["results"], [{"text": "P", "main": True}])
 
     def test_a_forked_process_does_not_hold_the_answer(self):
         fork = "import multiprocessing as m, time\np = m.get_context('fork').Process(target=time.sleep, args=(60,)); p.start()\np.pid"
@@ -106,12 +142,39 @@ class KernelTest(unittest.TestCase):
 
     def test_a_copy_of_the_kernel_made_by_fork_does_not_answer(self):
         r = self.cell("import os\npid = os.fork()\nif pid: os.waitpid(pid, 0)\npid > 0", timeout=5)
-        self.assertEqual(r["results"], [{"text": "True"}])
-        self.assertEqual(self.cell("pid > 0", timeout=5)["results"], [{"text": "True"}])
+        self.assertEqual(r["results"], [{"text": "True", "main": True}])
+        self.assertEqual(self.cell("pid > 0", timeout=5)["results"], [{"text": "True", "main": True}])
+
+    def test_a_timed_expression_still_shows_its_value(self):
+        cell = "import asyncio\nasync def g(n):\n    await asyncio.sleep(0)\n    return n\na = await g(1)\n%time b = await g(2)\nc = await g(3)\na, b, c"
+        r = self.cell(cell)
+        self.assertEqual((r["error"], r["results"]), (None, [{"text": "(1, 2, 3)", "main": True}]))
+        for cell in ("%%time\nx = 3\nx + 1", "%time 2 + 2"):
+            r = self.cell(cell)
+            self.assertEqual(r["results"], [{"text": "4", "main": True}])
+            self.assertIn("Wall time: ", r["stdout"])
+        self.assertEqual(self.cell("%%capture\n5")["results"], [])
 
     def test_restart_ends_the_processes_a_cell_started(self):
         pid = int(self.cell("import subprocess; subprocess.Popen(['sleep', '60']).pid")["results"][0]["text"])
         self.restart()
+        self.assert_ended(pid)
+
+    def test_restart_ends_a_running_shell_line_and_what_it_started(self):
+        p = subprocess.Popen([sys.executable, str(KERNEL), "run"], env=self.env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+        p.stdin.write(b"!sleep 60 & echo $$ $! > ~/pids; wait")
+        p.stdin.close()
+        pids = Path(self.tmp.name, "pids")
+        for _ in range(200):
+            if pids.exists() and len(pids.read_text().split()) == 2:
+                break
+            time.sleep(0.05)
+        self.restart()
+        p.wait(10)
+        for pid in pids.read_text().split():
+            self.assert_ended(int(pid))
+
+    def assert_ended(self, pid):
         state = Path("/proc", str(pid), "stat")
         for _ in range(50):
             # Z: ended, and waiting for whoever adopted it.
@@ -130,14 +193,14 @@ class KernelTest(unittest.TestCase):
             t = time.time()
             self.assertIsNone(self.cell(slow, timeout=1))
             r = self.cell("x")
-            self.assertEqual((r["results"], r["stderr"]), ([{"text": "5"}], ""))
+            self.assertEqual((r["results"], r["stderr"]), ([{"text": "5", "main": True}], ""))
             self.assertLess(time.time() - t, 5)
 
     def test_code_that_ignores_the_interrupt_ends_with_the_kernel_and_the_next_cell_says_so(self):
         self.cell("x = 5")
         self.assertIsNone(self.cell("import signal; signal.signal(signal.SIGINT, signal.SIG_IGN)\nwhile True: pass", timeout=1))
         r = self.cell("'x' in globals()")
-        self.assertEqual(r["results"], [{"text": "False"}])
+        self.assertEqual(r["results"], [{"text": "False", "main": True}])
         self.assertIn("variables from earlier cells are gone", r["stderr"])
         self.assertEqual(self.cell("1")["stderr"], "")
 
@@ -146,7 +209,7 @@ class KernelTest(unittest.TestCase):
         r = self.cell("import os, signal; os.kill(os.getpid(), signal.SIGKILL)")
         self.assertEqual(r["error"]["name"], "KernelDied")
         r = self.cell("'x' in globals()")
-        self.assertEqual((r["results"], r["stderr"]), ([{"text": "False"}], ""))
+        self.assertEqual((r["results"], r["stderr"]), ([{"text": "False", "main": True}], ""))
 
     def test_a_kernel_that_died_between_cells_is_told(self):
         self.cell("x = 5")
@@ -166,7 +229,7 @@ class KernelTest(unittest.TestCase):
         p.stdout.close()
         p.wait()
         r = self.cell("'x' in globals()")
-        self.assertEqual((r["results"], r["stderr"]), ([{"text": "False"}], ""))
+        self.assertEqual((r["results"], r["stderr"]), ([{"text": "False", "main": True}], ""))
 
     def test_cells_sent_together_share_one_kernel(self):
         ps = [subprocess.Popen([sys.executable, str(KERNEL), "run"], env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE) for _ in range(5)]

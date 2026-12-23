@@ -345,8 +345,10 @@ API is described at `https://api.quietrobot.ai/api/v1/openapi.json`.
 
 ## E2B-compatible mode
 
-`import { Sandbox } from "@quietrobot/sandboxes/e2b"` gives the E2B and E2B
-Code Interpreter API on top of this client. See the
+`import { Sandbox } from "@quietrobot/sandboxes/e2b"` gives the E2B API on top
+of this client. `@quietrobot/sandboxes/e2b-code-interpreter` and
+`@quietrobot/sandboxes/e2b-desktop` stand in for `@e2b/code-interpreter` and
+`@e2b/desktop`. See the
 [repository README](https://github.com/Quiet-Robot/sandboxes-sdk#coming-from-e2b).
 
 For a command-line tool, install the Python package (`pipx install

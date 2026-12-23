@@ -1,325 +1,551 @@
 /**
  * E2B-compatible mode. Switch with one line:
  *
- *   - import { Sandbox } from "e2b";                      // or "@e2b/code-interpreter"
+ *   - import { Sandbox } from "e2b";
  *   + import { Sandbox } from "@quietrobot/sandboxes/e2b";
  *
- * The common calls keep their names and shapes: Sandbox.create, connect, kill,
- * commands.run (foreground and background, onStdout/onStderr), files.read /
- * write / list / remove / exists / makeDir, getHost, setTimeout, runCode,
- * pause. Reads QR_API_KEY. Every command still goes through your
- * organization's policy, so one a rule holds waits for a person's approval.
+ * The calls keep their names and shapes: Sandbox.create, connect, list, kill, pause, setTimeout, commands.run
+ * (foreground and background), files, pty, getHost, runCode, createSnapshot, getMetrics, and the errors.
+ * @e2b/code-interpreter and @e2b/desktop have entries of their own: "@quietrobot/sandboxes/e2b-code-interpreter" and
+ * "/e2b-desktop". Reads QR_API_KEY. Every command still goes through your organization's policy, so one a rule holds
+ * waits for a person's approval.
  *
  * Differences worth knowing:
- *   - Templates are ours (base, minimal) or a snapshot id; E2B template names
- *     fall back to base.
- *   - getHost(port) exposes the port as a public preview URL the first time
- *     you ask for it. Use exposePort(port, "private") for a private one.
+ *   - Templates: E2B's `base`, `code-interpreter-v1` and `desktop` are ours of the same kind. Any other name is one
+ *     of your own templates here, and one that doesn't exist throws TemplateNotFoundError.
+ *   - Commands run as `sandbox`. user: "root" runs them with sudo.
+ *   - getHost(port) exposes the port as a public preview URL the first time you ask for it. Use
+ *     exposePort(port, "private") for a private one.
  *   - allowInternetAccess maps to egress; left out, your policy's default applies.
+ *   - A process id is a string.
+ *   - Not here: the Template builder, code contexts, volumes' own files, signed file URLs, MCP and the git module
+ *     (run git with commands.run).
  */
 
 import {
-  CommandDeniedError,
-  type CodeResult,
-  type CreateOptions,
-  type Execution,
-  Process,
-  Sandboxes,
-  SandboxesError,
-  Sandbox as QrSandbox,
+  type Client as ClientType,
+  type CommandResult,
+  type ConnectionOpts,
+  type EntryInfo,
+  type FilesystemEvent,
+  type ProcessInfo,
+  type Result,
   type SandboxInfo,
-} from "./index.js";
+  type SandboxListOpts,
+  type SandboxMetrics,
+  type SandboxNetworkUpdate,
+  type SandboxOpts,
+  type SnapshotInfo,
+  type WriteInfo,
+  Client,
+  Execution,
+  ExecutionError,
+  InvalidArgumentError,
+  NotFoundError,
+  OutputMessage,
+  SandboxError,
+  SandboxNotFoundError,
+  SandboxPaginator,
+  SnapshotPaginator,
+  WatchLines,
+  asUser,
+  cellExecution,
+  commandResult,
+  connectClient,
+  createOptions,
+  egress,
+  entry,
+  entryFromStat,
+  exitCodeOf,
+  fileError,
+  listFilters,
+  nameOf,
+  otherUser,
+  pathFor,
+  processInfo,
+  q,
+  sandboxInfo,
+  sandboxMetrics,
+  sandboxState,
+  scriptCommand,
+  scriptExecution,
+  seconds,
+  snapshotInfo,
+  statCommand,
+  watchCommand,
+} from "./e2b-types.js";
+import { CommandDeniedError, type Execution as OurExecution, Process, SandboxesError, Sandbox as QrSandbox, Terminal } from "./index.js";
 
+export {
+  ALL_TRAFFIC,
+  AuthenticationError,
+  CommandExitError,
+  ConnectionConfig,
+  Execution,
+  // Its name here before 0.8.
+  Execution as CodeExecution,
+  ExecutionError,
+  FileNotFoundError,
+  FileType,
+  FilesystemEventType,
+  InvalidArgumentError,
+  NotEnoughSpaceError,
+  NotFoundError,
+  OutputMessage,
+  RateLimitError,
+  Result,
+  SandboxError,
+  SandboxNotFoundError,
+  SandboxNotRunningError,
+  SandboxPaginator,
+  SandboxUnreachableError,
+  ServiceBusyError,
+  SnapshotPaginator,
+  TemplateError,
+  TemplateNotFoundError,
+  TimeoutError,
+} from "./e2b-types.js";
+export type {
+  CommandResult,
+  ConnectionOpts,
+  EntryInfo,
+  FilesystemEvent,
+  Logs,
+  ProcessInfo,
+  SandboxInfo,
+  SandboxLifecycle,
+  SandboxListOpts,
+  SandboxMetrics,
+  SandboxNetworkOpts,
+  SandboxNetworkUpdate,
+  SandboxOpts,
+  SandboxState,
+  SnapshotInfo,
+  WriteInfo,
+} from "./e2b-types.js";
 export { CommandDeniedError, SandboxesError };
 
-export interface ConnectionOpts {
-  apiKey?: string;
-  /** Our API address; defaults to $QR_BASE_URL or the hosted service. */
-  domain?: string;
-  requestTimeoutMs?: number;
+type Maybe<T> = T | Promise<T>;
+
+/** The same sandbox, with every request held to the call's own limits. */
+function within(sbx: QrSandbox, o: ConnectionOpts): QrSandbox {
+  const client = clientOf(sbx);
+  return (o.requestTimeoutMs || o.signal) && client instanceof Client ? new QrSandbox(client.within(o), sbx.info) : sbx;
 }
 
-export interface SandboxOpts extends ConnectionOpts {
-  template?: string;
-  metadata?: Record<string, string>;
-  envs?: Record<string, string>;
-  /** Sandbox lifetime. Default 5 minutes, like E2B. */
-  timeoutMs?: number;
-  cpuCount?: 1 | 2 | 4 | 8 | 16;
-  memoryMB?: number;
-  /** true: egress open. false: no network. Left out: your policy's default. */
-  allowInternetAccess?: boolean;
-  /** Anything else our create() takes: region, egress, secrets, durable, volumes... */
-  quietrobot?: CreateOptions;
-}
+const clientOf = (sbx: QrSandbox) => sbx["client"] as ClientType;
 
-export interface CommandResult {
-  exitCode: number;
-  error?: string;
-  stdout: string;
-  stderr: string;
-}
-
-export class CommandExitError extends SandboxesError implements CommandResult {
-  constructor(private result: CommandResult) {
-    const why = result.error ?? `Command exited with code ${result.exitCode}`;
-    super(0, "command_exit", result.stderr && !why.includes(result.stderr) ? `${why}\n${result.stderr}` : why);
-    this.name = "CommandExitError";
-  }
-  get exitCode() {
-    return this.result.exitCode;
-  }
-  get error() {
-    return this.result.error;
-  }
-  get stdout() {
-    return this.result.stdout;
-  }
-  get stderr() {
-    return this.result.stderr;
-  }
-}
-
-export class TimeoutError extends SandboxesError {
-  constructor(message: string) {
-    super(408, "timeout", message);
-    this.name = "TimeoutError";
-  }
-}
+// -- commands -----------------------------------------------------------------
 
 export interface CommandStartOpts {
   background?: boolean;
   cwd?: string;
-  /** Ignored: commands run as the sandbox user. */
+  /** "root" (or another user of the sandbox) runs it with sudo. */
   user?: string;
   envs?: Record<string, string>;
-  onStdout?: (data: string) => void | Promise<void>;
-  onStderr?: (data: string) => void | Promise<void>;
+  /** The program to run it with, and that one's arguments: ["/bin/sh", "-c"]. */
+  shell?: readonly string[];
+  onStdout?: (data: string) => Maybe<unknown>;
+  onStderr?: (data: string) => Maybe<unknown>;
   /** Keep stdin open for sendStdin(). */
   stdin?: boolean;
-  /** Default 60 s. 0 means no limit. */
+  /** Default 60 s. 0 means no limit. A command that runs past it throws TimeoutError. */
   timeoutMs?: number;
+  /** Accepted and not used: a command waits for its answer. */
+  requestTimeoutMs?: number;
+  /** Stops waiting for a foreground command, and stops the command. */
+  signal?: AbortSignal;
 }
 
-function toResult(e: Execution): CommandResult {
-  const exitCode = e.exitCode ?? (e.status === "completed" ? 0 : 1);
-  const error = e.status === "failed" || e.timedOut ? (e.timedOut ? "Command timed out" : e.stderr || "Command failed") : undefined;
-  return { exitCode, error, stdout: e.stdout ?? "", stderr: e.stderr ?? "" };
+export type CommandConnectOpts = Pick<CommandStartOpts, "onStdout" | "onStderr" | "timeoutMs" | "requestTimeoutMs">;
+
+const text = (data: string | Uint8Array) => (typeof data === "string" ? data : new TextDecoder().decode(data));
+
+/** false when it had already ended. */
+async function kill(proc: Process): Promise<boolean> {
+  try {
+    await proc.kill("KILL");
+    return true;
+  } catch (e) {
+    if (e instanceof SandboxesError && (e.status === 404 || e.status === 409)) return false;
+    throw e;
+  }
 }
 
-function check(r: CommandResult): CommandResult {
-  if (r.exitCode !== 0) throw new CommandExitError(r);
-  return r;
-}
-
-/** A background command: what commands.run({ background: true }) returns. */
+/** A running command: what commands.run({ background: true }) returns. */
 export class CommandHandle {
+  /** What was read so far. */
   stdout = "";
   stderr = "";
-  private result?: Promise<CommandResult>;
+  private result?: Promise<OurExecution>;
+  private left = false;
 
   constructor(
     private proc: Process,
-    private opts: CommandStartOpts,
-  ) {}
+    private opts: CommandStartOpts & { onPty?: (data: Uint8Array) => Maybe<unknown> } = {},
+  ) {
+    // E2B starts delivering output to the callbacks at once. wait() tells what went wrong, if anything did.
+    if (opts.onStdout || opts.onStderr || opts.onPty) this.read().catch(() => {});
+  }
 
-  /** Our execution id. E2B calls it pid; pass it to commands.connect / kill. */
+  /** Pass it to commands.connect, kill or sendStdin. A string here. */
   get pid(): string {
     return this.proc.id;
   }
 
+  /** undefined until the end was read. */
   get exitCode(): number | undefined {
     return this.proc.done ? (this.proc.exitCode ?? undefined) : undefined;
   }
 
-  /** Waits for the end. Throws CommandExitError on a non-zero exit, like E2B. */
-  wait(): Promise<CommandResult> {
-    this.result ??= this.proc
-      .wait({
-        onStdout: (d) => {
-          this.stdout += d;
-          void this.opts.onStdout?.(d);
-        },
-        onStderr: (d) => {
-          this.stderr += d;
-          void this.opts.onStderr?.(d);
-        },
-      })
-      .then(toResult);
-    return this.result.then(check);
+  private read(): Promise<OurExecution> {
+    return (this.result ??= (async () => {
+      for await (const { stream, data } of this.proc) {
+        if (stream === "stdout") {
+          this.stdout += data;
+          await this.opts.onStdout?.(data);
+          await this.opts.onPty?.(new TextEncoder().encode(data));
+        } else {
+          this.stderr += data;
+          await this.opts.onStderr?.(data);
+        }
+        if (this.left) throw new SandboxError("Stopped reading this command's output. Read it again with commands.connect(pid)");
+      }
+      // Everything was read above, so this only waits for how it ended.
+      return { ...(await this.proc.wait()), stdout: this.stdout, stderr: this.stderr };
+    })());
   }
 
-  async sendStdin(data: string): Promise<void> {
-    await this.proc.sendStdin(data);
+  /** Waits for the end. Throws CommandExitError for a non-zero exit code. */
+  async wait(): Promise<CommandResult> {
+    return commandResult(await this.read(), this.opts.timeoutMs);
   }
 
-  async kill(): Promise<boolean> {
-    await this.proc.kill("KILL");
-    return true;
+  async sendStdin(data: string | Uint8Array): Promise<void> {
+    await this.proc.sendStdin(text(data));
   }
 
-  /** Stop reading output; the command keeps running. */
-  async disconnect(): Promise<void> {}
+  async closeStdin(): Promise<void> {
+    await this.proc.closeStdin();
+  }
+
+  /** false when it had already ended. */
+  kill(): Promise<boolean> {
+    return kill(this.proc);
+  }
+
+  /** Stops reading output; the command keeps running. */
+  async disconnect(): Promise<void> {
+    this.left = true;
+  }
 }
 
-class Commands {
-  constructor(private sbx: QrSandbox) {}
+/** What commands and pty share: a process by its id. */
+class Processes {
+  constructor(protected sbx: QrSandbox) {}
 
+  /** false when there is none, or it had already ended. */
+  async kill(pid: string, _opts?: ConnectionOpts): Promise<boolean> {
+    try {
+      return await kill(await this.sbx.process(pid));
+    } catch (e) {
+      if (e instanceof NotFoundError) return false;
+      throw e;
+    }
+  }
+}
+
+export class Commands extends Processes {
   run(cmd: string, opts: CommandStartOpts & { background: true }): Promise<CommandHandle>;
   run(cmd: string, opts?: CommandStartOpts & { background?: false }): Promise<CommandResult>;
   run(cmd: string, opts?: CommandStartOpts): Promise<CommandHandle | CommandResult>;
   async run(cmd: string, opts: CommandStartOpts = {}): Promise<CommandHandle | CommandResult> {
-    // Only a spawned command can run without a limit.
-    if (opts.background || opts.stdin || opts.timeoutMs === 0) {
-      const p = await this.sbx.spawn(cmd, { cwd: opts.cwd, env: opts.envs, timeoutMs: opts.timeoutMs ?? (opts.background ? 0 : 60_000), interactive: opts.stdin });
-      const h = new CommandHandle(p, opts);
-      if (opts.background) {
-        // E2B starts delivering output to the callbacks at once.
-        if (opts.onStdout || opts.onStderr) void h.wait().catch(() => {});
-        return h;
-      }
-      return h.wait();
+    const { background, stdin, signal, timeoutMs = 60_000 } = opts;
+    cmd = asUser(cmd, opts.user, opts.shell, opts.cwd);
+    const cwd = otherUser(opts.user) ? undefined : opts.cwd;
+    // Only a spawned command can run without a limit, or be stopped before its end.
+    if (!background && !stdin && timeoutMs && !opts.onStdout && !opts.onStderr && !signal) {
+      return commandResult(await this.sbx.exec(cmd, { cwd, env: opts.envs, timeoutMs }), timeoutMs);
     }
-    const e = await this.sbx.exec(cmd, {
-      cwd: opts.cwd,
-      env: opts.envs,
-      timeoutMs: opts.timeoutMs ?? 60_000,
-      onStdout: opts.onStdout ? (d) => void opts.onStdout!(d) : undefined,
-      onStderr: opts.onStderr ? (d) => void opts.onStderr!(d) : undefined,
+    signal?.throwIfAborted();
+    const p = await this.sbx.spawn(cmd, { cwd, env: opts.envs, timeoutMs, interactive: stdin });
+    const h = new CommandHandle(p, { ...opts, timeoutMs });
+    if (background) return h;
+    if (!signal) return h.wait();
+    return new Promise((resolve, reject) => {
+      const stop = () => {
+        reject(signal.reason);
+        void h.disconnect();
+        h.kill().catch(() => {});
+      };
+      signal.addEventListener("abort", stop, { once: true });
+      if (signal.aborted) stop();
+      h.wait()
+        .then(resolve, reject)
+        .finally(() => signal.removeEventListener("abort", stop));
     });
-    return check(toResult(e));
   }
 
-  /** Reattach to a background command by its pid (our execution id). */
-  async connect(pid: string, opts: Pick<CommandStartOpts, "onStdout" | "onStderr"> = {}): Promise<CommandHandle> {
-    const h = new CommandHandle(await this.sbx.process(pid), opts);
-    if (opts.onStdout || opts.onStderr) void h.wait().catch(() => {});
-    return h;
+  /** A command started earlier, by its pid. */
+  async connect(pid: string, opts: CommandConnectOpts = {}): Promise<CommandHandle> {
+    return new CommandHandle(await this.sbx.process(pid), { onStdout: opts.onStdout, onStderr: opts.onStderr });
   }
 
-  async kill(pid: string): Promise<boolean> {
-    await (await this.sbx.process(pid)).kill("KILL");
-    return true;
+  async sendStdin(pid: string, data: string | Uint8Array, _opts?: ConnectionOpts): Promise<void> {
+    await (await this.sbx.process(pid)).sendStdin(text(data));
   }
 
-  async sendStdin(pid: string, data: string): Promise<void> {
-    await (await this.sbx.process(pid)).sendStdin(data);
+  async closeStdin(pid: string, _opts?: ConnectionOpts): Promise<void> {
+    await (await this.sbx.process(pid)).closeStdin();
   }
 
-  /** Commands this sandbox has run, newest first. */
-  async list(): Promise<{ pid: string; cmd: string; status: string }[]> {
-    return (await this.sbx.executions()).map((e) => ({ pid: e.id, cmd: e.cmd, status: e.status }));
+  /** The commands running now. */
+  async list(_opts?: ConnectionOpts): Promise<ProcessInfo[]> {
+    return (await this.sbx.executions()).filter((e) => e.status === "running").map(processInfo);
   }
 }
 
-export interface EntryInfo {
-  name: string;
-  type: "file" | "dir";
-  path: string;
-  size: number;
-  modifiedTime?: Date;
+export interface PtyCreateOpts {
+  cols: number;
+  rows: number;
+  onData: (data: Uint8Array) => Maybe<unknown>;
+  user?: string;
+  envs?: Record<string, string>;
+  cwd?: string;
+  /** Accepted and not used: a terminal runs until it exits or you kill it. */
+  timeoutMs?: number;
+  requestTimeoutMs?: number;
 }
 
-const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+/** Terminals: sandbox.pty. */
+export class Pty extends Processes {
+  /** Opens a shell. */
+  async create(opts: PtyCreateOpts): Promise<CommandHandle> {
+    const cmd = otherUser(opts.user) ? asUser("exec bash -l", opts.user, undefined, opts.cwd) : undefined;
+    return new CommandHandle(await this.sbx.terminal({ cols: opts.cols, rows: opts.rows, cmd, cwd: cmd ? undefined : opts.cwd, env: opts.envs }), { onPty: opts.onData });
+  }
 
-class Filesystem {
+  async connect(pid: string, opts: Partial<Pick<PtyCreateOpts, "onData" | "timeoutMs" | "requestTimeoutMs">> = {}): Promise<CommandHandle> {
+    return new CommandHandle(await this.sbx.process(pid), { onPty: opts.onData });
+  }
+
+  async sendInput(pid: string, data: Uint8Array | string, _opts?: ConnectionOpts): Promise<void> {
+    await (await this.sbx.process(pid)).sendStdin(text(data));
+  }
+
+  async resize(pid: string, size: { cols: number; rows: number }, _opts?: ConnectionOpts): Promise<void> {
+    const p = await this.sbx.process(pid);
+    await new Terminal(p["client"], p.execution).resize(size.cols, size.rows);
+  }
+}
+
+// -- files --------------------------------------------------------------------
+
+export interface FilesystemRequestOpts extends ConnectionOpts {
+  /** "root" (or another user of the sandbox) does it with sudo. */
+  user?: string;
+}
+
+export interface WatchOpts extends FilesystemRequestOpts {
+  recursive?: boolean;
+  /** Default 60 s. 0 watches until stop(). */
+  timeoutMs?: number;
+  /** Called when the watching ends; with an error unless you stopped it. */
+  onExit?: (err?: Error) => Maybe<unknown>;
+}
+
+export type FileData = string | ArrayBuffer | Uint8Array | Blob | ReadableStream;
+
+/** What files.watchDir returns. */
+export class WatchHandle {
+  constructor(private end: () => Promise<void>) {}
+  stop(): Promise<void> {
+    return this.end();
+  }
+}
+
+export class Filesystem {
   constructor(private sbx: QrSandbox) {}
 
-  read(path: string, opts?: { format?: "text" }): Promise<string>;
-  read(path: string, opts: { format: "bytes" }): Promise<Uint8Array>;
-  read(path: string, opts: { format: "blob" }): Promise<Blob>;
-  async read(path: string, opts: { format?: "text" | "bytes" | "blob" } = {}): Promise<string | Uint8Array | Blob> {
-    const b = await this.sbx.files.read(path);
-    if (opts.format === "bytes") return b;
-    if (opts.format === "blob") return new Blob([b as Uint8Array<ArrayBuffer>]);
-    return new TextDecoder().decode(b);
+  private async run(cmd: string, o: FilesystemRequestOpts): Promise<OurExecution> {
+    const e = await within(this.sbx, o).exec(asUser(cmd, o.user));
+    if (e.exitCode == null && exitCodeOf(e)) throw new SandboxError(e.stderr?.trim() || "The command did not finish");
+    return e;
   }
 
-  write(path: string, data: string | ArrayBuffer | Uint8Array | Blob): Promise<EntryInfo>;
-  write(files: { path: string; data: string | ArrayBuffer | Uint8Array | Blob }[]): Promise<EntryInfo[]>;
-  async write(
-    a: string | { path: string; data: string | ArrayBuffer | Uint8Array | Blob }[],
-    data?: string | ArrayBuffer | Uint8Array | Blob,
-  ): Promise<EntryInfo | EntryInfo[]> {
-    const one = async (path: string, d: string | ArrayBuffer | Uint8Array | Blob): Promise<EntryInfo> => {
-      const body = d instanceof Blob ? new Uint8Array(await d.arrayBuffer()) : d;
-      const r = await this.sbx.files.write(path, body);
-      return { name: r.path.split("/").pop() ?? r.path, type: "file", path: r.path, size: r.bytes };
-    };
-    if (typeof a === "string") return one(a, data!);
-    const out: EntryInfo[] = [];
-    for (const f of a) out.push(await one(f.path, f.data));
+  /** Runs it and throws what it said when it failed. */
+  private async done(cmd: string, o: FilesystemRequestOpts): Promise<void> {
+    const e = await this.run(cmd, o);
+    if (e.exitCode) throw fileError(e.stderr, `exit code ${e.exitCode}`);
+  }
+
+  /**
+   * A file of ours in between, for a path only another user can reach. Not in /tmp: even root can't write to someone
+   * else's file there.
+   */
+  private async between<T>(use: (tmp: string) => Promise<T>): Promise<T> {
+    const tmp = `/home/sandbox/.qr/${crypto.randomUUID()}`;
+    try {
+      return await use(tmp);
+    } finally {
+      await this.sbx.files.remove(tmp).catch(() => {});
+    }
+  }
+
+  read(path: string, opts?: FilesystemRequestOpts & { format?: "text" }): Promise<string>;
+  read(path: string, opts: FilesystemRequestOpts & { format: "bytes" }): Promise<Uint8Array>;
+  read(path: string, opts: FilesystemRequestOpts & { format: "blob" }): Promise<Blob>;
+  read(path: string, opts: FilesystemRequestOpts & { format: "stream" }): Promise<ReadableStream<Uint8Array>>;
+  async read(path: string, opts: FilesystemRequestOpts & { format?: "text" | "bytes" | "blob" | "stream" } = {}): Promise<string | Uint8Array | Blob | ReadableStream<Uint8Array>> {
+    const { files } = within(this.sbx, opts);
+    const b = otherUser(opts.user)
+      ? await this.between(async (tmp) => {
+          await files.write(tmp, "");
+          await this.done(`cat -- ${q(path)} > ${tmp}`, opts);
+          return files.read(tmp);
+        })
+      : await files.read(path);
+    if (opts.format === "bytes") return b;
+    if (!opts.format || opts.format === "text") return new TextDecoder().decode(b);
+    const blob = new Blob([b as Uint8Array<ArrayBuffer>]);
+    return opts.format === "blob" ? blob : blob.stream();
+  }
+
+  /** Writes a file, making the folders it is in, or a list of them. */
+  write(path: string, data: FileData, opts?: FilesystemRequestOpts): Promise<WriteInfo>;
+  write(files: { path: string; data: FileData }[], opts?: FilesystemRequestOpts): Promise<WriteInfo[]>;
+  async write(a: string | { path: string; data: FileData }[], b?: FileData | FilesystemRequestOpts, c?: FilesystemRequestOpts): Promise<WriteInfo | WriteInfo[]> {
+    if (typeof a === "string") return this.writeOne(a, b as FileData, c);
+    const out: WriteInfo[] = [];
+    for (const f of a) out.push(await this.writeOne(f.path, f.data, b as FilesystemRequestOpts));
     return out;
   }
 
-  async list(path: string): Promise<EntryInfo[]> {
-    const r = await this.sbx.files.list(path);
-    return r.entries.map((e) => ({
-      name: e.name,
-      type: e.type === "dir" || e.type === "directory" ? "dir" : "file",
-      path: e.path,
-      size: e.size,
-      modifiedTime: e.modified ? new Date(e.modified) : undefined,
-    }));
+  writeFiles(files: { path: string; data: FileData }[], opts?: FilesystemRequestOpts): Promise<WriteInfo[]> {
+    return this.write(files, opts);
   }
 
-  async exists(path: string): Promise<boolean> {
-    return (await this.sbx.exec(`test -e ${q(path)}`)).exitCode === 0;
+  private async writeOne(path: string, data: FileData, opts: FilesystemRequestOpts = {}): Promise<WriteInfo> {
+    const { files } = within(this.sbx, opts);
+    const body = data instanceof Blob || data instanceof ReadableStream ? new Uint8Array(await new Response(data).arrayBuffer()) : data;
+    let r: { path: string; bytes: number };
+    if (otherUser(opts.user)) {
+      const full = pathFor(path, opts.user);
+      r = await this.between(async (tmp) => {
+        const { bytes } = await files.write(tmp, body);
+        await this.done(`mkdir -p -- ${q(full.slice(0, full.lastIndexOf("/")) || "/")} && cat ${tmp} > ${q(full)}`, opts);
+        return { path: full, bytes };
+      });
+    } else r = await files.write(path, body);
+    return { name: nameOf(r.path), type: "file", path: r.path, size: r.bytes };
   }
 
-  async makeDir(path: string): Promise<boolean> {
-    const existed = await this.exists(path);
-    if (!existed) await this.sbx.exec(`mkdir -p ${q(path)}`);
-    return !existed;
+  /** What is in a folder, and with depth in the folders inside it. */
+  async list(path: string, opts: FilesystemRequestOpts & { depth?: number } = {}): Promise<EntryInfo[]> {
+    const { depth = 1 } = opts;
+    if (depth < 1) throw new InvalidArgumentError("depth should be at least one");
+    const out: EntryInfo[] = [];
+    for (const e of (await within(this.sbx, opts).files.list(path)).entries) {
+      const found = entry(e);
+      out.push(found);
+      if (depth > 1 && found.type === "dir") out.push(...(await this.list(found.path, { ...opts, depth: depth - 1 })));
+    }
+    return out;
   }
 
-  async remove(path: string): Promise<void> {
-    await this.sbx.files.remove(path);
+  async exists(path: string, opts: FilesystemRequestOpts = {}): Promise<boolean> {
+    return (await this.run(`test -e ${q(path)}`, opts)).exitCode === 0;
   }
 
-  async rename(oldPath: string, newPath: string): Promise<EntryInfo> {
-    const e = await this.sbx.exec(`mv ${q(oldPath)} ${q(newPath)}`);
-    if (e.exitCode !== 0) throw new SandboxesError(400, "rename_failed", e.stderr || "rename failed");
-    return { name: newPath.split("/").pop() ?? newPath, type: "file", path: newPath, size: 0 };
+  /** One file or folder, with its owner and permissions. */
+  async getInfo(path: string, opts: FilesystemRequestOpts = {}): Promise<EntryInfo> {
+    return entryFromStat(path, await this.run(statCommand(path), opts));
+  }
+
+  /** Makes a folder and the ones it is in. false when it was there already. */
+  async makeDir(path: string, opts: FilesystemRequestOpts = {}): Promise<boolean> {
+    const e = await this.run(`[ ! -d ${q(path)} ] || exit 45; mkdir -p -- ${q(path)}`, opts);
+    if (e.exitCode !== 0 && e.exitCode !== 45) throw fileError(e.stderr, `could not make ${path}`);
+    return e.exitCode === 0;
+  }
+
+  /** Removes a file, or a folder with everything in it. */
+  async remove(path: string, opts: FilesystemRequestOpts = {}): Promise<void> {
+    if (otherUser(opts.user)) await this.done(`rm -rf -- ${q(path)}`, opts);
+    else await within(this.sbx, opts).files.remove(path);
+  }
+
+  async rename(oldPath: string, newPath: string, opts: FilesystemRequestOpts = {}): Promise<EntryInfo> {
+    await this.done(`mv -- ${q(oldPath)} ${q(newPath)}`, opts);
+    return this.getInfo(newPath, opts);
+  }
+
+  /**
+   * Calls onEvent for each change in a folder. It looks twice a second and needs Python in the sandbox. A rename is a
+   * remove and a create.
+   */
+  async watchDir(path: string, onEvent: (event: FilesystemEvent) => Maybe<unknown>, opts: WatchOpts = {}): Promise<WatchHandle> {
+    const proc = await this.sbx.spawn(asUser(watchCommand(path, !!opts.recursive), opts.user), { timeoutMs: opts.timeoutMs ?? 60_000 });
+    const lines = new WatchLines();
+    const early: FilesystemEvent[] = [];
+    while (!lines.ready) {
+      const c = await proc.read();
+      early.push(...lines.feed(c.stdout));
+      if (proc.done) throw fileError(c.stderr, "the folder could not be watched");
+    }
+    let stopped = false;
+    const follow = async () => {
+      for (const event of early) await onEvent(event);
+      for await (const { stream, data } of proc) {
+        if (stopped) return;
+        if (stream === "stdout") for (const event of lines.feed(data)) await onEvent(event);
+      }
+      if (!stopped) commandResult(await proc.wait(), opts.timeoutMs ?? 60_000);
+    };
+    follow()
+      .then(
+        () => opts.onExit?.(),
+        (e) => opts.onExit?.(stopped ? undefined : e),
+      )
+      .catch(() => {});
+    return new WatchHandle(async () => {
+      stopped = true;
+      await kill(proc);
+    });
   }
 }
 
-/** runCode()'s answer, shaped like @e2b/code-interpreter's Execution. */
-export class CodeExecution {
-  constructor(
-    public results: (CodeResult & { isMainResult: boolean })[],
-    public logs: { stdout: string[]; stderr: string[] },
-    public error?: { name: string; value: string; traceback: string },
-  ) {}
-  /** The main result's text, if any. */
-  get text(): string | undefined {
-    return this.results.find((r) => r.isMainResult)?.text;
-  }
+// -- the sandbox --------------------------------------------------------------
+
+export type SandboxConnectOpts = ConnectionOpts & {
+  /** The sandbox ends this long from now. Left out, its time stays as it is. */
+  timeoutMs?: number;
+};
+
+export interface RunCodeOpts {
+  /** "python" unless given. "javascript", "typescript" and "bash" run as a script. */
+  language?: string;
+  onStdout?: (o: OutputMessage) => Maybe<unknown>;
+  onStderr?: (o: OutputMessage) => Maybe<unknown>;
+  onResult?: (r: Result) => Maybe<unknown>;
+  onError?: (e: ExecutionError) => Maybe<unknown>;
+  envs?: Record<string, string>;
+  /** Default 300 s. 0 is the most there is: an hour. */
+  timeoutMs?: number;
+  requestTimeoutMs?: number;
 }
 
-function makeClient(o: ConnectionOpts = {}) {
-  return new Sandboxes({ apiKey: o.apiKey, baseUrl: o.domain });
-}
-
-function createBody(template: string | undefined, o: SandboxOpts): CreateOptions {
-  const t = template ?? o.template;
-  const ours: CreateOptions = {
-    timeoutSec: Math.max(10, Math.round((o.timeoutMs ?? 300_000) / 1000)),
-    env: o.envs,
-    metadata: o.metadata,
-    cpus: o.cpuCount,
-    memoryMb: o.memoryMB,
-    ...(o.allowInternetAccess === true ? { egress: { mode: "open" as const } } : o.allowInternetAccess === false ? { egress: { mode: "deny" as const } } : {}),
-  };
-  if (t?.startsWith("snap_")) ours.snapshotId = t;
-  else if (t === "minimal" || t === "base") ours.template = t;
-  return { ...ours, ...o.quietrobot };
-}
+type MetricsOpts = ConnectionOpts & { start?: Date; end?: Date };
+type SnapshotListOpts = ConnectionOpts & { sandboxId?: string; limit?: number };
 
 export class Sandbox {
+  /** What create() starts when it is given no template. */
+  protected static readonly defaultTemplate: string | undefined = undefined;
+
   readonly commands: Commands;
   readonly files: Filesystem;
-  /** For E2B code that reads sandbox.pty: our terminals are on sandbox.raw.terminal(). */
+  readonly pty: Pty;
+  /** Our own Sandbox, for everything E2B's doesn't have. */
   readonly raw: QrSandbox;
   private exposed = new Map<number, Promise<unknown>>();
 
@@ -328,6 +554,7 @@ export class Sandbox {
     this.raw = sbx;
     this.commands = new Commands(sbx);
     this.files = new Filesystem(sbx);
+    this.pty = new Pty(sbx);
   }
 
   get sandboxId(): string {
@@ -342,43 +569,163 @@ export class Sandbox {
   static async create<S extends typeof Sandbox>(this: S, opts?: SandboxOpts): Promise<InstanceType<S>>;
   static async create<S extends typeof Sandbox>(this: S, template: string, opts?: SandboxOpts): Promise<InstanceType<S>>;
   static async create<S extends typeof Sandbox>(this: S, a?: string | SandboxOpts, b?: SandboxOpts): Promise<InstanceType<S>> {
-    const template = typeof a === "string" ? a : undefined;
     const o = (typeof a === "string" ? b : a) ?? {};
-    const sbx = await makeClient(o).create(createBody(template, o));
-    return new this(sbx) as InstanceType<S>;
+    const body = createOptions((typeof a === "string" ? a : o.template) ?? this.defaultTemplate, o);
+    const client = connectClient(o);
+    const { info } = await client.within(o).create(body);
+    const sbx = new this(new QrSandbox(client, info)) as InstanceType<S>;
+    await sbx.started(o);
+    return sbx;
   }
 
-  static async connect<S extends typeof Sandbox>(this: S, sandboxId: string, opts: ConnectionOpts = {}): Promise<InstanceType<S>> {
-    const sbx = await makeClient(opts).get(sandboxId);
-    if (sbx.info.status === "paused") await sbx.resume();
-    return new this(sbx) as InstanceType<S>;
+  /** What a new sandbox needs before create() returns it. */
+  protected async started(_opts: SandboxOpts): Promise<void> {}
+
+  /** Same as create(), under E2B's older name. autoPause is how ours work unless lifecycle says otherwise. */
+  static async betaCreate<S extends typeof Sandbox>(this: S, a?: string | (SandboxOpts & { autoPause?: boolean }), b?: SandboxOpts & { autoPause?: boolean }): Promise<InstanceType<S>> {
+    return typeof a === "string" ? this.create(a, b) : this.create(a);
+  }
+
+  private static async open<S extends typeof Sandbox>(this: S, sandboxId: string, opts: ConnectionOpts = {}): Promise<InstanceType<S>> {
+    const client = connectClient(opts);
+    return new this(new QrSandbox(client, (await client.within(opts).get(sandboxId)).info)) as InstanceType<S>;
+  }
+
+  /** The sandbox, running: a paused one is resumed. Throws SandboxNotFoundError for one that ended. */
+  static async connect<S extends typeof Sandbox>(this: S, sandboxId: string, opts: SandboxConnectOpts = {}): Promise<InstanceType<S>> {
+    return (await this.open(sandboxId, opts)).connect(opts);
+  }
+
+  /** Same as connect(), under E2B's older name. */
+  static async resume<S extends typeof Sandbox>(this: S, sandboxId: string, opts: SandboxConnectOpts = {}): Promise<InstanceType<S>> {
+    return this.connect(sandboxId, opts);
+  }
+
+  async connect(opts: SandboxConnectOpts = {}): Promise<this> {
+    const { status } = await this.raw.refresh();
+    if (status === "stopped" || status === "error") throw new SandboxNotFoundError(`Sandbox ${this.sandboxId} was not found: it is ${status === "stopped" ? "stopped" : "in an error state"}`);
+    if (status !== "running" && status !== "starting") await this.raw.resume();
+    if (opts.timeoutMs !== undefined) await this.setTimeout(opts.timeoutMs);
+    return this;
+  }
+
+  /** The running and paused sandboxes, newest first. Read it page by page, or await it for all of them. */
+  static list(opts: SandboxListOpts = {}): SandboxPaginator {
+    return new SandboxPaginator(async () => {
+      const client = connectClient(opts).within(opts);
+      return (await client.list(listFilters(opts.query))).map((s) => sandboxInfo(s, client.previewDomain));
+    }, opts.limit);
   }
 
   static async kill(sandboxId: string, opts: ConnectionOpts = {}): Promise<boolean> {
     try {
-      await (await makeClient(opts).get(sandboxId)).destroy();
+      return await (await this.open(sandboxId, opts)).kill();
+    } catch (e) {
+      if (e instanceof SandboxNotFoundError) return false;
+      throw e;
+    }
+  }
+
+  /** Ends the sandbox. false when there is none. */
+  async kill(_opts?: ConnectionOpts): Promise<boolean> {
+    try {
+      await this.raw.destroy();
       return true;
     } catch (e) {
-      if (e instanceof SandboxesError && e.status === 404) return false;
+      if (e instanceof SandboxNotFoundError) return false;
       throw e;
     }
   }
 
   static async setTimeout(sandboxId: string, timeoutMs: number, opts: ConnectionOpts = {}): Promise<void> {
-    await (await makeClient(opts).get(sandboxId)).setTimeout(Math.round(timeoutMs / 1000));
+    await (await this.open(sandboxId, opts)).setTimeout(timeoutMs);
   }
 
-  static async list(opts: ConnectionOpts = {}): Promise<{ sandboxId: string; templateId: string; name?: string; metadata: Record<string, string>; startedAt: Date; endAt: Date; state: string }[]> {
-    const rows = await makeClient(opts).list();
-    return rows.map((s: SandboxInfo) => ({
-      sandboxId: s.id,
-      templateId: s.template,
-      name: s.name ?? undefined,
-      metadata: s.metadata,
-      startedAt: new Date(s.startedAt ?? s.createdAt),
-      endAt: new Date(s.deadlineAt),
-      state: s.status,
-    }));
+  /** The sandbox ends this many milliseconds from now. */
+  async setTimeout(timeoutMs: number, _opts?: ConnectionOpts): Promise<void> {
+    await this.raw.setTimeout(seconds(timeoutMs));
+  }
+
+  static async getInfo(sandboxId: string, opts: ConnectionOpts = {}): Promise<SandboxInfo> {
+    return (await this.open(sandboxId, opts)).getInfo();
+  }
+
+  /** Its template, times, size and state. */
+  async getInfo(_opts?: ConnectionOpts): Promise<SandboxInfo> {
+    return sandboxInfo(await this.raw.refresh(), this.sandboxDomain);
+  }
+
+  async isRunning(_opts?: ConnectionOpts): Promise<boolean> {
+    return (await this.raw.refresh()).status === "running";
+  }
+
+  static async getMetrics(sandboxId: string, opts: MetricsOpts = {}): Promise<SandboxMetrics[]> {
+    return (await this.open(sandboxId, opts)).getMetrics(opts);
+  }
+
+  /** CPU, memory and disk over time. */
+  async getMetrics({ start, end }: MetricsOpts = {}): Promise<SandboxMetrics[]> {
+    const rows = sandboxMetrics(await this.raw.metrics(start ? 168 : undefined), this.raw.info.diskGb);
+    return rows.filter((m) => (!start || m.timestamp >= start) && (!end || m.timestamp <= end));
+  }
+
+  static async pause(sandboxId: string, opts: ConnectionOpts = {}): Promise<boolean> {
+    return (await this.open(sandboxId, opts)).pause();
+  }
+
+  /** Pauses it, keeping memory, files and processes. false when it was paused already. Resume with connect(). */
+  async pause(_opts?: ConnectionOpts): Promise<boolean> {
+    if (sandboxState((await this.raw.refresh()).status) === "paused") return false;
+    await this.raw.pause();
+    return true;
+  }
+
+  static betaPause(sandboxId: string, opts: ConnectionOpts = {}): Promise<boolean> {
+    return this.pause(sandboxId, opts);
+  }
+
+  /** Same as pause(), under E2B's older name. */
+  betaPause(): Promise<boolean> {
+    return this.pause();
+  }
+
+  static async createSnapshot(sandboxId: string, opts: ConnectionOpts & { name?: string } = {}): Promise<SnapshotInfo> {
+    return (await this.open(sandboxId, opts)).createSnapshot(opts);
+  }
+
+  /** Saves the files as they are now. Sandbox.create(snapshot.snapshotId) starts from them. */
+  async createSnapshot(opts: ConnectionOpts & { name?: string } = {}): Promise<SnapshotInfo> {
+    return snapshotInfo(await this.raw.snapshot(opts.name));
+  }
+
+  static listSnapshots(opts: SnapshotListOpts = {}): SnapshotPaginator {
+    return snapshots(() => connectClient(opts).within(opts), opts);
+  }
+
+  /** This sandbox's snapshots. */
+  listSnapshots(opts: Omit<SnapshotListOpts, "sandboxId"> = {}): SnapshotPaginator {
+    return snapshots(() => clientOf(this.raw), { ...opts, sandboxId: this.sandboxId });
+  }
+
+  /** false when there is none. */
+  static async deleteSnapshot(snapshotId: string, opts: ConnectionOpts = {}): Promise<boolean> {
+    try {
+      await connectClient(opts).within(opts).deleteSnapshot(snapshotId);
+      return true;
+    } catch (e) {
+      if (e instanceof NotFoundError) return false;
+      throw e;
+    }
+  }
+
+  static async updateNetwork(sandboxId: string, network: SandboxNetworkUpdate, opts: ConnectionOpts = {}): Promise<void> {
+    await (await this.open(sandboxId, opts)).updateNetwork(network);
+  }
+
+  /** Changes which hosts it can reach: allowOut, denyOut and allowInternetAccess. */
+  async updateNetwork(network: SandboxNetworkUpdate, _opts?: ConnectionOpts): Promise<void> {
+    const { mode, allow = [], deny = [] } = egress(undefined, network) ?? { mode: "open" as const };
+    await this.raw.setEgress({ mode, allow, deny });
   }
 
   /**
@@ -398,55 +745,33 @@ export class Sandbox {
     return p;
   }
 
-  async setTimeout(timeoutMs: number): Promise<void> {
-    await this.raw.setTimeout(Math.max(10, Math.round(timeoutMs / 1000)));
-  }
-
-  async isRunning(): Promise<boolean> {
-    return (await this.raw.refresh()).status === "running";
-  }
-
-  async getInfo() {
-    const s = await this.raw.refresh();
-    return { sandboxId: s.id, templateId: s.template, name: s.name ?? undefined, metadata: s.metadata, startedAt: new Date(s.startedAt ?? s.createdAt), endAt: new Date(s.deadlineAt), state: s.status };
-  }
-
-  /** Pauses (memory, files and processes kept). Resume with Sandbox.connect(id). */
-  async pause(): Promise<boolean> {
-    await this.raw.pause();
-    return true;
-  }
-
-  /** Same as pause(), under E2B's older name. */
-  betaPause(): Promise<boolean> {
-    return this.pause();
-  }
-
-  async kill(): Promise<boolean> {
-    await this.raw.destroy();
-    return true;
-  }
-
   /**
-   * Runs Python in a kernel that keeps variables between calls, like
-   * @e2b/code-interpreter. Only Python is supported.
+   * Runs Python in a kernel that keeps variables between calls, like a notebook.
+   *
+   * language "javascript", "typescript" or "bash" runs the code as a script instead: nothing is kept between calls,
+   * and only what it prints comes back. A cell that runs past timeoutMs throws TimeoutError. The callbacks are called
+   * once the cell has ended.
    */
-  async runCode(
-    code: string,
-    opts: { language?: string; onStdout?: (o: { line: string }) => void; onStderr?: (o: { line: string }) => void; onResult?: (r: CodeResult) => void; onError?: (e: { name: string; value: string; traceback: string }) => void; envs?: Record<string, string>; timeoutMs?: number } = {},
-  ): Promise<CodeExecution> {
-    if (opts.language && !/^py(thon)?3?$/i.test(opts.language)) throw new SandboxesError(400, "unsupported_language", `runCode supports Python only, not ${opts.language}`);
-    const r = await this.raw.runCode(code, { env: opts.envs, timeoutMs: opts.timeoutMs });
-    const lines = (s: string) => (s ? s.split(/(?<=\n)/) : []);
-    const stdout = lines(r.stdout);
-    const stderr = lines(r.stderr);
-    stdout.forEach((line) => opts.onStdout?.({ line }));
-    stderr.forEach((line) => opts.onStderr?.({ line }));
-    const results = r.results.map((x, i) => ({ ...x, isMainResult: i === 0 && x.text !== "<Figure>" }));
-    results.forEach((x) => opts.onResult?.(x));
-    if (r.error) opts.onError?.(r.error);
-    return new CodeExecution(results, { stdout, stderr }, r.error ?? undefined);
+  async runCode(code: string, opts: RunCodeOpts & { context?: unknown } = {}): Promise<Execution> {
+    if (opts.context) throw new InvalidArgumentError("Code contexts aren't supported here: each sandbox has one Python kernel");
+    const timeoutMs = opts.timeoutMs === undefined ? 300_000 : opts.timeoutMs || 3_600_000;
+    const script = scriptCommand(opts.language);
+    const x = script
+      ? scriptExecution(await this.raw.exec(script, { stdin: code, env: opts.envs, timeoutMs }), timeoutMs)
+      : cellExecution(await this.raw.runCode(code, { env: opts.envs, timeoutMs }), timeoutMs);
+    for (const line of x.logs.stdout) await opts.onStdout?.(new OutputMessage(line));
+    for (const line of x.logs.stderr) await opts.onStderr?.(new OutputMessage(line, undefined, true));
+    for (const r of x.results) await opts.onResult?.(r);
+    if (x.error) await opts.onError?.(x.error);
+    return x;
   }
+}
+
+function snapshots(client: () => ClientType, opts: SnapshotListOpts): SnapshotPaginator {
+  return new SnapshotPaginator(async () => {
+    const rows = await client().snapshots();
+    return rows.filter((s) => !opts.sandboxId || s.sourceSandboxId === opts.sandboxId).map(snapshotInfo);
+  }, opts.limit);
 }
 
 export default Sandbox;

@@ -23,11 +23,19 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "default": "./dist/index.js"
     },
     "./e2b": {
       "types": "./dist/e2b.d.ts",
-      "import": "./dist/e2b.js"
+      "default": "./dist/e2b.js"
+    },
+    "./e2b-code-interpreter": {
+      "types": "./dist/e2b-code-interpreter.d.ts",
+      "default": "./dist/e2b-code-interpreter.js"
+    },
+    "./e2b-desktop": {
+      "types": "./dist/e2b-desktop.d.ts",
+      "default": "./dist/e2b-desktop.js"
     }
   },
   "files": [

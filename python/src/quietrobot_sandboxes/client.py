@@ -29,7 +29,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable, Dict, List, Optional, Union
 
-from . import _credentials, _tls
+from . import _credentials, _threads, _tls
 
 # The hosted service. Change it with scripts/set-sdk-base-url.sh so both SDKs
 # stay in step.
@@ -38,7 +38,7 @@ DEFAULT_BASE_URL = "https://api.quietrobot.ai"
 # Where preview URLs live until an API answer says otherwise.
 DEFAULT_PREVIEW_DOMAIN = "quietrobot.dev"
 
-_KERNEL = "~/.qr/kernel3.py"
+_KERNEL = "~/.qr/kernel4.py"
 _NO_KERNEL = "QR_NO_KERNEL"
 
 # A kept-alive connection idle for longer than this is replaced rather than
@@ -162,6 +162,7 @@ class Wallet:
             raise RuntimeError('No QR_WALLET_URL: start this sandbox with wallets=["<NAME>"] to use a wallet from inside it')
 
         def request(method: str, path: str, body: Any = None) -> Any:
+            _threads.check_cancelled()
             data = None if body is None else json.dumps(body).encode()
             req = urllib.request.Request(base + path, data=data, method=method)
             if data is not None:
@@ -225,6 +226,7 @@ class Channels:
             raise RuntimeError('No QR_CHANNELS_URL: start this sandbox with channels=["<name>"] to use channels from inside it')
 
         def request(method: str, path: str, body: Any = None) -> Any:
+            _threads.check_cancelled()
             data = None if body is None else json.dumps(body).encode()
             req = urllib.request.Request(base + path, data=data, method=method)
             if data is not None:
@@ -1105,6 +1107,7 @@ class Sandboxes:
         idempotency_key is sent as the Idempotency-Key header."""
         from . import __version__
 
+        _threads.check_cancelled()
         headers = {"Authorization": f"Bearer {self.api_key}", "User-Agent": f"quietrobot-sandboxes-python/{__version__}"}
         if idempotency_key:
             headers["Idempotency-Key"] = idempotency_key
@@ -2165,10 +2168,10 @@ class Sandbox:
         a notebook. The code is part of the command, so policy rules and the
         audit log see every cell.
 
-        Returns {"stdout", "stderr", "results": [{"text", "html"?, "png"?}],
+        Returns {"stdout", "stderr", "results": [{"text", "html"?, "png"?, "main"?}],
         "error": {"name", "value", "traceback"} | None, "execution"}. results
-        holds the last expression's value, then any matplotlib figures as
-        base64 PNG.
+        holds what display() was given, the last expression's value ("main" is
+        True), then any matplotlib figures as base64 PNG.
 
         A cell that runs past timeout_ms is stopped and its error is a
         TimeoutError; variables set before it are kept. When Python itself ends

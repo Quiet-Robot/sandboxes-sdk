@@ -616,13 +616,20 @@ export interface CodeResult {
   html?: string;
   /** Base64 PNG: a figure, or a value with _repr_png_. */
   png?: string;
+  /** Base64 JPEG, for a value with _repr_jpeg_. */
+  jpeg?: string;
+  svg?: string;
+  markdown?: string;
+  latex?: string;
   json?: unknown;
+  /** This is the value of the cell's last expression. The others were shown with display() or are figures. */
+  main?: boolean;
 }
 
 export interface CodeRun {
   stdout: string;
   stderr: string;
-  /** The cell's last expression, then any matplotlib figures. */
+  /** What display() was given, the cell's last expression (main), then any matplotlib figures. */
   results: CodeResult[];
   error: { name: string; value: string; traceback: string } | null;
   /** The command the cell ran as. */
@@ -2174,6 +2181,11 @@ export class Sandboxes {
     this.f = opts.fetch ?? fetch;
   }
 
+  /** @internal Ends a request early. The E2B layer's time limits use it. */
+  requestSignal(): AbortSignal | undefined {
+    return undefined;
+  }
+
   /** @internal */
   async request<T>(method: string, path: string, body?: unknown, raw = false, contentType?: string, headers?: Record<string, string>): Promise<T> {
     const isBytes = body instanceof Uint8Array || body instanceof ArrayBuffer || typeof body === "string";
@@ -2186,6 +2198,7 @@ export class Sandboxes {
         ...(contentType ? { "Content-Type": contentType } : body !== undefined && !isBytes ? { "Content-Type": "application/json" } : {}),
       },
       body: body === undefined ? undefined : isBytes ? (body as BodyInit) : JSON.stringify(body),
+      signal: this.requestSignal(),
     });
     if (!res.ok) {
       const j = (await res.json().catch(() => null)) as { error?: { code: string; message: string } } | null;
@@ -3016,7 +3029,7 @@ export class Terminal extends Process {
   }
 }
 
-const KERNEL = "~/.qr/kernel3.py";
+const KERNEL = "~/.qr/kernel4.py";
 const NO_KERNEL = "QR_NO_KERNEL";
 
 /** The code editor's link (Sandbox.openEditor). */

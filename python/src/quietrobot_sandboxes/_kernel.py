@@ -11,8 +11,15 @@ The first call starts a server process that keeps the variables between
 cells, so a notebook-style session works the way Jupyter does. The code is in
 the command itself, so the sandbox's policy and audit log see every cell.
 
+A cell is Python, plus what notebooks add to it: `!command`, `x = !command`,
+%pip and a few other magics, `await` outside a function, display(), and code
+indented as a whole.
+
 Each cell answers one JSON line on stdout:
-    {"stdout", "stderr", "results": [{"text", "html", "png", "json"}], "error": {"name", "value", "traceback"} | null}
+    {"stdout", "stderr", "results": [{"text", "html", "png", ..., "main"}], "error": {"name", "value", "traceback"} | null}
+
+"main": true marks the value of the cell's last expression. The other results
+were shown with display() or are matplotlib figures.
 
 A command's output is kept up to 64 KB, so a longer answer (a chart, a long
 print) goes to a file and the line is {"file": path}; the SDK reads it from
@@ -26,28 +33,32 @@ This file must run on any Python 3.8+, with only the standard library.
 """
 
 import ast
+import asyncio
 import base64
 import contextlib
 import fcntl
 import glob
+import inspect
 import io
 import json
 import os
+import re
 import select
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
 
 DIR = os.path.join(os.path.expanduser("~"), ".qr")
-SOCK = os.path.join(DIR, "kernel3.sock")
+SOCK = os.path.join(DIR, "kernel4.sock")
 LOG = os.path.join(DIR, "kernel.log")
 # There while a kernel holds variables, with its process id. Found by a kernel
 # that is starting, it means the one before ended without being asked to.
-PID = os.path.join(DIR, "kernel3.pid")
+PID = os.path.join(DIR, "kernel4.pid")
 REPLY = os.path.join(DIR, "reply-")
 
 INLINE_MAX = 60_000  # bytes of an answer printed as it is; under the 64 KB kept of a command's output
@@ -57,6 +68,27 @@ REPLY_MAX = 45_000_000  # bytes of one answer; a file read takes up to 50 MB
 REPLY_KEEP = 600  # seconds an answer's file is kept
 AGAIN_AFTER = 2  # seconds until a cell that ignored the first interrupt gets another
 GIVE_UP_AFTER = 5  # and until the kernel ends with it
+
+# What a value can show itself as, and the key it goes under.
+FORMATS = (
+    ("_repr_html_", "html"),
+    ("_repr_markdown_", "markdown"),
+    ("_repr_svg_", "svg"),
+    ("_repr_png_", "png"),
+    ("_repr_jpeg_", "jpeg"),
+    ("_repr_latex_", "latex"),
+    ("_repr_json_", "json"),
+)
+MIMES = {
+    "text/plain": "text",
+    "text/html": "html",
+    "text/markdown": "markdown",
+    "image/svg+xml": "svg",
+    "image/png": "png",
+    "image/jpeg": "jpeg",
+    "text/latex": "latex",
+    "application/json": "json",
+}
 
 LOST = "Python was restarted, so variables from earlier cells are gone.\n"
 
@@ -82,22 +114,37 @@ def _is_json(value):
 def _rich(value):
     """What a notebook would show for the cell's last expression."""
     out = {"text": repr(value)}
-    for attr, key in (("_repr_html_", "html"), ("_repr_png_", "png"), ("_repr_json_", "json")):
+    bundle = _bundle(value)
+    for attr, key in FORMATS:
         fn = getattr(value, attr, None)
-        if callable(fn):
+        if callable(fn) or key in bundle:
             try:
-                v = fn()
+                v = bundle[key] if key in bundle else fn()
             except Exception:
                 continue
             if isinstance(v, tuple) and v:
                 v = v[0]  # (data, metadata), as IPython allows
-            if key == "png" and isinstance(v, bytes):
+            if key in ("png", "jpeg") and isinstance(v, bytes):
                 v = base64.b64encode(v).decode()
             if v is None or (key != "json" and not isinstance(v, str)):
                 continue
             if _is_json(v):
                 out[key] = v
     return out
+
+
+def _bundle(value):
+    """What _repr_mimebundle_ gives (plotly, altair), by our keys."""
+    fn = getattr(value, "_repr_mimebundle_", None)
+    if not callable(fn) or isinstance(value, type):
+        return {}
+    try:
+        data = fn()
+        if isinstance(data, tuple):
+            data = data[0]
+        return {MIMES[k]: v for k, v in data.items() if k in MIMES and k != "text/plain"}
+    except Exception:
+        return {}
 
 
 def _message(e):
@@ -125,9 +172,99 @@ def _figures():
     return out
 
 
+ASSIGNED = re.compile(r"^(\s*)([^=!%()]+?)\s*=\s*([!%])(?!=)(.*)$", re.S)
+IGNORED_MAGICS = ("matplotlib", "load_ext", "reload_ext", "autoreload", "config", "autosave", "precision")
+
+
+def _parse(code):
+    """The cell's syntax tree. Only what isn't Python as it stands is read as a notebook would: the indent
+    all of it shares is dropped, and a line that starts with ! or % becomes a call. Valid Python never changes."""
+    lines = code.split("\n")
+    first = next((line for line in lines if line.strip()), "")
+    if first.startswith("%%"):
+        at = lines.index(first)
+        lines = lines[:at] + ["__qr_cell_magic__(%r, %r)" % (first[2:].strip(), "\n".join(lines[at + 1 :]))]
+    dedented = False
+    while True:
+        try:
+            return ast.parse("\n".join(lines), "<cell>", "exec")
+        except IndentationError:
+            indent = first[: len(first) - len(first.lstrip())]
+            if dedented or not indent:
+                raise
+            dedented = True
+            lines = [line[len(indent) :] if line.startswith(indent) else line for line in lines]
+        except SyntaxError as e:
+            at = (e.lineno or 0) - 1
+            if not 0 <= at < len(lines) or not _call_for(lines, at):
+                raise
+
+
+def _call_for(lines, at):
+    """Turns the ! or % line `at`, with the lines a backslash carries it on to, into a call. False: it isn't one."""
+    end = at
+    while lines[end].endswith("\\") and end + 1 < len(lines):
+        end += 1
+    # Continued lines are joined, and left empty so that later line numbers hold.
+    text = " ".join([line[:-1].strip(" ") if line.endswith("\\") else line.strip(" ") for line in lines[at : end + 1]])
+    line = lines[at]
+    indent = line[: len(line) - len(line.lstrip())]
+    assigned = ASSIGNED.match(indent + text.lstrip())
+    if text.lstrip()[:1] in ("!", "%"):
+        kind, rest, target = text.lstrip()[0], text.lstrip()[1:], ""
+    elif assigned:
+        kind, rest, target = assigned.group(3), assigned.group(4), assigned.group(2) + " = "
+    else:
+        return False
+    name = "__qr_shell__" if kind == "!" else "__qr_magic__"
+    lines[at : end + 1] = ["%s%s%s(%r, %r)" % (indent, target, name, rest.lstrip("!").strip(), bool(target))] + [""] * (end - at)
+    return True
+
+
+def _around_magics(body):
+    """The statements in parts, each %magic a part of its own: it may await (%time await f()), which it can't do
+    inside a part that is running on the event loop."""
+    parts = [[]]
+    for statement in body:
+        call = getattr(statement, "value", None)
+        if isinstance(call, ast.Call) and getattr(call.func, "id", "") == "__qr_magic__":
+            parts += [[statement], []]
+        else:
+            parts[-1].append(statement)
+    return [part for part in parts if part]
+
+
+class _Fds:
+    """What a cell's child processes and native code write to the file descriptors 1 and 2 (os.system, C libraries).
+    With no room on the disk for it, that goes to the kernel's log."""
+
+    def __enter__(self):
+        self.held = []
+        self.text = ["", ""]
+        with contextlib.suppress(OSError):
+            for fd in (1, 2):
+                f = tempfile.TemporaryFile()
+                self.held.append((fd, f, os.dup(fd)))
+                os.dup2(f.fileno(), fd)
+        return self
+
+    def __exit__(self, *_):
+        for fd, f, old in self.held:
+            os.dup2(old, fd)
+            os.close(old)
+            # pread: a process the cell left running shares the file's position.
+            self.text[fd - 1] = os.pread(f.fileno(), STREAM_MAX, 0).decode("utf-8", "replace")
+            f.close()
+
+
 class Kernel:
     def __init__(self, lost=False):
         self.globals = {"__name__": "__main__"}
+        self.shown = []  # what display() was given in this cell
+        self.loop = None  # for cells that await
+        for name, fn in (("shell", self.shell), ("magic", self.magic), ("cell_magic", self.cell_magic)):
+            self.globals["__qr_%s__" % name] = fn
+        self.globals["display"] = self.display
         self.lost = lost
         self.busy = False  # code of the user's is running, so an interrupt is for it
         self.conn = None  # the client whose cell is running
@@ -142,19 +279,19 @@ class Kernel:
         if self.lost:
             stderr.write(LOST)
             self.lost = False
-        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        self.shown = results
+        fds = _Fds()
+        with fds, contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             try:
                 self.busy = True
-                tree = ast.parse(code, "<cell>", "exec")
-                last = None
-                if tree.body and isinstance(tree.body[-1], ast.Expr):
-                    last = ast.Expression(tree.body.pop().value)
-                exec(compile(tree, "<cell>", "exec"), self.globals)
-                if last is not None:
-                    value = eval(compile(last, "<cell>", "eval"), self.globals)
-                    if value is not None:
-                        self.globals["_"] = value
-                        results.append(_rich(value))
+                tree = _parse(code)
+                if "IPython" in code:
+                    self.take_display()
+                value = self.value_of(tree)
+                if value is not None:
+                    self.globals["_"] = value
+                    if not code.rstrip().endswith(";"):
+                        results.append(dict(_rich(value), main=True))
                 self.busy = False
             except BaseException as e:  # a cell may raise anything, SystemExit included
                 self.busy = False
@@ -164,7 +301,127 @@ class Kernel:
                     "traceback": "".join(traceback.format_exception(type(e), e, e.__traceback__)),
                 }
             results.extend(_figures())
+        stdout.write(fds.text[0])
+        stderr.write(fds.text[1])
         return {"stdout": _cut(stdout), "stderr": _cut(stderr), "results": results, "error": error}
+
+    def value_of(self, tree):
+        """Runs the tree. The value of its last expression, or None when it ends in something else."""
+        last = None
+        if tree.body and isinstance(tree.body[-1], ast.Expr):
+            last = ast.Expression(tree.body.pop().value)
+        for part in _around_magics(tree.body):
+            self.execute(ast.Module(part, []), "exec")
+        return None if last is None else self.execute(last, "eval")
+
+    def execute(self, tree, mode):
+        """Runs the tree, on an event loop when it awaits outside a function."""
+        code = compile(tree, "<cell>", mode, flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
+        if not code.co_flags & inspect.CO_COROUTINE:
+            return eval(code, self.globals)
+        if self.loop is None or self.loop.is_closed():
+            self.loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(self.loop)
+        task = self.loop.create_task(eval(code, self.globals))
+        try:
+            return self.loop.run_until_complete(task)
+        except BaseException:
+            if not task.done():  # interrupted: the cell's own code must not go on in the next cell
+                task.cancel()
+                with contextlib.suppress(BaseException):
+                    self.loop.run_until_complete(task)
+            raise
+
+    def display(self, *values, **_):
+        for value in values:
+            self.shown.append(_rich(value))
+
+    def take_display(self):
+        """Has IPython's display() add to the cell's results. Without a notebook it only prints."""
+        try:
+            import IPython.display
+            from IPython.core import display_functions
+        except Exception:
+            return
+        IPython.display.display = display_functions.display = self.display
+
+    # -- notebook commands -----------------------------------------------
+
+    def fill(self, text):
+        """{expression} and $name in a ! line are the cell's values, where they are there; the rest is the shell's."""
+
+        def braces(m):
+            try:
+                value = eval(m.group(1), self.globals)
+            except Exception:
+                return m.group(0)
+            return m.group(0) if callable(value) else str(value)  # {print} is awk's
+
+        text = re.sub(r"(?<![${])\{([^{}]+)\}", braces, text)
+        return re.sub(r"(?<![$\\])\$([A-Za-z_]\w*)", lambda m: str(self.globals[m.group(1)]) if m.group(1) in self.globals else m.group(0), text)
+
+    def shell(self, command, keep=False, fill=True):
+        """!command: its output is the cell's, as it comes. x = !command gives its lines instead."""
+        p = subprocess.Popen(
+            ["/bin/bash" if os.path.exists("/bin/bash") else "/bin/sh", "-c", self.fill(command) if fill else command],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            preexec_fn=os.setpgrp,
+        )
+        out = []
+        try:
+            for line in io.TextIOWrapper(p.stdout, "utf-8", "replace", newline=""):
+                out.append(line) if keep else sys.stdout.write(line)
+            self.globals["_exit_code"] = p.wait()
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+            raise
+        return "".join(out).splitlines() if keep else None
+
+    def magic(self, line, keep=False):
+        name, _, rest = line.partition(" ")
+        rest = rest.strip()
+        if name in ("pip", "conda", "uv"):
+            return self.shell((sys.executable + " -m pip " if name == "pip" else name + " ") + rest, keep)
+        if name in ("sx", "system"):
+            return self.shell(rest, True)
+        if name == "cd":
+            os.chdir(os.path.expanduser(self.fill(rest) or "~"))
+        elif name == "pwd":
+            return os.getcwd()
+        elif name in ("env", "set_env") and rest:
+            key, eq, value = rest.partition("=") if "=" in rest else rest.partition(" ")
+            if not eq:
+                return os.environ.get(key)
+            os.environ[key.strip()] = self.fill(value.strip())
+        elif name in ("time", "timeit"):
+            start = time.perf_counter()
+            value = self.value_of(ast.parse(rest, "<cell>", "exec"))
+            print("Wall time: %.3g s" % (time.perf_counter() - start))
+            return value if name == "time" else None  # %timeit shows only the time, as in Jupyter
+        elif name == "run":
+            return self.shell("%s %s" % (sys.executable, rest), keep)
+        elif name not in IGNORED_MAGICS:
+            raise ValueError("%%%s isn't supported here. Use Python, or !command for the shell." % name)
+
+    def cell_magic(self, line, body):
+        name, _, rest = line.partition(" ")
+        if name in ("bash", "sh"):
+            self.shell(body, fill=False)
+        elif name == "writefile":
+            with open(os.path.expanduser(rest.replace("-a", "", 1).strip()), "a" if rest.startswith("-a") else "w") as f:
+                f.write(body if body.endswith("\n") else body + "\n")
+        elif name in ("time", "timeit", "capture"):
+            start = time.perf_counter()
+            value = self.value_of(_parse(body))
+            if name != "capture":
+                print("Wall time: %.3g s" % (time.perf_counter() - start))
+            return value if name == "time" else None
+        else:
+            raise ValueError("%%%%%s isn't supported here" % name)
 
 
 def _cut(stream):
@@ -296,7 +553,7 @@ def _ensure_server():
     except OSError:
         pass
     os.makedirs(DIR, exist_ok=True)
-    with open(os.path.join(DIR, "kernel3.lock"), "w") as lock:
+    with open(os.path.join(DIR, "kernel4.lock"), "w") as lock:
         # Two cells at once start one kernel between them.
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
@@ -393,12 +650,33 @@ def _save(out):
     return path
 
 
+def _in_session(leader):
+    """The processes still running in a session. A !command has a group of its own, but stays in the kernel's session."""
+    found = []
+    for path in glob.glob("/proc/[0-9]*/stat"):
+        with contextlib.suppress(OSError, ValueError, IndexError):
+            with open(path, errors="replace") as f:
+                # After the name, which may hold anything: state, parent, group, session.
+                pid, (state, _, _, session) = int(path.split("/")[2]), f.read().rsplit(") ", 1)[1].split()[:4]
+            if int(session) == leader and state not in "ZX" and pid != os.getpid():
+                found.append(pid)
+    return found
+
+
 def restart():
     """Ends the kernel, whatever it is doing, and the processes its cells started. The next cell starts a new one with no variables."""
     pid = _kernel_pid()
     if pid:
         with contextlib.suppress(OSError):
-            os.killpg(pid, signal.SIGKILL)  # it leads its own group: _ensure_server starts it in a new session
+            os.kill(pid, signal.SIGKILL)  # first, so that it starts nothing more
+        for _ in range(20):  # again, for what one of them started meanwhile
+            left = _in_session(pid)  # its own session: _ensure_server starts it in a new one
+            if not left:
+                break
+            for one in left:
+                with contextlib.suppress(OSError):
+                    os.kill(one, signal.SIGKILL)
+            time.sleep(0.01)
     for path in (SOCK, PID):
         with contextlib.suppress(OSError):
             os.unlink(path)

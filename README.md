@@ -67,7 +67,6 @@ policy, approvals and audit log apply to it too.
 
 ```ts
 // import { Sandbox } from "e2b";
-// import { Sandbox } from "@e2b/code-interpreter";
 import { Sandbox } from "@quietrobot/sandboxes/e2b";
 
 const sbx = await Sandbox.create();
@@ -80,7 +79,6 @@ await sbx.kill();
 
 ```python
 # from e2b import Sandbox
-# from e2b_code_interpreter import Sandbox
 from quietrobot_sandboxes.e2b import Sandbox
 
 with Sandbox() as sbx:
@@ -88,11 +86,25 @@ with Sandbox() as sbx:
     print(sbx.run_code("1 + 1").text)
 ```
 
-Set `QR_API_KEY` instead of `E2B_API_KEY`. Covered: `Sandbox.create/connect/list/kill/setTimeout`,
-`commands.run` (foreground and background, with `CommandHandle`), `commands.connect/kill/sendStdin/list`,
-`files.read/write/list/exists/makeDir/remove/rename`, `getHost`, `runCode`, `pause`, `setTimeout`,
-`isRunning` and `getInfo`. Not covered yet: E2B custom template builds (use our
-`base` or `minimal` templates plus a snapshot) and filesystem watching.
+Set `QR_API_KEY` instead of `E2B_API_KEY`. The other imports to change:
+
+| E2B package | Ours |
+| --- | --- |
+| `@e2b/code-interpreter` | `@quietrobot/sandboxes/e2b-code-interpreter` |
+| `@e2b/desktop` | `@quietrobot/sandboxes/e2b-desktop` |
+| `e2b_code_interpreter` | `quietrobot_sandboxes.e2b_code_interpreter` |
+| `e2b_desktop` | `quietrobot_sandboxes.e2b_desktop` |
+
+They differ in what a sandbox starts from when you name no template: `base`, `code-interpreter` (NumPy, pandas and
+Matplotlib) or `desktop`. Python's `AsyncSandbox` is in the first two.
+
+Covered: sandboxes (create, connect, list, pause, snapshots, metrics, network and time limits), `commands`, `pty`,
+`files` with `watchDir`, `getHost`, `runCode` in Python, JavaScript, TypeScript and bash, and E2B's error classes.
+A template name we don't have is a `TemplateNotFoundError` (`TemplateNotFoundException` in Python), not `base`.
+
+Not covered: E2B's template builder (use a Dockerfile and `createTemplate`), code contexts, `sandbox.git`, signed file
+links, the MCP gateway, volumes and `fork` by E2B's names. `sbx.raw` is the native sandbox behind an E2B-shaped one,
+for those and for everything else we have. The full guide: [Switch from E2B](https://quietrobot.ai/docs/sandboxes/switch-from-e2b).
 
 ## Repository layout
 
