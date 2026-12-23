@@ -22,11 +22,13 @@ import inspect
 import re
 import json
 import os
+import shlex
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from typing import Any, Callable, Dict, List, Optional, Union
 
 from . import _credentials, _threads, _tls
@@ -38,8 +40,18 @@ DEFAULT_BASE_URL = "https://api.quietrobot.ai"
 # Where preview URLs live until an API answer says otherwise.
 DEFAULT_PREVIEW_DOMAIN = "quietrobot.dev"
 
-_KERNEL = "~/.qr/kernel4.py"
+_KERNEL = "~/.qr/kernel5.py"
 _NO_KERNEL = "QR_NO_KERNEL"
+
+
+def _context_name(name: Optional[str], before: str = "") -> str:
+    """The name, safe to put in a command; empty when there is none."""
+    if name is None:
+        return ""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name):
+        raise SandboxesError(400, "invalid_request", "A context's name is 1 to 64 letters, digits, dashes or underscores")
+    return before + name
+
 
 # A kept-alive connection idle for longer than this is replaced rather than
 # reused, so a request is not sent on a socket the server may already have
@@ -2212,7 +2224,7 @@ class Sandbox:
         """A command started earlier with spawn() or terminal(), by its execution id."""
         return Process(self._client, self._client.execution(execution_id))
 
-    def run_code(self, code: str, *, timeout_ms: int = 300_000, **exec_kwargs: Any) -> Json:
+    def run_code(self, code: str, *, timeout_ms: int = 300_000, context: Optional[str] = None, **exec_kwargs: Any) -> Json:
         """Runs Python in a kernel that keeps its variables between calls, like
         a notebook. The code is part of the command, so policy rules and the
         audit log see every cell.
@@ -2225,21 +2237,21 @@ class Sandbox:
         A cell that runs past timeout_ms is stopped and its error is a
         TimeoutError; variables set before it are kept. When Python itself ends
         (out of memory, usually), the error is KernelDied and they are gone.
+
+        context: run it in a kernel of its own, by a name you choose, so two notebooks in one sandbox don't share
+        variables. The first cell makes it; create_code_context() also picks its folder.
         """
         approval = {k: v for k, v in exec_kwargs.items() if k in ("wait_for_approval", "approval_timeout", "on_pending")}
         tag = "QR_CELL"
         while tag in code:
             tag += "_"
-        cell = f"[ -f {_KERNEL} ] || {{ echo {_NO_KERNEL}; exit 0; }}; python3 {_KERNEL} run <<'{tag}'\n{code}\n{tag}"
+        cell = f"[ -f {_KERNEL} ] || {{ echo {_NO_KERNEL}; exit 0; }}; python3 {_KERNEL} run{_context_name(context, ' ')} <<'{tag}'\n{code}\n{tag}"
         # One command per cell: the kernel file is copied in only when the
         # sandbox doesn't have it yet. A cell that raises exits 1, so the audit
         # log counts it as failed.
         e = self.exec(cell, timeout_ms=timeout_ms, **exec_kwargs)
         if e.get("status") == "completed" and (e.get("stdout") or "").strip() == _NO_KERNEL:
-            from pathlib import Path
-
-            b64 = base64.b64encode(Path(__file__).with_name("_kernel.py").read_bytes()).decode()
-            self.exec(f"mkdir -p ~/.qr && echo '{b64}' | base64 -d > {_KERNEL}.tmp && mv {_KERNEL}.tmp {_KERNEL}", **approval)
+            self._copy_kernel(**approval)
             # Its own key: the same one would replay the first run's "no kernel" answer.
             second = dict(exec_kwargs)
             if second.get("idempotency_key"):
@@ -2275,9 +2287,44 @@ class Sandbox:
                 self.files.remove(path)
         return answer
 
-    def restart_code(self) -> None:
-        """Starts a fresh kernel for run_code(): variables are cleared, and a cell still running is ended."""
-        self.exec(f"[ ! -f {_KERNEL} ] || python3 {_KERNEL} restart")
+    def _copy_kernel(self, **approval: Any) -> None:
+        from pathlib import Path
+
+        b64 = base64.b64encode(Path(__file__).with_name("_kernel.py").read_bytes()).decode()
+        self.exec(f"mkdir -p ~/.qr && echo '{b64}' | base64 -d > {_KERNEL}.tmp && mv {_KERNEL}.tmp {_KERNEL}", **approval)
+
+    def _kernel(self, args: str) -> str:
+        cmd = f"[ -f {_KERNEL} ] || {{ echo {_NO_KERNEL}; exit 0; }}; python3 {_KERNEL} {args}"
+        e = self.exec(cmd)
+        if (e.get("stdout") or "").strip() == _NO_KERNEL:
+            self._copy_kernel()
+            e = self.exec(cmd)
+        if e.get("exitCode"):
+            why = (e.get("stderr") or e.get("stdout") or e["status"]).strip()
+            missing = "There is no context" in why
+            raise SandboxesError(404 if missing else 400, "context_not_found" if missing else "invalid_request", why)
+        return e.get("stdout") or ""
+
+    def create_code_context(self, name: Optional[str] = None, *, cwd: Optional[str] = None) -> Json:
+        """A Python kernel of its own for run_code(context=...), starting in the folder cwd (default: the home
+        folder). Returns {"id", "cwd"}; without a name, the id is made up. Each one takes memory until removed."""
+        name = _context_name(name) or f"ctx_{uuid.uuid4().hex[:16]}"
+        return json.loads(self._kernel(f"create {name}" + (f" {shlex.quote(cwd)}" if cwd else "")))
+
+    def code_contexts(self) -> List[Json]:
+        """The contexts made so far, oldest first. The sandbox's own kernel isn't one of them."""
+        return json.loads(self._kernel("list"))
+
+    def remove_code_context(self, context: str) -> None:
+        """Ends a context's kernel and what its cells started."""
+        self._kernel(f"remove{_context_name(context, ' ')}")
+
+    def restart_code(self, context: Optional[str] = None) -> None:
+        """Starts a fresh kernel for run_code(), or for one context: variables are cleared, and a cell still running is ended."""
+        if context:
+            self._kernel(f"restart{_context_name(context, ' ')}")
+        else:
+            self.exec(f"[ ! -f {_KERNEL} ] || python3 {_KERNEL} restart")
 
     def host(self, port: int) -> str:
         """The preview host for a port (no scheme), whether or not it is exposed yet."""

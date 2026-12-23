@@ -768,7 +768,7 @@ class AsyncSandbox(_Twin):
         """A command started earlier with spawn() or terminal(), by its execution id."""
         return _wrap(await _threads.run(self._sync.process, execution_id))
 
-    async def run_code(self, code: str, *, timeout_ms: int=300000, **exec_kwargs: Any) -> Json:
+    async def run_code(self, code: str, *, timeout_ms: int=300000, context: Optional[str]=None, **exec_kwargs: Any) -> Json:
         """Runs Python in a kernel that keeps its variables between calls, like
         a notebook. The code is part of the command, so policy rules and the
         audit log see every cell.
@@ -780,12 +780,28 @@ class AsyncSandbox(_Twin):
 
         A cell that runs past timeout_ms is stopped and its error is a
         TimeoutError; variables set before it are kept. When Python itself ends
-        (out of memory, usually), the error is KernelDied and they are gone."""
-        return _wrap(await _threads.run(self._sync.run_code, code, timeout_ms=timeout_ms, **_callbacks(exec_kwargs)))
+        (out of memory, usually), the error is KernelDied and they are gone.
 
-    async def restart_code(self) -> None:
-        """Starts a fresh kernel for run_code(): variables are cleared, and a cell still running is ended."""
-        await _threads.run(self._sync.restart_code)
+        context: run it in a kernel of its own, by a name you choose, so two notebooks in one sandbox don't share
+        variables. The first cell makes it; create_code_context() also picks its folder."""
+        return _wrap(await _threads.run(self._sync.run_code, code, timeout_ms=timeout_ms, context=context, **_callbacks(exec_kwargs)))
+
+    async def create_code_context(self, name: Optional[str]=None, *, cwd: Optional[str]=None) -> Json:
+        """A Python kernel of its own for run_code(context=...), starting in the folder cwd (default: the home
+        folder). Returns {"id", "cwd"}; without a name, the id is made up. Each one takes memory until removed."""
+        return _wrap(await _threads.run(self._sync.create_code_context, name, cwd=cwd))
+
+    async def code_contexts(self) -> List[Json]:
+        """The contexts made so far, oldest first. The sandbox's own kernel isn't one of them."""
+        return _wrap(await _threads.run(self._sync.code_contexts))
+
+    async def remove_code_context(self, context: str) -> None:
+        """Ends a context's kernel and what its cells started."""
+        await _threads.run(self._sync.remove_code_context, context)
+
+    async def restart_code(self, context: Optional[str]=None) -> None:
+        """Starts a fresh kernel for run_code(), or for one context: variables are cleared, and a cell still running is ended."""
+        await _threads.run(self._sync.restart_code, context)
 
     def host(self, port: int) -> str:
         """The preview host for a port (no scheme), whether or not it is exposed yet."""

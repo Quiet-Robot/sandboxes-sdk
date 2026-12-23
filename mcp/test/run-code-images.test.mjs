@@ -7,9 +7,10 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Sandboxes } from "@quietrobot/sandboxes";
 import { createServer } from "../dist/server.js";
 
-async function runCode(pngs) {
+async function runCode(pngs, args = {}) {
   const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
   const written = [];
+  const ran = [];
   const answer = { stdout: "", stderr: "", results: pngs.map((png) => ({ text: "<Figure>", png })), error: null };
   const fetch = async (url, init = {}) => {
     const u = new URL(url);
@@ -19,6 +20,7 @@ async function runCode(pngs) {
       written.push({ path, bytes });
       return json({ path, bytes });
     }
+    if (u.pathname.endsWith("/exec")) ran.push(JSON.parse(init.body).cmd);
     if (u.pathname.endsWith("/exec")) return json({ id: "exe_1", sandboxId: "sbx_1", status: "completed", exitCode: 0, stdout: JSON.stringify(answer), stderr: "" });
     return json({ id: "sbx_1", status: "running", durable: true });
   };
@@ -27,7 +29,7 @@ async function runCode(pngs) {
   await server.connect(a);
   const c = new Client({ name: "test", version: "1" });
   await c.connect(b);
-  return { content: (await c.callTool({ name: "run_code", arguments: { sandboxId: "sbx_1", code: "1" } })).content, written };
+  return { content: (await c.callTool({ name: "run_code", arguments: { sandboxId: "sbx_1", code: "1", ...args } })).content, written, ran };
 }
 
 test("figures that fit are images, and the one that doesn't is a file the answer names", async () => {
@@ -41,4 +43,9 @@ test("figures that fit are images, and the one that doesn't is a file the answer
 test("a picture that isn't a string is told as text", async () => {
   const { content } = await runCode([["aaaa", { width: 9 }]]);
   assert.deepEqual(content, [{ type: "text", text: "[result]\n<Figure>" }]);
+});
+
+test("a cell runs in the context it names", async () => {
+  assert.match((await runCode([], { context: "second" })).ran[0], / run second <</);
+  assert.match((await runCode([])).ran[0], / run <</);
 });

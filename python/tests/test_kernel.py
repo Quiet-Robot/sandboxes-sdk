@@ -28,7 +28,7 @@ class KernelTest(unittest.TestCase):
         subprocess.run([sys.executable, str(KERNEL), "restart"], env=self.env, check=True, timeout=10)
 
     def pid(self):
-        return int(Path(self.tmp.name, ".qr", "kernel4.pid").read_text())
+        return int(Path(self.tmp.name, ".qr", "kernel5.pid").read_text())
 
     def run_cell(self, code, timeout=30):
         """The answer and the raw output; None when the cell ran past timeout and its command was killed."""

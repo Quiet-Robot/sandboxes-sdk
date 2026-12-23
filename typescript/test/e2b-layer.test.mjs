@@ -345,7 +345,6 @@ test("runCode: the main result, scripts and time limits", async () => {
   await assert.rejects(sbx.files.rename("a", "b"), /didn't respond/);
   await assert.rejects(sbx.files.exists("a"), /didn't respond/);
   await assert.rejects(sbx.runCode("x", { language: "r" }), e2b.InvalidArgumentError);
-  await assert.rejects(sbx.runCode("x", { context: { id: "1" } }), /contexts aren't supported/);
 
   answers["POST /sandboxes/sbx_1/exec"] = exec({ exitCode: 137, timedOut: true });
   await assert.rejects(sbx.runCode("while True: pass", { timeoutMs: 5000 }), (e) => e instanceof e2b.TimeoutError && /limit of 5 s/.test(e.message));

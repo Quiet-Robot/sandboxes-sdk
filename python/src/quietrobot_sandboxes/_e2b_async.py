@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import time
 from typing import Any, AsyncIterator, Dict, List, Optional, Sequence, Union
 
 from . import _e2b_types as _t
-from . import _threads, e2b
-from ._e2b_types import CommandResult, EntryInfo, Execution, FilesystemEvent, ProcessInfo, PtySize, SandboxesError, SandboxException, WriteInfo
+from . import _e2b_git, _threads, e2b
+from ._e2b_types import CommandResult, Context, EntryInfo, Execution, FilesystemEvent, ProcessInfo, PtySize, SandboxesError, SandboxException, WriteInfo
 from .client import Process, Terminal
 from .client import Sandbox as _QrSandbox
 
@@ -300,6 +301,26 @@ class AsyncFilesystem:
         return h
 
 
+class AsyncGit:
+    """Git in the sandbox: sandbox.git. The same calls as Git, to await."""
+
+    def __init__(self, git: _e2b_git.Git):
+        self._git = git
+
+
+def _awaited(fn: Any) -> Any:
+    @functools.wraps(fn)
+    async def call(self: AsyncGit, *args: Any, **kwargs: Any) -> Any:
+        return await _run(fn, self._git, *args, **kwargs)
+
+    return call
+
+
+for _name, _fn in vars(_e2b_git.Git).items():
+    if not _name.startswith("_"):
+        setattr(AsyncGit, _name, _awaited(_fn))
+
+
 class AsyncSandboxPaginator:
     """AsyncSandbox.list()'s answer: await next_items() while has_next."""
 
@@ -349,6 +370,7 @@ class AsyncSandbox:
         self.commands = AsyncCommands(self.raw)
         self.files = AsyncFilesystem(self.raw)
         self.pty = AsyncPty(self.raw)
+        self.git = AsyncGit(_sync.git)
 
     @classmethod
     async def create(
@@ -388,6 +410,19 @@ class AsyncSandbox:
     pause = beta_pause = _on_class_or_sandbox("pause")
     create_snapshot = _on_class_or_sandbox("create_snapshot")
 
+    async def _fork_cls(cls, sandbox_id: str, timeout: Optional[int] = None, count: Optional[int] = None, **opts: Any) -> List[Union["AsyncSandbox", Exception]]:
+        return cls._copies(await _run(e2b.Sandbox.fork, sandbox_id, timeout, count, **opts))
+
+    async def _fork_inst(self, timeout: Optional[int] = None, count: Optional[int] = None, **_: Any) -> List[Union["AsyncSandbox", Exception]]:
+        """Running copies of it with its memory, programs and files, while it goes on. See Sandbox.fork."""
+        return self._copies(await _run(self._sync.fork, timeout, count))
+
+    @classmethod
+    def _copies(cls, forks: List[Any]) -> List[Any]:
+        return [f if isinstance(f, Exception) else cls(f) for f in forks]
+
+    fork = e2b._either(_fork_cls, _fork_inst)
+
     def _list_snapshots_cls(cls, sandbox_id: Optional[str] = None, limit: Optional[int] = None, **opts: Any) -> AsyncSandboxPaginator:
         return AsyncSandboxPaginator(lambda limit: e2b.Sandbox.list_snapshots(sandbox_id, limit, **opts), limit)
 
@@ -426,11 +461,26 @@ class AsyncSandbox:
         """Exposes a port and returns {"port", "access", "url", "shareUrl", "token"}."""
         return await _run(self._sync.expose_port, port, access)
 
+    async def create_code_context(self, cwd: Optional[str] = None, language: Optional[str] = None, request_timeout: Optional[float] = None) -> Context:
+        """A Python kernel of its own, for run_code(context=...). See Sandbox.create_code_context."""
+        return await _run(self._sync.create_code_context, cwd, language)
+
+    async def list_code_contexts(self) -> List[Context]:
+        return await _run(self._sync.list_code_contexts)
+
+    async def restart_code_context(self, context: Union[Context, str]) -> None:
+        """Clears a context's variables and ends a cell still running in it."""
+        await _run(self._sync.restart_code_context, context)
+
+    async def remove_code_context(self, context: Union[Context, str]) -> None:
+        """Ends a context and what its cells started."""
+        await _run(self._sync.remove_code_context, context)
+
     async def run_code(
         self,
         code: str,
         language: Optional[str] = None,
-        context: Any = None,
+        context: Union[Context, str, None] = None,
         on_stdout: Any = None,
         on_stderr: Any = None,
         on_result: Any = None,

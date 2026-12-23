@@ -19,8 +19,9 @@ Differences worth knowing:
     private one.
   * allow_internet_access maps to egress; left out, your policy's default applies.
   * A process id is a string. commands.run waits for its answer however short request_timeout is.
-  * Not here: the Template builder, code contexts, volumes' own files, signed file URLs, MCP and the git module
-    (run git with commands.run).
+  * fork() makes at most 10 copies at a time. Code contexts are Python only.
+  * git sends a user name and password outside the command, so your audit log doesn't have them.
+  * Not here: the Template builder, volumes' own files, signed file URLs and MCP.
 """
 
 from __future__ import annotations
@@ -31,10 +32,13 @@ import shlex
 import uuid
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
+from . import _e2b_git
 from . import _e2b_types as _t
+from ._e2b_git import *  # noqa: F403 (its __all__)
 from ._e2b_types import *  # noqa: F403 (its __all__)
 from ._e2b_types import (
     CommandResult,
+    Context,
     EntryInfo,
     Execution,
     ExecutionError,
@@ -60,6 +64,8 @@ from .client import Sandbox as _QrSandbox
 
 __all__ = [
     *_t.__all__,
+    *_e2b_git.__all__,
+    "AsyncGit",
     "AsyncCommandHandle",
     "AsyncSandbox",
     "AsyncSandboxPaginator",
@@ -452,6 +458,7 @@ class Sandbox:
         self.commands = Commands(_sandbox)
         self.files = Filesystem(_sandbox)
         self.pty = Pty(_sandbox)
+        self.git = _e2b_git.Git(self.commands)
         self._exposed: Dict[int, Any] = {}
 
     @classmethod
@@ -560,6 +567,22 @@ class Sandbox:
 
     pause = beta_pause = _either(_pause_cls, _pause_inst)
 
+    def _fork_cls(cls, sandbox_id: str, timeout: Optional[int] = None, count: Optional[int] = None, api_key: Optional[str] = None, domain: Optional[str] = None, **_: Any) -> List[Union["Sandbox", Exception]]:
+        return cls(_sandbox=cls._open(sandbox_id, api_key, domain)).fork(timeout, count)
+
+    def _fork_inst(self, timeout: Optional[int] = None, count: Optional[int] = None, **_: Any) -> List[Union["Sandbox", Exception]]:
+        """Running copies of it with its memory, programs and files, while it goes on. One entry for each of count
+        (1 to 10, 1 unless given): a Sandbox, or the exception that says why that copy didn't start. timeout is the
+        copies' life in seconds."""
+        count = 1 if count is None else count
+        if not 1 <= count <= 10:
+            raise InvalidArgumentException("fork makes 1 to 10 copies at a time")
+        r = self.raw.clone(count, timeout_sec=None if timeout is None else max(10, int(timeout)))
+        failed = [_t.translate(SandboxesError({"busy": 503, "rate_limited": 429}.get(e["code"], 500), e["code"], e["message"])) for e in r["errors"]]
+        return [*(type(self)(_sandbox=s) for s in r["sandboxes"]), *failed]
+
+    fork = _either(_fork_cls, _fork_inst)
+
     def _create_snapshot_cls(cls, sandbox_id: str, name: Optional[str] = None, api_key: Optional[str] = None, domain: Optional[str] = None, **_: Any) -> SnapshotInfo:
         return cls(_sandbox=cls._open(sandbox_id, api_key, domain)).create_snapshot(name)
 
@@ -609,11 +632,33 @@ class Sandbox:
     def is_running(self, request_timeout: Optional[float] = None) -> bool:
         return self.raw.refresh()["status"] == "running"
 
+    def create_code_context(self, cwd: Optional[str] = None, language: Optional[str] = None, request_timeout: Optional[float] = None) -> Context:
+        """A Python kernel of its own, starting in the folder cwd: cells run with run_code(context=...) share
+        variables with each other only."""
+        _t.context_language(language)
+        with _t.our_errors():
+            c = self.raw.create_code_context(cwd=cwd)
+        return Context(c["id"], cwd=c["cwd"])
+
+    def list_code_contexts(self) -> List[Context]:
+        with _t.our_errors():
+            return [Context(c["id"], cwd=c["cwd"]) for c in self.raw.code_contexts()]
+
+    def restart_code_context(self, context: Union[Context, str]) -> None:
+        """Clears a context's variables and ends a cell still running in it."""
+        with _t.our_errors():
+            self.raw.restart_code(_t.context_id(context))
+
+    def remove_code_context(self, context: Union[Context, str]) -> None:
+        """Ends a context and what its cells started."""
+        with _t.our_errors():
+            self.raw.remove_code_context(_t.context_id(context))
+
     def run_code(
         self,
         code: str,
         language: Optional[str] = None,
-        context: Any = None,
+        context: Union[Context, str, None] = None,
         on_stdout: Optional[Callable[[OutputMessage], None]] = None,
         on_stderr: Optional[Callable[[OutputMessage], None]] = None,
         on_result: Optional[Callable[[Result], None]] = None,
@@ -622,19 +667,22 @@ class Sandbox:
         timeout: Optional[float] = None,
         request_timeout: Optional[float] = None,
     ) -> Execution:
-        """Runs Python in a kernel that keeps variables between calls, like a notebook.
+        """Runs Python in a kernel that keeps variables between calls, like a notebook. context: one of
+        create_code_context()'s kernels, instead of the sandbox's own.
 
         language "javascript", "typescript" or "bash" runs the code as a script instead: nothing is kept
         between calls, and only what it prints comes back. timeout is in seconds (default 300, 0 for the most there is: an hour); a cell that
         runs past it raises TimeoutException. The callbacks are called once the cell has ended."""
-        if context is not None:
-            raise InvalidArgumentException("Code contexts aren't supported here: each sandbox has one Python kernel")
+        if context is not None and language:
+            raise InvalidArgumentException("Give run_code a context or a language, not both")
         limit = 300 if timeout is None else timeout or 3600
         command = _t.script_command(language)
         if command:
             x = _t.script_execution(self.raw.exec(command, stdin=code, env=envs, timeout_ms=int(limit * 1000), sudo="auto"), limit)
         else:
-            x = _t.cell_execution(self.raw.run_code(code, env=envs, timeout_ms=int(limit * 1000)), limit)
+            with _t.our_errors():
+                r = self.raw.run_code(code, env=envs, timeout_ms=int(limit * 1000), context=None if context is None else _t.context_id(context))
+            x = _t.cell_execution(r, limit)
         for callback, items in _callbacks(x, on_stdout, on_stderr, on_result, on_error):
             for item in items:
                 callback(item)
@@ -658,4 +706,4 @@ def _callbacks(x: Execution, on_stdout, on_stderr, on_result, on_error) -> List[
     return [(callback, items) for callback, items in pairs if callback]
 
 
-from ._e2b_async import AsyncCommandHandle, AsyncSandbox, AsyncSandboxPaginator, AsyncWatchHandle  # noqa: E402 (it builds on the classes above)
+from ._e2b_async import AsyncCommandHandle, AsyncGit, AsyncSandbox, AsyncSandboxPaginator, AsyncWatchHandle  # noqa: E402 (it builds on the classes above)

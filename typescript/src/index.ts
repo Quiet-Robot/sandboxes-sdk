@@ -3069,8 +3069,29 @@ export class Terminal extends Process {
   }
 }
 
-const KERNEL = "~/.qr/kernel4.py";
+const KERNEL = "~/.qr/kernel5.py";
 const NO_KERNEL = "QR_NO_KERNEL";
+
+/** A context's name, safe to put in a command. */
+function contextName(name: string): string {
+  if (/^[\w-]{1,64}$/.test(name)) return name;
+  throw new SandboxesError(400, "invalid_request", "A context's name is 1 to 64 letters, digits, dashes or underscores");
+}
+
+export interface RunCodeOptions extends ExecOptions {
+  /**
+   * Run it in a kernel of its own, by a name you choose, so two notebooks in one sandbox don't share variables.
+   * The first cell makes it; createCodeContext() also picks its folder.
+   */
+  context?: string;
+}
+
+/** A Python kernel of its own, for runCode's context option. */
+export interface CodeContext {
+  id: string;
+  /** The folder it started in. */
+  cwd: string;
+}
 
 /** The code editor's link (Sandbox.openEditor). */
 export type EditorLink =
@@ -3282,10 +3303,10 @@ export class Sandbox {
    * and any matplotlib figures as PNG. A cell that runs past timeoutMs is
    * stopped and its error is a TimeoutError; variables set before it are kept.
    */
-  async runCode(code: string, opts: ExecOptions = {}): Promise<CodeRun> {
+  async runCode(code: string, { context, ...opts }: RunCodeOptions = {}): Promise<CodeRun> {
     let tag = "QR_CELL";
     while (code.includes(tag)) tag += "_";
-    const cell = `[ -f ${KERNEL} ] || { echo ${NO_KERNEL}; exit 0; }; python3 ${KERNEL} run <<'${tag}'\n${code}\n${tag}`;
+    const cell = `[ -f ${KERNEL} ] || { echo ${NO_KERNEL}; exit 0; }; python3 ${KERNEL} run${context === undefined ? "" : ` ${contextName(context)}`} <<'${tag}'\n${code}\n${tag}`;
     // One command per cell: the cell runs straight away, and the kernel file
     // is copied in only when the sandbox doesn't have it yet. A cell that
     // raises exits 1, so the audit log counts it as failed.
@@ -3293,11 +3314,7 @@ export class Sandbox {
     // gets its own key, or the second would replay the first's "no kernel" answer. The kernel copy needs none.
     let e = await this.exec(cell, { timeoutMs: 300_000, ...opts });
     if (e.status === "completed" && (e.stdout ?? "").trim() === NO_KERNEL) {
-      await this.exec(`mkdir -p ~/.qr && echo '${KERNEL_B64}' | base64 -d > ${KERNEL}.tmp && mv ${KERNEL}.tmp ${KERNEL}`, {
-        waitForApproval: opts.waitForApproval,
-        approvalTimeoutMs: opts.approvalTimeoutMs,
-        onPending: opts.onPending,
-      });
+      await this.copyKernel({ waitForApproval: opts.waitForApproval, approvalTimeoutMs: opts.approvalTimeoutMs, onPending: opts.onPending });
       e = await this.exec(cell, { timeoutMs: 300_000, ...opts, idempotencyKey: opts.idempotencyKey ? `${opts.idempotencyKey.slice(0, 240)}:cell-2` : undefined });
     }
     return { ...(await this.cellAnswer(e, opts.timeoutMs ?? 300_000, !!opts.idempotencyKey)), execution: e };
@@ -3327,9 +3344,48 @@ export class Sandbox {
     return answer;
   }
 
-  /** Starts a fresh kernel for runCode(): variables are cleared, and a cell still running is ended. */
-  async restartCode(): Promise<void> {
-    await this.exec(`[ ! -f ${KERNEL} ] || python3 ${KERNEL} restart`);
+  private async copyKernel(approval: ApprovalOptions = {}): Promise<void> {
+    await this.exec(`mkdir -p ~/.qr && echo '${KERNEL_B64}' | base64 -d > ${KERNEL}.tmp && mv ${KERNEL}.tmp ${KERNEL}`, approval);
+  }
+
+  private async kernel(args: string): Promise<string> {
+    const cmd = `[ -f ${KERNEL} ] || { echo ${NO_KERNEL}; exit 0; }; python3 ${KERNEL} ${args}`;
+    let e = await this.exec(cmd);
+    if ((e.stdout ?? "").trim() === NO_KERNEL) {
+      await this.copyKernel();
+      e = await this.exec(cmd);
+    }
+    if (e.exitCode) {
+      const why = (e.stderr || e.stdout || e.status).trim();
+      const missing = why.includes("There is no context");
+      throw new SandboxesError(missing ? 404 : 400, missing ? "context_not_found" : "invalid_request", why);
+    }
+    return e.stdout ?? "";
+  }
+
+  /**
+   * A Python kernel of its own for runCode's context option, starting in the folder cwd (default: the home folder).
+   * Without a name, its id is made up. Each one takes memory until removed.
+   */
+  async createCodeContext(opts: { name?: string; cwd?: string } = {}): Promise<CodeContext> {
+    const name = opts.name === undefined ? `ctx_${globalThis.crypto.randomUUID().replaceAll("-", "").slice(0, 16)}` : contextName(opts.name);
+    return JSON.parse(await this.kernel(`create ${name}${opts.cwd ? ` '${opts.cwd.replaceAll("'", `'\\''`)}'` : ""}`));
+  }
+
+  /** The contexts made so far, oldest first. The sandbox's own kernel isn't one of them. */
+  async codeContexts(): Promise<CodeContext[]> {
+    return JSON.parse(await this.kernel("list"));
+  }
+
+  /** Ends a context's kernel and what its cells started. */
+  async removeCodeContext(context: string): Promise<void> {
+    await this.kernel(`remove ${contextName(context)}`);
+  }
+
+  /** Starts a fresh kernel for runCode(), or for one context: variables are cleared, and a cell still running is ended. */
+  async restartCode(context?: string): Promise<void> {
+    if (context === undefined) await this.exec(`[ ! -f ${KERNEL} ] || python3 ${KERNEL} restart`);
+    else await this.kernel(`restart ${contextName(context)}`);
   }
 
   readonly files = {

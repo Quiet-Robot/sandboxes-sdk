@@ -21,6 +21,7 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 - **Changed:** `user: "root"` runs the command or file call with `sudo`, which an approval rule on `sudo` sees.
 - **Changed:** `Sandbox.list()` gives a paginator, as E2B's does: `has_next` / `hasNext` and `next_items()` / `nextItems()`.
 - A script or file call that the sandbox never answered is an error. It used to look like a success.
+- The layers also have code contexts, `sandbox.git` and `fork()`.
 
 ### Python
 - `AsyncSandboxes` has the calls of `Sandboxes` to await.
@@ -31,6 +32,11 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 - `restartCode()` (`restart_code()`) also ends what `!command` lines started.
 - The Python agent tools return the value of the cell's last expression as the result, and what `display()` showed as
   `displayed`.
+- Contexts: `runCode(code, { context: "name" })` (`run_code(code, context="name")`, `qr code --context`, and `context` on
+  the MCP tool) runs a cell in a kernel of its own. `createCodeContext()`, `codeContexts()`, `removeCodeContext()` and
+  `restartCode(context)` manage them.
+- **Changed:** the kernel's file has a new name, so a sandbox that is already running starts a fresh kernel the first
+  time the new version runs a cell in it. Variables set by an older version aren't seen.
 
 ### Commands
 - `sudo: "auto"` on `exec`, `spawn` and `terminal` (`sudo="auto"`): what the command starts may use sudo although the

@@ -15,6 +15,11 @@ A cell is Python, plus what notebooks add to it: `!command`, `x = !command`,
 %pip and a few other magics, `await` outside a function, display(), and code
 indented as a whole.
 
+A cell normally runs in the sandbox's one kernel. `run NAME` runs it in the context
+NAME instead: a kernel of its own, with its own variables. A context is made by its
+first cell, or by `create NAME [FOLDER]`, which also says where it starts. One whose
+name starts with ctx_ was named by the SDK, and has to be created first.
+
 Each cell answers one JSON line on stdout:
     {"stdout", "stderr", "results": [{"text", "html", "png", ..., "main"}], "error": {"name", "value", "traceback"} | null}
 
@@ -54,11 +59,14 @@ import time
 import traceback
 
 DIR = os.path.join(os.path.expanduser("~"), ".qr")
-SOCK = os.path.join(DIR, "kernel4.sock")
+SOCK = os.path.join(DIR, "kernel5.sock")
 LOG = os.path.join(DIR, "kernel.log")
 # There while a kernel holds variables, with its process id. Found by a kernel
 # that is starting, it means the one before ended without being asked to.
-PID = os.path.join(DIR, "kernel4.pid")
+PID = os.path.join(DIR, "kernel5.pid")
+LOCK = os.path.join(DIR, "kernel5.lock")
+CONTEXT = None  # the name of the context these are for; None is the sandbox's own kernel
+NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 REPLY = os.path.join(DIR, "reply-")
 
 INLINE_MAX = 60_000  # bytes of an answer printed as it is; under the 64 KB kept of a command's output
@@ -516,8 +524,59 @@ def _serve_cell(kernel, conn):
         conn.close()
 
 
+def _about(name):
+    """The file that says a context exists, and the folder it starts in."""
+    return os.path.join(DIR, "ctx-%s.json" % name)
+
+
+def _use(name):
+    """Points everything below at a context's kernel."""
+    global SOCK, PID, LOCK, CONTEXT
+    if not NAME.fullmatch(name):
+        raise SystemExit("A context's name is 1 to 64 letters, digits, dashes or underscores")
+    SOCK, PID, LOCK = (os.path.join(DIR, "ctx-%s.%s" % (name, end)) for end in ("sock", "pid", "lock"))
+    CONTEXT = name
+
+
+def _create(cwd):
+    cwd = os.path.join(os.path.expanduser("~"), os.path.expanduser(cwd))
+    if not os.path.isdir(cwd):
+        raise SystemExit("There is no folder " + cwd)
+    cwd = os.path.normpath(cwd)
+    with contextlib.suppress(OSError, ValueError), open(_about(CONTEXT)) as f:
+        # Its kernel may be running, and stays in the folder it started in.
+        if json.load(f)["cwd"] != cwd:
+            raise SystemExit("There is already a context %s in another folder. Remove it first, or choose another name" % CONTEXT)
+    os.makedirs(DIR, exist_ok=True)
+    made = "%s.%d" % (_about(CONTEXT), os.getpid())
+    with open(made, "w") as f:
+        json.dump({"id": CONTEXT, "cwd": cwd}, f)
+    os.replace(made, _about(CONTEXT))
+
+
+def _contexts():
+    found = []
+    for path in sorted(glob.glob(_about("*")), key=os.path.getmtime):
+        with contextlib.suppress(OSError, ValueError), open(path) as f:
+            found.append(json.load(f))
+    return found
+
+
+def _known():
+    """Whether the cell's context can be used: one a person named is made when it is first used."""
+    if CONTEXT is None or os.path.exists(_about(CONTEXT)):
+        return True
+    if CONTEXT.startswith("ctx_"):
+        return False
+    _create("")
+    return True
+
+
 def serve():
     os.makedirs(DIR, exist_ok=True)
+    if CONTEXT is not None:
+        with contextlib.suppress(OSError, ValueError), open(_about(CONTEXT)) as f:
+            os.chdir(json.load(f)["cwd"])
     os.environ.setdefault("MPLBACKEND", "Agg")
     with contextlib.suppress(FileNotFoundError):
         os.unlink(SOCK)
@@ -553,7 +612,7 @@ def _ensure_server():
     except OSError:
         pass
     os.makedirs(DIR, exist_ok=True)
-    with open(os.path.join(DIR, "kernel4.lock"), "w") as lock:
+    with open(LOCK, "w") as lock:
         # Two cells at once start one kernel between them.
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
@@ -562,7 +621,7 @@ def _ensure_server():
             pass
         with open(LOG, "ab") as log:
             subprocess.Popen(
-                [sys.executable, os.path.abspath(__file__), "serve"],
+                [sys.executable, os.path.abspath(__file__), "serve"] + ([CONTEXT] if CONTEXT else []),
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=log,
@@ -591,7 +650,8 @@ def _kernel_pid():
             args = f.read().split(b"\0")
     except (OSError, ValueError):
         return None
-    return pid if os.path.abspath(__file__).encode() in args and b"serve" in args else None
+    ours = [os.path.abspath(__file__), "serve"] + ([CONTEXT] if CONTEXT else [])
+    return pid if args[1:-1] == [a.encode() for a in ours] else None
 
 
 def _ask(code):
@@ -619,6 +679,9 @@ def _ask(code):
 
 
 def client(code):
+    if not _known():
+        sys.stdout.write(json.dumps(_failed("ContextNotFound", "There is no context %s in this sandbox" % CONTEXT)) + "\n")
+        sys.exit(1)
     out = _ask(code)
     if out is None:
         out = _ask(code)
@@ -684,9 +747,25 @@ def restart():
 
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "run"
+    if len(sys.argv) > 2:
+        _use(sys.argv[2])
     if mode == "serve":
         serve()
-    elif mode == "restart":
+    elif mode == "create":
+        _create(sys.argv[3] if len(sys.argv) > 3 else "")
+        with open(_about(CONTEXT)) as f:
+            print(f.read())
+    elif mode == "list":
+        print(json.dumps(_contexts()))
+    elif mode in ("restart", "remove"):
+        if CONTEXT is None and mode == "remove":
+            raise SystemExit("Name the context to remove")
+        if CONTEXT is not None and not os.path.exists(_about(CONTEXT)):
+            raise SystemExit("There is no context %s in this sandbox" % CONTEXT)
         restart()
+        if mode == "remove":
+            for path in (LOCK, _about(CONTEXT)):
+                with contextlib.suppress(OSError):
+                    os.unlink(path)
     else:
         client(sys.stdin.read())

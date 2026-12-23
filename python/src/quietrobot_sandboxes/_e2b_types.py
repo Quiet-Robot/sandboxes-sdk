@@ -141,6 +141,17 @@ def translate(e: SandboxesError) -> SandboxesError:
     return kind(text, status_code=e.status, code=e.code, retry_after=e.retry_after)
 
 
+@contextlib.contextmanager
+def our_errors() -> Iterator[None]:
+    """For the errors our own Sandbox raises without asking the API, which Client doesn't see."""
+    try:
+        yield
+    except _E2BError:
+        raise
+    except SandboxesError as e:
+        raise translate(e) from e
+
+
 class Client(Sandboxes):
     """Our client, raising E2B's errors and taking a request_timeout for the calls made inside limit()."""
 
@@ -768,14 +779,35 @@ def _late_cell(limit: float) -> TimeoutException:
 
 
 def cell_execution(r: Dict[str, Any], limit: float) -> Execution:
-    """Our run_code answer as an Execution; raises when the cell ran out of time."""
+    """Our run_code answer as an Execution; raises when the cell ran out of time or its context is gone."""
     err = r.get("error")
+    if err and err["name"] == "ContextNotFound":
+        raise NotFoundException(err["value"])
     if err and err["name"] == "TimeoutError" and (r.get("execution") or {}).get("timedOut"):
         raise _late_cell(limit)
     known = {f.name for f in fields(Result)}
     results = [Result(is_main_result=bool(x.get("main")), **{k: v for k, v in x.items() if k in known}) for x in r["results"]]
     logs = Logs((r["stdout"] or "").splitlines(keepends=True), (r["stderr"] or "").splitlines(keepends=True))
     return Execution(results=results, logs=logs, error=ExecutionError(**err) if err else None)
+
+
+@dataclass
+class Context(_Row):
+    """A Python kernel of its own: what create_code_context returns, for run_code(context=...)."""
+
+    id: str
+    language: str = "python"
+    #: The folder it started in.
+    cwd: str = HOME
+
+
+def context_language(language: Optional[str]) -> None:
+    if (language or "python").lower() not in ("python", "python3", "py"):
+        raise InvalidArgumentException(f'Only Python has contexts here. run_code(code, language="{language}") runs {language} as a script')
+
+
+def context_id(context: Union[Context, str]) -> str:
+    return context if isinstance(context, str) else context.id
 
 
 class ConnectionConfig:
@@ -789,7 +821,7 @@ class ConnectionConfig:
 #: What quietrobot_sandboxes.e2b passes on.
 __all__ = [
     "ALL_TRAFFIC", "AuthenticationException", "CommandDeniedError", "CommandDeniedException", "CommandExitException", "CommandResult",
-    "ConnectionConfig", "EntryInfo", "Execution", "ExecutionError", "FileNotFoundException", "FileType", "FilesystemEvent",
+    "ConnectionConfig", "Context", "EntryInfo", "Execution", "ExecutionError", "FileNotFoundException", "FileType", "FilesystemEvent",
     "FilesystemEventType", "InvalidArgumentException", "Logs", "NotEnoughSpaceException", "NotFoundException", "OutputMessage",
     "ProcessInfo", "PtySize", "RateLimitException", "Result", "SandboxException", "SandboxInfo", "SandboxMetrics",
     "SandboxNotFoundException", "SandboxNotRunningException", "SandboxQuery", "SandboxState", "SandboxUnreachableException",

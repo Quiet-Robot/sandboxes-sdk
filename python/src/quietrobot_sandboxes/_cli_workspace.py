@@ -405,7 +405,7 @@ def _print_code_output(r: dict) -> None:
 
 def cmd_code(qr: Sandboxes, a: argparse.Namespace) -> int:
     code = sys.stdin.read() if a.file == "-" else open(a.file).read()
-    r = qr.get(a.id).run_code(code, on_pending=_pending)
+    r = qr.get(a.id).run_code(code, context=a.context, on_pending=_pending)
     if a.json:
         r.pop("execution", None)
         _print(a, r)
@@ -520,6 +520,7 @@ def add_interactive_and_port_parsers(add: Any) -> None:
     cp.add_argument("--include-secrets", action="store_true", help="also copy .env, .npmrc, key files and the like when uploading a folder (left out by default)")
 
     co = add("code", cmd_code, "run Python in the sandbox's notebook kernel (variables persist)")
+    co.add_argument("--context", metavar="NAME", help="a separate kernel by a name you choose, with variables of its own")
     co.add_argument("id")
     co.add_argument("file", nargs="?", default="-", help="a .py file, or - for stdin")
 

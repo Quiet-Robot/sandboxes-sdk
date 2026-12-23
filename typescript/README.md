@@ -73,6 +73,7 @@ const cell = await sbx.runCode("df.a.sum()");
 console.log(cell.results[0].text); // "6"
 if (cell.error) console.log(cell.error.traceback);
 await sbx.restartCode(); // clears variables
+await sbx.runCode("df = None", { context: "second" }); // a kernel of its own; createCodeContext({ cwd }) picks its folder
 ```
 
 ## Files, ports and state

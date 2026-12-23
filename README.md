@@ -102,9 +102,12 @@ Covered: sandboxes (create, connect, list, pause, snapshots, metrics, network an
 `files` with `watchDir`, `getHost`, `runCode` in Python, JavaScript, TypeScript and bash, and E2B's error classes.
 A template name we don't have is a `TemplateNotFoundError` (`TemplateNotFoundException` in Python), not `base`.
 
-Not covered: E2B's template builder (use a Dockerfile and `createTemplate`), code contexts, `sandbox.git`, signed file
-links, the MCP gateway, volumes and `fork` by E2B's names. `sbx.raw` is the native sandbox behind an E2B-shaped one,
-for those and for everything else we have. The full guide: [Switch from E2B](https://quietrobot.ai/docs/sandboxes/switch-from-e2b).
+Also `createCodeContext`, `fork` (up to 10 copies at a time) and `sandbox.git`, which gives git a password without
+putting it in the command, so your audit log doesn't have it.
+
+Not covered: E2B's template builder (use a Dockerfile and `createTemplate`), signed file links, the MCP gateway and
+volumes by E2B's names. `sbx.raw` is the native sandbox behind an E2B-shaped one, for those and for everything else we
+have. The full guide: [Switch from E2B](https://quietrobot.ai/docs/sandboxes/switch-from-e2b).
 
 ## Repository layout
 

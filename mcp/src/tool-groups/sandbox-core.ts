@@ -440,11 +440,12 @@ function registerRunCodeTool(ctx: McpToolContext) {
         sandboxId: sid,
         code: z.string(),
         timeoutSeconds: z.number().int().min(1).max(3600).optional().describe("Default 300"),
+        context: z.string().regex(/^[\w-]{1,64}$/).optional().describe("A name you choose for a separate kernel, so two pieces of work don't share variables. The first call with a name starts it."),
       },
     },
     async (a) => {
       const s = await sandbox(a.sandboxId);
-      const r = await s.runCode(a.code, { waitForApproval: false, ...(a.timeoutSeconds ? { timeoutMs: a.timeoutSeconds * 1000 } : {}) });
+      const r = await s.runCode(a.code, { waitForApproval: false, context: a.context, ...(a.timeoutSeconds ? { timeoutMs: a.timeoutSeconds * 1000 } : {}) });
       return formatRunCodeResult(s, r);
     },
   );

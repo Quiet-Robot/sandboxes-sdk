@@ -100,7 +100,7 @@ from quietrobot_sandboxes.e2b import Sandbox, AsyncSandbox  # was e2b
 
 The other E2B packages have their own: `@quietrobot/sandboxes/e2b-code-interpreter`
 and `/e2b-desktop`, `quietrobot_sandboxes.e2b_code_interpreter` and `.e2b_desktop`. Set `QR_API_KEY` instead of
-`E2B_API_KEY`. E2B's template builder, code contexts, `sandbox.git` and signed
+`E2B_API_KEY`. Code contexts, `fork` and `sandbox.git` work as in E2B. Its template builder and signed
 file links aren't covered: build a custom template with `createTemplate`, and use `sbx.raw`
 (the native sandbox) for the rest. Their own template names must exist here first.
 

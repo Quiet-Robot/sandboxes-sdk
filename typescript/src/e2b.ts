@@ -19,14 +19,16 @@
  *     exposePort(port, "private") for a private one.
  *   - allowInternetAccess maps to egress; left out, your policy's default applies.
  *   - A process id is a string.
- *   - Not here: the Template builder, code contexts, volumes' own files, signed file URLs, MCP and the git module
- *     (run git with commands.run).
+ *   - fork() makes at most 10 copies at a time. Code contexts are Python only.
+ *   - git sends a user name and password outside the command, so your audit log doesn't have them.
+ *   - Not here: the Template builder, volumes' own files, signed file URLs and MCP.
  */
 
 import {
   type Client as ClientType,
   type CommandResult,
   type ConnectionOpts,
+  type Context,
   type EntryInfo,
   type FilesystemEvent,
   type ProcessInfo,
@@ -53,6 +55,8 @@ import {
   cellExecution,
   commandResult,
   connectClient,
+  contextId,
+  contextLanguage,
   createOptions,
   egress,
   entry,
@@ -62,6 +66,7 @@ import {
   listFilters,
   nameOf,
   otherUser,
+  ourErrors,
   pathFor,
   processInfo,
   q,
@@ -73,8 +78,10 @@ import {
   seconds,
   snapshotInfo,
   statCommand,
+  translate,
   watchCommand,
 } from "./e2b-types.js";
+import { Git } from "./e2b-git.js";
 import { CommandDeniedError, type Execution as OurExecution, Process, SandboxesError, Sandbox as QrSandbox, Terminal } from "./index.js";
 
 export {
@@ -106,9 +113,12 @@ export {
   TemplateNotFoundError,
   TimeoutError,
 } from "./e2b-types.js";
+export { Git, GitAuthError, GitUpstreamError } from "./e2b-git.js";
+export type * from "./e2b-git.js";
 export type {
   CommandResult,
   ConnectionOpts,
+  Context,
   EntryInfo,
   FilesystemEvent,
   Logs,
@@ -523,7 +533,24 @@ export type SandboxConnectOpts = ConnectionOpts & {
   timeoutMs?: number;
 };
 
+export interface CreateCodeContextOpts {
+  /** The folder it starts in. The home folder unless given. */
+  cwd?: string;
+  /** "python", the only one with contexts here. */
+  language?: string;
+  requestTimeoutMs?: number;
+}
+
+export interface SandboxForkOpts extends ConnectionOpts {
+  /** 1 to 10. 1 unless given. */
+  count?: number;
+  /** The copies' life. */
+  timeoutMs?: number;
+}
+
 export interface RunCodeOpts {
+  /** One of createCodeContext()'s kernels, instead of the sandbox's own. */
+  context?: Context | string;
   /** "python" unless given. "javascript", "typescript" and "bash" run as a script. */
   language?: string;
   onStdout?: (o: OutputMessage) => Maybe<unknown>;
@@ -546,6 +573,7 @@ export class Sandbox {
   readonly commands: Commands;
   readonly files: Filesystem;
   readonly pty: Pty;
+  readonly git: Git;
   /** Our own Sandbox, for everything E2B's doesn't have. */
   readonly raw: QrSandbox;
   private exposed = new Map<number, Promise<unknown>>();
@@ -556,6 +584,7 @@ export class Sandbox {
     this.commands = new Commands(sbx);
     this.files = new Filesystem(sbx);
     this.pty = new Pty(sbx);
+    this.git = new Git(this.commands);
   }
 
   get sandboxId(): string {
@@ -690,6 +719,22 @@ export class Sandbox {
     return this.pause();
   }
 
+  static async fork<S extends typeof Sandbox>(this: S, sandboxId: string, opts: SandboxForkOpts = {}): Promise<(InstanceType<S> | Error)[]> {
+    return (await this.open(sandboxId, opts)).fork(opts);
+  }
+
+  /**
+   * Running copies of it with its memory, programs and files, while it goes on. One entry for each: a Sandbox, or
+   * the error that says why that copy didn't start.
+   */
+  async fork({ count = 1, timeoutMs }: SandboxForkOpts = {}): Promise<(this | Error)[]> {
+    if (!Number.isInteger(count) || count < 1 || count > 10) throw new InvalidArgumentError("fork makes 1 to 10 copies at a time");
+    const r = await this.raw.clone({ count, timeoutSec: timeoutMs === undefined ? undefined : seconds(timeoutMs) });
+    const status: Record<string, number> = { busy: 503, rate_limited: 429 };
+    const copy = this.constructor as new (sbx: QrSandbox) => this;
+    return [...r.sandboxes.map((s) => new copy(s)), ...r.errors.map((e) => translate(new SandboxesError(status[e.code] ?? 500, e.code, e.message)) as Error)];
+  }
+
   static async createSnapshot(sandboxId: string, opts: ConnectionOpts & { name?: string } = {}): Promise<SnapshotInfo> {
     return (await this.open(sandboxId, opts)).createSnapshot(opts);
   }
@@ -747,19 +792,43 @@ export class Sandbox {
   }
 
   /**
+   * A Python kernel of its own, starting in the folder cwd: cells run with runCode's context option share variables
+   * with each other only.
+   */
+  async createCodeContext(opts: CreateCodeContextOpts = {}): Promise<Context> {
+    contextLanguage(opts.language);
+    return { ...(await ourErrors(this.raw.createCodeContext({ cwd: opts.cwd }))), language: "python" };
+  }
+
+  async listCodeContexts(): Promise<Context[]> {
+    return (await ourErrors(this.raw.codeContexts())).map((c) => ({ ...c, language: "python" }));
+  }
+
+  /** Clears a context's variables and ends a cell still running in it. */
+  async restartCodeContext(context: Context | string): Promise<void> {
+    await ourErrors(this.raw.restartCode(contextId(context)));
+  }
+
+  /** Ends a context and what its cells started. */
+  async removeCodeContext(context: Context | string): Promise<void> {
+    await ourErrors(this.raw.removeCodeContext(contextId(context)));
+  }
+
+  /**
    * Runs Python in a kernel that keeps variables between calls, like a notebook.
    *
    * language "javascript", "typescript" or "bash" runs the code as a script instead: nothing is kept between calls,
    * and only what it prints comes back. A cell that runs past timeoutMs throws TimeoutError. The callbacks are called
    * once the cell has ended.
    */
-  async runCode(code: string, opts: RunCodeOpts & { context?: unknown } = {}): Promise<Execution> {
-    if (opts.context) throw new InvalidArgumentError("Code contexts aren't supported here: each sandbox has one Python kernel");
+  async runCode(code: string, opts: RunCodeOpts = {}): Promise<Execution> {
+    if (opts.context && opts.language) throw new InvalidArgumentError("Give runCode a context or a language, not both");
+    const context = opts.context && contextId(opts.context);
     const timeoutMs = opts.timeoutMs === undefined ? 300_000 : opts.timeoutMs || 3_600_000;
     const script = scriptCommand(opts.language);
     const x = script
       ? scriptExecution(await this.raw.exec(script, { stdin: code, env: opts.envs, timeoutMs, sudo: "auto" }), timeoutMs)
-      : cellExecution(await this.raw.runCode(code, { env: opts.envs, timeoutMs }), timeoutMs);
+      : cellExecution(await ourErrors(this.raw.runCode(code, { env: opts.envs, timeoutMs, context })), timeoutMs);
     for (const line of x.logs.stdout) await opts.onStdout?.(new OutputMessage(line));
     for (const line of x.logs.stderr) await opts.onStderr?.(new OutputMessage(line, undefined, true));
     for (const r of x.results) await opts.onResult?.(r);

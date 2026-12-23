@@ -762,9 +762,35 @@ export function scriptExecution(e: OurExecution, limitMs: number): Execution {
 
 /** Our runCode answer as an Execution. Throws when the cell ran out of time. */
 export function cellExecution(r: CodeRun, limitMs: number): Execution {
+  if (r.error?.name === "ContextNotFound") throw new NotFoundError(r.error.value);
   if (r.error?.name === "TimeoutError" && r.execution?.timedOut) throw lateCell(limitMs);
   const results = r.results.map(({ main, ...x }) => new Result(x, !!main));
   return new Execution(results, { stdout: lines(r.stdout), stderr: lines(r.stderr) }, r.error ? new ExecutionError(r.error.name, r.error.value, r.error.traceback) : undefined);
+}
+
+/** A Python kernel of its own: what createCodeContext returns, for runCode's context option. */
+export interface Context {
+  id: string;
+  language: string;
+  /** The folder it started in. */
+  cwd: string;
+}
+
+export function contextLanguage(language = "python"): void {
+  if (!["python", "python3", "py"].includes(language.toLowerCase())) {
+    throw new InvalidArgumentError(`Only Python has contexts here. runCode(code, { language: "${language}" }) runs ${language} as a script`);
+  }
+}
+
+export const contextId = (context: Context | string): string => (typeof context === "string" ? context : context.id);
+
+/** For the errors our own Sandbox throws without asking the API, which Client doesn't see. */
+export async function ourErrors<T>(call: Promise<T>): Promise<T> {
+  try {
+    return await call;
+  } catch (e) {
+    throw translate(e);
+  }
 }
 
 /** Here so that a library that names itself to E2B's SDK can keep doing so. It changes nothing. */

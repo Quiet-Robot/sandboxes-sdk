@@ -87,6 +87,7 @@ print(cell["results"][0]["text"])  # 6
 if cell["error"]:
     print(cell["error"]["traceback"])
 sbx.restart_code()  # clears variables
+sbx.run_code("df = None", context="second")  # a kernel of its own; create_code_context(cwd=...) picks its folder
 ```
 
 ### Files, ports and state
