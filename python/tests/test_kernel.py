@@ -177,8 +177,11 @@ class KernelTest(unittest.TestCase):
     def assert_ended(self, pid):
         state = Path("/proc", str(pid), "stat")
         for _ in range(50):
-            # Z: ended, and waiting for whoever adopted it.
-            if not state.exists() or state.read_text().split(") ")[1][0] == "Z":
+            try:
+                # Z: ended, and waiting for whoever adopted it.
+                if state.read_text().split(") ")[1][0] == "Z":
+                    return
+            except (FileNotFoundError, ProcessLookupError):
                 return
             time.sleep(0.05)
         self.fail("the cell's process is still running")

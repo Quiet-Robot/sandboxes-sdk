@@ -32,6 +32,7 @@ import uuid
 from typing import Any, Callable, Dict, List, Optional, Union
 
 from . import _credentials, _threads, _tls
+from ._pack import pack
 
 # The hosted service. Change it with scripts/set-sdk-base-url.sh so both SDKs
 # stay in step.
@@ -1582,23 +1583,55 @@ class Sandboxes:
         wait: bool = True,
         timeout_sec: float = 1800,
         on_log: Optional[Callable[[str], None]] = None,
+        files: Optional[Union[str, bytes, "os.PathLike[str]"]] = None,
+        start: Optional[Json] = None,
+        cpus: Optional[int] = None,
+        memory_mb: Optional[int] = None,
     ) -> Json:
-        """Builds your own template from a Dockerfile. Its last stage must start FROM one of
-        ours (quietrobot/base, quietrobot/browser, ...). There is no build context: fetch files
-        with RUN or ADD a URL. Builds are billed at Eco rates. wait=True (the default)
+        """Builds your own template from a Dockerfile that starts FROM one of ours
+        (quietrobot/base, quietrobot/browser, ...) or any public Linux image (node:24).
+        files is the folder COPY and ADD take from (see send_template_files). start is what
+        every new sandbox runs: {"cmd": "npm start", "cwd": "/app", "port": 3000}; a create
+        waits until something listens on port, or readyCmd exits 0. cpus and memory_mb are the
+        size of a sandbox that names none. Builds are billed at Eco rates. wait=True (the default)
         waits until the build is ready, or raises with the build's error. on_log gets the
         build's output as it comes while it waits."""
-        t = self.request("POST", "/templates", {"name": name, "dockerfile": dockerfile, "description": description, "warmPool": warm_pool})
+        body = {
+            "name": name, "dockerfile": dockerfile, "description": description, "warmPool": warm_pool,
+            "files": self.send_template_files(files) if files else None, "start": start, "cpus": cpus, "memoryMb": memory_mb,
+        }  # fmt: skip
+        t = self.request("POST", "/templates", body)
         return self.wait_for_template(t["id"], timeout_sec, on_log) if wait else t
 
-    def rebuild_template(self, id_or_name: str, dockerfile: Optional[str] = None) -> Json:
-        """Builds a template again, with a new Dockerfile or the same one. Returns the build."""
-        r = self.request("POST", f"/templates/{_q(id_or_name)}/builds", {"dockerfile": dockerfile})
+    def send_template_files(self, files: Union[str, bytes, "os.PathLike[str]"]) -> str:
+        """Sends the folder a template's Dockerfile copies from, and returns its id for create_template
+        and rebuild_template, which also take the folder itself. Its .dockerignore is followed; without
+        one, .git and node_modules stay out. bytes are sent as they are: a gzipped tar, at most 100 MB."""
+        if isinstance(files, str) and files.startswith("tfl_"):
+            return files
+        packed = bytes(files) if isinstance(files, (bytes, bytearray)) else pack(files)
+        return self.request("POST", "/template-files", packed, timeout=max(self.timeout, 600))["id"]
+
+    def rebuild_template(
+        self,
+        id_or_name: str,
+        dockerfile: Optional[str] = None,
+        files: Optional[Union[str, bytes, "os.PathLike[str]", bool]] = None,
+        start: Optional[Union[Json, bool]] = None,
+    ) -> Json:
+        """Builds a template again. What you leave out (dockerfile, files, start) is the last build's;
+        False for files or start means none. Returns the build."""
+        body: Json = {} if dockerfile is None else {"dockerfile": dockerfile}
+        if files is not None:
+            body["files"] = self.send_template_files(files) if not isinstance(files, bool) else None
+        if start is not None:
+            body["start"] = start or None
+        r = self.request("POST", f"/templates/{_q(id_or_name)}/builds", body, keep_none=True)
         # The API answers {"build": ..., "warnings": [...]}.
         return r.get("build", r) if isinstance(r, dict) else r
 
     def update_template(self, id_or_name: str, **fields: Any) -> Json:
-        """Changes description or warmPool."""
+        """Changes description, warmPool, start, or cpus and memoryMb, without a build. None takes one away."""
         return self.request("PATCH", f"/templates/{_q(id_or_name)}", fields, keep_none=True)
 
     def delete_template(self, id_or_name: str) -> Json:

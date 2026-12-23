@@ -8,6 +8,7 @@
  */
 
 import { KERNEL_B64 } from "./kernel.js";
+import { pack } from "./pack.js";
 
 declare const process: { env: Record<string, string | undefined> } | undefined;
 
@@ -48,19 +49,51 @@ export interface TemplateInfo {
   description: string | null;
   /** ready once a build has finished; a template keeps its last good image while a rebuild runs. */
   status: "building" | "ready" | "failed";
-  /** Which of our templates it's built on. */
+  /** Which of our templates it's built on; null when it is built on another image. */
   base: OfficialTemplate | null;
+  /** The image it is built on when that isn't one of ours. */
+  image?: string | null;
   sizeBytes: number | null;
+  /** What each new sandbox runs. */
+  start?: TemplateStartInfo | null;
+  /** The size of a sandbox that names none. */
+  cpus?: number | null;
+  memoryMb?: number | null;
   warnings?: string[];
   builds?: TemplateBuild[];
   [k: string]: unknown;
 }
 
+/** A command every new sandbox of a template runs. A create waits until something listens on port, or readyCmd exits 0. */
+export interface TemplateStart {
+  cmd: string;
+  cwd?: string;
+  env?: Record<string, string>;
+  port?: number;
+  readyCmd?: string;
+  /** How long a create waits, up to 75 seconds. */
+  timeoutSec?: number;
+}
+
+/** A template's start command as the API shows it: the names of its variables, never their values. */
+export interface TemplateStartInfo {
+  cmd: string;
+  cwd: string | null;
+  env: string[];
+  port: number | null;
+  readyCmd: string | null;
+  timeoutSec: number | null;
+}
+
+/** The files a template's Dockerfile copies: a folder's path, a gzipped tar, or the id sendTemplateFiles() gave. */
+export type TemplateFiles = string | Uint8Array;
+
 export interface TemplateBuild {
   id: string;
   templateId: string | null;
   status: "queued" | "building" | "sealing" | "ready" | "failed" | "cancelled";
-  base: string;
+  base: string | null;
+  image?: string | null;
   error: string | null;
   sizeBytes: number | null;
   /** The end of the build output (templateBuild() only). */
@@ -2811,26 +2844,42 @@ export class Sandboxes {
   }
 
   /**
-   * Builds your own template from a Dockerfile. Its last stage must start FROM
-   * one of ours (quietrobot/base, quietrobot/browser, ...). There is no build
-   * context: fetch files with RUN or ADD a URL. Builds are billed at Eco
-   * rates. wait: true (the default) waits until the build is ready or fails,
-   * and onLog gets the build's output as it comes.
+   * Builds your own template from a Dockerfile that starts FROM one of ours
+   * (quietrobot/base, quietrobot/browser, ...) or any public Linux image
+   * (node:24). files is the folder COPY and ADD take from, start is what every
+   * new sandbox runs, and cpus and memoryMb are the size of a sandbox that
+   * names none. Builds are billed at Eco rates. wait: true (the default) waits
+   * until the build is ready or fails, and onLog gets the build's output as it
+   * comes.
    */
-  async createTemplate(opts: { name: string; dockerfile: string; description?: string; warmPool?: number; wait?: boolean; timeoutMs?: number; onLog?: (text: string) => void }): Promise<TemplateInfo> {
-    const { wait = true, timeoutMs, onLog, ...body } = opts;
-    const t = await this.request<TemplateInfo>("POST", "/templates", body);
+  async createTemplate(opts: { name: string; dockerfile: string; files?: TemplateFiles; start?: TemplateStart; cpus?: number; memoryMb?: number; description?: string; warmPool?: number; wait?: boolean; timeoutMs?: number; onLog?: (text: string) => void }): Promise<TemplateInfo> {
+    const { wait = true, timeoutMs, onLog, files, ...body } = opts;
+    const t = await this.request<TemplateInfo>("POST", "/templates", { ...body, files: files === undefined ? undefined : await this.sendTemplateFiles(files) });
     return wait ? this.waitForTemplate(t.id, timeoutMs, onLog) : t;
   }
 
-  /** Builds a template again, with a new Dockerfile or the same one. */
-  async rebuildTemplate(idOrName: string, dockerfile?: string): Promise<TemplateBuild> {
+  /**
+   * Sends the folder a template's Dockerfile copies from, and returns its id
+   * for createTemplate and rebuildTemplate, which also take the folder itself.
+   * Its .dockerignore is followed; without one, .git and node_modules stay out.
+   * Bytes are sent as they are: a gzipped tar, at most 100 MB.
+   */
+  async sendTemplateFiles(files: TemplateFiles): Promise<string> {
+    if (typeof files === "string" && files.startsWith("tfl_")) return files;
+    const packed = typeof files === "string" ? await pack(files) : files;
+    return (await this.request<{ id: string }>("POST", "/template-files", packed, false, "application/gzip")).id;
+  }
+
+  /** Builds a template again. What you leave out is the last build's; files or start as null means none. */
+  async rebuildTemplate(idOrName: string, changes: string | { dockerfile?: string; files?: TemplateFiles | null; start?: TemplateStart | null } = {}): Promise<TemplateBuild> {
+    const { files, ...body } = typeof changes === "string" ? { dockerfile: changes, files: undefined } : changes;
     // The API answers { build, warnings }.
-    const r = await this.request<{ build?: TemplateBuild } & Partial<TemplateBuild>>("POST", `/templates/${enc(idOrName)}/builds`, dockerfile === undefined ? {} : { dockerfile });
+    const r = await this.request<{ build?: TemplateBuild } & Partial<TemplateBuild>>("POST", `/templates/${enc(idOrName)}/builds`, { ...body, files: files ? await this.sendTemplateFiles(files) : files });
     return (r.build ?? r) as TemplateBuild;
   }
 
-  async updateTemplate(idOrName: string, changes: { description?: string | null; warmPool?: number }): Promise<TemplateInfo> {
+  /** Changes a template without a build. null takes start or the size away. */
+  async updateTemplate(idOrName: string, changes: { description?: string | null; warmPool?: number; start?: TemplateStart | null; cpus?: number | null; memoryMb?: number | null }): Promise<TemplateInfo> {
     return this.request<TemplateInfo>("PATCH", `/templates/${enc(idOrName)}`, changes);
   }
 

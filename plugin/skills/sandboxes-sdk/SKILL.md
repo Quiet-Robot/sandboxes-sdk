@@ -78,7 +78,8 @@ with qr.create(template="code-interpreter", egress={"mode": "allowlist", "allow"
 - **Speed**: start from the closest template (`list` with `qr.templates()`),
   snapshot after installing dependencies and create later sandboxes with
   `snapshotId`, or build your own template from a Dockerfile with
-  `qr.createTemplate({ name, dockerfile })`.
+  `qr.createTemplate({ name, dockerfile })`. `files` is the folder `COPY` takes
+  from and `start` is what every new sandbox runs.
 - **Long output**: stream with `onStdout` / `onStderr` (`on_stdout`) instead
   of waiting for the whole result.
 - **Many at once**: `sbx.fork({ count: n })` copies a prepared sandbox,
@@ -100,9 +101,9 @@ from quietrobot_sandboxes.e2b import Sandbox, AsyncSandbox  # was e2b
 
 The other E2B packages have their own: `@quietrobot/sandboxes/e2b-code-interpreter`
 and `/e2b-desktop`, `quietrobot_sandboxes.e2b_code_interpreter` and `.e2b_desktop`. Set `QR_API_KEY` instead of
-`E2B_API_KEY`. Code contexts, `fork` and `sandbox.git` work as in E2B, and so do signed file links,
-which need a card on file. Its template builder isn't covered: build a custom template with `createTemplate`, and use `sbx.raw`
-(the native sandbox) for the rest. Their own template names must exist here first.
+`E2B_API_KEY`. `Template` is E2B's builder: build your own templates here under their names
+before starting sandboxes from them. Code contexts, `fork` and `sandbox.git` work as in E2B, and so do
+signed file links, which need a card on file. Use `sbx.raw` (the native sandbox) for the rest.
 
 ## Reference
 

@@ -347,7 +347,10 @@ if (job) {
   (`ubuntu:24.04` also works); the rest are Debian. `go`, `mcp-toolbox` and `reverse-engineering` are archived
   (December 2026) and answer with an error that names what to use instead. Build your own:
   `await qr.createTemplate({ name: "my-agent", dockerfile })` waits for the
-  build; also `qr.templates()`, `qr.template(name)`, `qr.rebuildTemplate()`,
+  build, on one of ours or any public Linux image (`FROM node:24`).
+  `files: "./app"` is the folder `COPY` takes from (Node.js 20.16 or later),
+  `start: { cmd: "npm start", port: 3000 }` is what every new sandbox runs,
+  and `cpus` and `memoryMb` are the size of a sandbox that names none; also `qr.templates()`, `qr.template(name)`, `qr.rebuildTemplate()`,
   `qr.updateTemplate()`, `qr.deleteTemplate()`, `qr.templateBuild(id)`.
 - Not sure what to allow? Start with `egress: { mode: "allowlist", allow: [] }`,
   run your workload, and add the hosts the audit log shows as blocked with

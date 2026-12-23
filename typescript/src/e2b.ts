@@ -21,8 +21,11 @@
  *   - A process id is a string.
  *   - fork() makes at most 10 copies at a time. Code contexts are Python only.
  *   - git sends a user name and password outside the command, so your audit log doesn't have them.
+ *   - Template() builds your own template from the same chain of calls. It becomes a Dockerfile, built from nothing
+ *     each time, and its start command runs as each sandbox starts, not once while building.
  *   - downloadUrl and uploadUrl links need a card on file, and last a day unless you say, 7 days at most.
- *   - Not here: the Template builder, volumes' own files and MCP.
+ *   - Not here: template tags, templates that start from one of your own or from a private registry, dev containers,
+ *     volumes' own files and MCP.
  */
 
 import {
@@ -136,6 +139,7 @@ export type {
   WriteInfo,
 } from "./e2b-types.js";
 export { CommandDeniedError, SandboxesError };
+export * from "./e2b-template.js";
 
 type Maybe<T> = T | Promise<T>;
 

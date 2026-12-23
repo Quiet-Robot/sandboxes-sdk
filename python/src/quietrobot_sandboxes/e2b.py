@@ -21,8 +21,11 @@ Differences worth knowing:
   * A process id is a string. commands.run waits for its answer however short request_timeout is.
   * fork() makes at most 10 copies at a time. Code contexts are Python only.
   * git sends a user name and password outside the command, so your audit log doesn't have them.
+  * Template builds your own template from the same chain of calls. It becomes a Dockerfile, built from nothing each
+    time, and its start command runs as each sandbox starts, not once while building.
   * download_url and upload_url links need a card on file, and last a day unless you say, 7 days at most.
-  * Not here: the Template builder, volumes' own files and MCP.
+  * Not here: template tags, templates that start from one of your own or from a private registry, dev containers,
+    volumes' own files and MCP.
 """
 
 from __future__ import annotations
@@ -59,6 +62,29 @@ from ._e2b_types import (
     WriteInfo,
     connect_client,
 )
+from ._e2b_template import (
+    BuildException,
+    BuildInfo,
+    BuildStatusReason,
+    FileUploadException,
+    LogEntry,
+    LogEntryEnd,
+    LogEntryStart,
+    ReadyCmd,
+    Template,
+    TemplateBase,
+    TemplateBuilder,
+    TemplateBuildStatus,
+    TemplateBuildStatusResponse,
+    TemplateClass,
+    TemplateFinal,
+    default_build_logger,
+    wait_for_file,
+    wait_for_port,
+    wait_for_process,
+    wait_for_timeout,
+    wait_for_url,
+)
 from .client import HOME as _HOME
 from .client import Process, Terminal
 from .client import Sandbox as _QrSandbox
@@ -70,14 +96,36 @@ __all__ = [
     "AsyncCommandHandle",
     "AsyncSandbox",
     "AsyncSandboxPaginator",
+    "AsyncTemplate",
     "AsyncWatchHandle",
+    "BuildException",
+    "BuildInfo",
+    "BuildStatusReason",
     "CommandHandle",
     "Commands",
+    "FileUploadException",
     "Filesystem",
+    "LogEntry",
+    "LogEntryEnd",
+    "LogEntryStart",
     "Pty",
+    "ReadyCmd",
     "Sandbox",
     "SandboxPaginator",
+    "Template",
+    "TemplateBase",
+    "TemplateBuildStatus",
+    "TemplateBuildStatusResponse",
+    "TemplateBuilder",
+    "TemplateClass",
+    "TemplateFinal",
     "WatchHandle",
+    "default_build_logger",
+    "wait_for_file",
+    "wait_for_port",
+    "wait_for_process",
+    "wait_for_timeout",
+    "wait_for_url",
 ]
 
 
@@ -724,4 +772,4 @@ def _callbacks(x: Execution, on_stdout, on_stderr, on_result, on_error) -> List[
     return [(callback, items) for callback, items in pairs if callback]
 
 
-from ._e2b_async import AsyncCommandHandle, AsyncGit, AsyncSandbox, AsyncSandboxPaginator, AsyncWatchHandle  # noqa: E402 (it builds on the classes above)
+from ._e2b_async import AsyncCommandHandle, AsyncGit, AsyncSandbox, AsyncSandboxPaginator, AsyncTemplate, AsyncWatchHandle  # noqa: E402 (it builds on the classes above)

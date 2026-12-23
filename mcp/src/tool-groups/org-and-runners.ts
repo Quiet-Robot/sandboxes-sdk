@@ -23,7 +23,67 @@ function registerTemplateAndWalletTools(ctx: McpToolContext) {
       const r = await qr().templates();
       return json({
         official: r.official,
-        yours: r.templates.map((t) => ({ name: t.name, status: t.status, base: t.base, description: t.description })),
+        yours: r.templates.map((t) => ({ name: t.name, status: t.status, base: t.base ?? t.image, description: t.description, start: t.start, cpus: t.cpus, memoryMb: t.memoryMb })),
+      });
+    },
+  );
+
+  server.registerTool(
+    "build_template",
+    {
+      title: "Build a template",
+      description:
+        "Builds the organization's own template from a Dockerfile, so new sandboxes start with your tools already in them. A template of the same name is built again, and its old image is used until the new one is ready. FROM is one of ours (quietrobot/base, quietrobot/browser, ...) or any public Linux image (node:24, ubuntu:24.04). There are no files to COPY from here: write small ones with COPY <<EOF, or clone and download with RUN. It returns at once; follow it with check_template. A build takes minutes and is billed at Eco rates.",
+      inputSchema: {
+        name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).max(63).describe("Lowercase letters, digits and dashes. Pass it as create_sandbox's template once it is ready"),
+        dockerfile: z.string().min(1).describe("The Dockerfile's text"),
+        start: z
+          .object({
+            cmd: z.string().describe("What every new sandbox runs, such as npm start"),
+            cwd: z.string().optional(),
+            port: z.number().int().min(1).max(65535).optional().describe("create_sandbox waits until something listens here"),
+            readyCmd: z.string().optional().describe("Or waits until this command exits 0"),
+          })
+          .optional(),
+        cpus: z.number().int().optional().describe("The size of a sandbox that names none"),
+        memoryMb: z.number().int().optional().describe("With cpus"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    },
+    async ({ name, dockerfile, start, cpus, memoryMb }) => {
+      try {
+        const t = await qr().createTemplate({ name, dockerfile, start, cpus, memoryMb, wait: false });
+        return json({ name: t.name, status: t.status, warnings: t.warnings });
+      } catch (e) {
+        if ((e as { code?: string }).code !== "conflict") throw e;
+      }
+      // The size first: one the API refuses is refused before a build is paid for.
+      if (cpus || memoryMb) await qr().updateTemplate(name, { cpus, memoryMb });
+      const b = await qr().rebuildTemplate(name, { dockerfile, start });
+      return json({ name, status: b.status, rebuilding: true });
+    },
+  );
+
+  server.registerTool(
+    "check_template",
+    {
+      title: "Check a template",
+      description: "One of the organization's own templates: whether its newest build is done, why it failed, and the end of the build's output.",
+      inputSchema: { name: z.string().describe("The template's name or id") },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ name }) => {
+      const t = await qr().template(name);
+      const latest = t.builds?.[0];
+      const build = latest && (await qr().templateBuild(latest.id));
+      return json({
+        name: t.name,
+        status: t.status,
+        from: t.base ?? t.image,
+        start: t.start,
+        cpus: t.cpus,
+        memoryMb: t.memoryMb,
+        build: build && { id: build.id, status: build.status, error: build.error, log: build.log?.slice(-4000) },
       });
     },
   );

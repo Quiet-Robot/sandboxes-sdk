@@ -100,15 +100,17 @@ Matplotlib) or `desktop`. Python's `AsyncSandbox` is in the first two.
 
 Covered: sandboxes (create, connect, list, pause, snapshots, metrics, network and time limits), `commands`, `pty`,
 `files` with `watchDir`, `getHost`, `runCode` in Python, JavaScript, TypeScript and bash, and E2B's error classes.
+`Template` builds your own templates from the same chain of calls, copied files and start command included.
 A template name we don't have is a `TemplateNotFoundError` (`TemplateNotFoundException` in Python), not `base`.
 
 Also `createCodeContext`, `fork` (up to 10 copies at a time) and `sandbox.git`, which gives git a password without
 putting it in the command, so your audit log doesn't have it. `downloadUrl` and `uploadUrl` make signed links to a
 file, for a day unless you say how long.
 
-Not covered: E2B's template builder (use a Dockerfile and `createTemplate`), the MCP gateway and
-volumes by E2B's names. `sbx.raw` is the native sandbox behind an E2B-shaped one, for those and for everything else we
-have. The full guide: [Switch from E2B](https://quietrobot.ai/docs/sandboxes/switch-from-e2b).
+Not covered: template tags, templates that start from one of your own or from a private registry, dev containers,
+a Dockerfile whose last `WORKDIR` or `USER` has a variable that only its base image sets, the MCP gateway and volumes by E2B's names. `sbx.raw` is the native sandbox behind an
+E2B-shaped one, for those and for everything else we have. The full guide:
+[Switch from E2B](https://quietrobot.ai/docs/sandboxes/switch-from-e2b).
 
 ## Repository layout
 

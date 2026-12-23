@@ -52,7 +52,8 @@ Playwright), `desktop` (a graphical desktop), `coding-agent`, `fullstack-js`,
 `rust`, `postgres`, `github-runner`, `agent-frameworks`, `documents`,
 `browser-agent`, and `ubuntu` (Ubuntu 24.04 LTS, like `base`; `ubuntu:24.04` also
 works). The rest are Debian. `go`, `mcp-toolbox` and `reverse-engineering` are
-archived: asking for one returns an error that names what to use instead. The organization may have its own templates too.
+archived: asking for one returns an error that names what to use instead. The organization may have its own templates too;
+`build_template` makes one from a Dockerfile and `check_template` says when it is ready.
 Starting from the right template beats installing everything yourself.
 
 ## Network

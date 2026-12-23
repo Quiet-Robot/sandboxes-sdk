@@ -2,6 +2,17 @@
 
 The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship together at one version.
 
+## Unreleased
+
+### Templates
+- `Template` in the E2B layers builds a template from Python or TypeScript, as in E2B: `Template.build`,
+  `buildInBackground` (`build_in_background`), copied files, a start command and a ready check.
+- `createTemplate` and `rebuildTemplate` (`create_template`, `rebuild_template`) take `files`, a folder the Dockerfile
+  copies from, and `start`, what every new sandbox runs. `createTemplate` and `updateTemplate` take a default size.
+- A template can start from any public Linux image. For one that does, `base` is null and `image` names it.
+- `qr template-build` takes `--files`, `--start`, `--port`, `--ready`, `--start-in`, `--cpus`, `--memory` and `--e2b`.
+- MCP tools `build_template` and `check_template`.
+
 ## 0.8.0
 
 A minor release, because the E2B layers changed three behaviors and the first Python cell after the upgrade starts a fresh kernel. Each is marked **Changed** below. Everything else is additive or fixes a wrong answer.

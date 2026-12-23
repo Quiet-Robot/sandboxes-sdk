@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 from typing import Any, Dict, Optional
 
 from . import _cli_account
@@ -200,16 +201,38 @@ def cmd_policy(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def _built_on(t: dict) -> str:
+    return f"FROM quietrobot/{t['base']}" if t.get("base") else f"FROM {t.get('image') or '?'}"
+
+
 def cmd_templates(qr: Sandboxes, a: argparse.Namespace) -> int:
     r = qr.templates()
     lines = ["Ours:"] + [f"  {t['name']:<18} {t.get('title') or ''}" for t in r.get("official", [])]
-    lines += ["Yours:"] + ([f"  {t['name']:<18} {t['status']:<9} FROM quietrobot/{t.get('base') or '?'}" for t in r.get("templates", [])] or ["  none yet (qr template build NAME Dockerfile)"])
+    lines += ["Yours:"] + ([f"  {t['name']:<18} {t['status']:<9} {_built_on(t)}" for t in r.get("templates", [])] or ["  none yet (qr template-build NAME Dockerfile)"])
     _print(a, r, "\n".join(lines))
     return 0
 
 
 def cmd_template_build(qr: Sandboxes, a: argparse.Namespace) -> int:
-    dockerfile = sys.stdin.read() if a.dockerfile == "-" else open(a.dockerfile).read()
+    dockerfile = sys.stdin.read() if a.dockerfile == "-" else Path(a.dockerfile).read_text()
+    if a.start is None and (a.port or a.ready or a.start_in):
+        raise SystemExit("--port, --ready and --start-in go with --start")
+    if a.port and a.ready:
+        raise SystemExit("Give --port or --ready, not both")
+    if a.memory and not a.cpus:
+        raise SystemExit("--memory goes with --cpus")
+    start = {k: v for k, v in (("cmd", a.start), ("cwd", a.start_in), ("port", a.port), ("readyCmd", a.ready)) if v} or None
+    files: Any = a.files
+    if a.e2b:
+        from .e2b import Template
+
+        folder = a.files or ("." if a.dockerfile == "-" else Path(a.dockerfile).resolve().parent)
+        made = Template(file_context_path=folder).from_dockerfile(dockerfile if "\n" in dockerfile else dockerfile + "\n")
+        dockerfile, start = Template.to_dockerfile(made), start or made._start_command()
+        files = made._files()
+    if files:
+        files = qr.send_template_files(files)
+    size = {"cpus": a.cpus, "memory_mb": a.memory}
     try:
         existing = qr.template(a.name)
     except SandboxesError as err:
@@ -217,10 +240,15 @@ def cmd_template_build(qr: Sandboxes, a: argparse.Namespace) -> int:
             raise
         existing = None
     if existing:
-        qr.rebuild_template(a.name, dockerfile)
+        # The settings first: a size the API refuses is refused before a build is paid for.
+        changes = {k: v for k, v in (("cpus", a.cpus), ("memoryMb", a.memory), ("description", a.description)) if v}
+        if changes:
+            qr.update_template(a.name, **changes)
+        # What isn't given stays as it is, as in the API. --e2b says it all: a Dockerfile without a CMD has no start command.
+        qr.rebuild_template(a.name, dockerfile, files=files or (False if a.e2b else None), start=start or (False if a.e2b else None))
         t = qr.wait_for_template(a.name, on_log=_write(sys.stderr)) if not a.no_wait else qr.template(a.name)
     else:
-        t = qr.create_template(a.name, dockerfile, a.description, wait=not a.no_wait, on_log=_write(sys.stderr))
+        t = qr.create_template(a.name, dockerfile, a.description, wait=not a.no_wait, on_log=_write(sys.stderr), files=files, start=start, **size)
     for w in t.get("warnings") or []:
         print(f"warning: {w}", file=sys.stderr)
     _print(a, t, f"{t['name']} {t['status']}" + ("" if t["status"] == "ready" else f" (check with: qr template {t['name']})"))
@@ -230,7 +258,11 @@ def cmd_template_build(qr: Sandboxes, a: argparse.Namespace) -> int:
 def cmd_template(qr: Sandboxes, a: argparse.Namespace) -> int:
     t = qr.template(a.name)
     builds = t.get("builds") or []
-    text = f"{t['name']} {t['status']} FROM quietrobot/{t.get('base') or '?'}"
+    text = f"{t['name']} {t['status']} {_built_on(t)}"
+    if t.get("start"):
+        text += f"\nstarts: {t['start']['cmd']}"
+    if t.get("cpus"):
+        text += f"\nsize: {t['cpus']} vCPUs, {t['memoryMb']} MB"
     if builds and a.log:
         text += "\n" + (qr.template_build(builds[0]["id"]).get("log") or "")
     elif builds and builds[0].get("error"):
@@ -332,6 +364,14 @@ def add_org_and_template_parsers(add: Any) -> None:
     tb.add_argument("name")
     tb.add_argument("dockerfile", help="path to the Dockerfile, or - for stdin")
     tb.add_argument("--description")
+    tb.add_argument("--files", metavar="FOLDER", help="the folder COPY and ADD take from; its .dockerignore is followed")
+    tb.add_argument("--start", metavar="COMMAND", help="what every new sandbox runs, such as 'npm start'")
+    tb.add_argument("--start-in", metavar="FOLDER", help="the folder --start runs in")
+    tb.add_argument("--port", type=int, help="a new sandbox is ready once something listens on this port")
+    tb.add_argument("--ready", metavar="COMMAND", help="or once this command exits 0")
+    tb.add_argument("--cpus", type=int, help="vCPUs of a sandbox that names no size")
+    tb.add_argument("--memory", type=int, metavar="MB", help="memory of a sandbox that names no size; with --cpus")
+    tb.add_argument("--e2b", action="store_true", help="the Dockerfile was written for E2B: add its user and home folder, copy from the Dockerfile's folder, and start its CMD")
     tb.add_argument("--no-wait", action="store_true", help="return once the build has started")
     tg = add("template", cmd_template, "show one of your templates")
     tg.add_argument("name")

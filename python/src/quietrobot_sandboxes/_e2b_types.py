@@ -7,6 +7,7 @@ import contextlib
 import datetime as dt
 import json as _json
 import os
+import re
 import shlex
 import socket
 import threading
@@ -206,7 +207,17 @@ def connect_client(api_key: Optional[str] = None, domain: Optional[str] = None) 
 # -- options -----------------------------------------------------------------
 
 #: E2B's own template names, and the one of ours that has the same tools.
-TEMPLATES = {"code-interpreter-v1": "code-interpreter", "code-interpreter-beta": "code-interpreter"}
+TEMPLATES = {"code-interpreter-v1": "code-interpreter", "code-interpreter-beta": "code-interpreter", "ubuntu:24.04": "ubuntu:24.04", "ubuntu-24.04": "ubuntu-24.04"}
+
+
+def own_template(name: str) -> str:
+    """The name one of your own templates has here for the name E2B knew it by: lowercase letters, digits and dashes.
+    my_template:v2 is my-template-v2. A name that is allowed here stays as it is, such as my--app."""
+    if re.fullmatch(r"tpl_.*|[a-z][a-z0-9-]{1,47}", name):
+        return name
+    # E2B's names can start with the team's, and end with the default tag.
+    name = re.sub(r":(latest|default)$", "", name.split("/")[-1])
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
 
 
 def _egress(allow_internet_access: Optional[bool], network: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -267,7 +278,7 @@ def create_options(
     if template and template.startswith(("snp_", "snap_")):
         body["snapshot_id"] = template
     elif template:
-        body["template"] = TEMPLATES.get(template, template)
+        body["template"] = TEMPLATES.get(template) or own_template(template)
     if volume_mounts:
         body["volumes"] = [{"name": v if isinstance(v, str) else v.name, "path": path} for path, v in volume_mounts.items()]
     end = (lifecycle or {}).get("on_timeout")

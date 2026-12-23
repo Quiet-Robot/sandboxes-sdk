@@ -14,6 +14,7 @@ from typing import Any, AsyncIterator, Dict, List, Optional, Sequence, Union
 from . import _e2b_types as _t
 from . import _e2b_git, _threads, e2b
 from ._e2b_types import CommandResult, Context, EntryInfo, Execution, FilesystemEvent, ProcessInfo, PtySize, SandboxesError, SandboxException, WriteInfo
+from ._e2b_template import BuildInfo, Template, TemplateBase, TemplateBuildStatusResponse
 from .client import Process, Terminal
 from .client import Sandbox as _QrSandbox
 
@@ -512,3 +513,34 @@ class AsyncSandbox:
     async def __aexit__(self, *exc: Any) -> None:
         with contextlib.suppress(SandboxesError):
             await _run(self._sync.kill)
+
+
+class AsyncTemplate(TemplateBase):
+    """Template, with the calls that reach the network to await. on_build_logs may be async."""
+
+    @staticmethod
+    async def _call(method: Any, *args: Any, on_build_logs: Any = None, **opts: Any) -> Any:
+        return await _run(method, *args, on_build_logs=_threads.callback(on_build_logs), **opts)
+
+    @classmethod
+    async def build(cls, template: TemplateBase, name: Optional[str] = None, **opts: Any) -> BuildInfo:
+        """See Template.build."""
+        return await cls._call(Template.build, template, name, **opts)
+
+    @classmethod
+    async def build_in_background(cls, template: TemplateBase, name: Optional[str] = None, **opts: Any) -> BuildInfo:
+        return await cls._call(Template.build_in_background, template, name, **opts)
+
+    @classmethod
+    async def get_build_status(cls, build_info: BuildInfo, logs_offset: Optional[int] = None, **opts: Any) -> TemplateBuildStatusResponse:
+        return await _run(Template.get_build_status, build_info, logs_offset, **opts)
+
+    @classmethod
+    async def exists(cls, name: str, **opts: Any) -> bool:
+        return await _run(Template.exists, name, **opts)
+
+    alias_exists = exists
+
+    @classmethod
+    async def delete(cls, name: str, **opts: Any) -> None:
+        await _run(Template.delete, name, **opts)

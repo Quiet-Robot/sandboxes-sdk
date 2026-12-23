@@ -265,7 +265,18 @@ export interface SandboxOpts extends ConnectionOpts {
 }
 
 /** E2B's own template names, and the one of ours that has the same tools. */
-const TEMPLATES: Record<string, string> = { "code-interpreter-v1": "code-interpreter", "code-interpreter-beta": "code-interpreter" };
+const TEMPLATES: Record<string, string> = { "code-interpreter-v1": "code-interpreter", "code-interpreter-beta": "code-interpreter", "ubuntu:24.04": "ubuntu:24.04", "ubuntu-24.04": "ubuntu-24.04" };
+
+/**
+ * The name one of your own templates has here for the name E2B knew it by: lowercase letters, digits and dashes.
+ * my_template:v2 is my-template-v2. A name that is allowed here stays as it is, such as my--app.
+ */
+export function ownTemplate(name: string): string {
+  if (/^(tpl_.*|[a-z][a-z0-9-]{1,47})$/.test(name)) return name;
+  // E2B's names can start with the team's, and end with the default tag.
+  const own = name.split("/").pop()!.replace(/:(latest|default)$/, "");
+  return own.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
 
 export function egress(allowInternetAccess: boolean | undefined, network: SandboxNetworkUpdate = {}): { mode: EgressMode; allow?: string[]; deny?: string[] } | undefined {
   const { allowOut, denyOut, allowInternetAccess: also, allowPublicTraffic, ...other } = network as SandboxNetworkOpts;
@@ -305,7 +316,7 @@ export function createOptions(template: string | undefined, o: SandboxOpts): Cre
     idempotencyKey: o.idempotencyKey,
   };
   if (template && /^sna?p_/.test(template)) ours.snapshotId = template;
-  else if (template) ours.template = TEMPLATES[template] ?? template;
+  else if (template) ours.template = TEMPLATES[template] ?? ownTemplate(template);
   if (o.volumeMounts) ours.volumes = Object.entries(o.volumeMounts).map(([path, v]) => ({ name: typeof v === "string" ? v : v.name, path }));
   const end = o.lifecycle?.onTimeout;
   if ((typeof end === "object" ? end.action : end) === "kill") ours.ephemeral = true;
