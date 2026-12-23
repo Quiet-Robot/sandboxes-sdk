@@ -13,15 +13,15 @@ const itemsSchema = z
 const LIFECYCLE_ACTIONS = [
   ["pause_sandbox", "Pause a sandbox", "Freezes the sandbox (memory, files and processes kept); paused time isn't billed."],
   ["resume_sandbox", "Resume a sandbox", "Resumes a paused sandbox."],
-  ["destroy_sandbox", "Destroy a sandbox", "Stops the sandbox for good and deletes its files, unless snapshotted. It answers status stopped; the record stays in list_sandboxes under stopped, and costs nothing."],
+  ["destroy_sandbox", "Destroy a sandbox", "Stops the sandbox for good and deletes its files, unless snapshotted. Its volumes are saved first; when they can't be, it isn't destroyed and the error says why. It answers status stopped; the record stays in list_sandboxes under stopped, and costs nothing."],
 ] as const;
 
 type LifecycleActionName = (typeof LIFECYCLE_ACTIONS)[number][0];
 
-function applyLifecycleAction(name: LifecycleActionName, s: Sandbox) {
+function applyLifecycleAction(name: LifecycleActionName, s: Sandbox, discardVolumeChanges = false) {
   if (name === "pause_sandbox") return s.pause();
   if (name === "resume_sandbox") return s.resume();
-  return s.destroy();
+  return s.destroy({ discardVolumeChanges });
 }
 
 function registerBrowserAuthTools(ctx: McpToolContext) {
@@ -434,13 +434,17 @@ function registerPowerLifecycleTools(ctx: McpToolContext) {
   const { server, sandbox, load, sid } = ctx;
   for (const [name, title, act] of LIFECYCLE_ACTIONS) {
     const annotations = name === "destroy_sandbox" ? { readOnlyHint: false, destructiveHint: true } : { readOnlyHint: false, destructiveHint: false };
-    server.registerTool(name, { title, description: act, inputSchema: { sandboxId: sid }, annotations }, async (a) => {
+    const run = async (a: { sandboxId?: string; discardVolumeChanges?: boolean }) => {
       if (!a.sandboxId && !(await load())) return text("No current sandbox.", true);
       const s = await sandbox(a.sandboxId);
-      const info = await applyLifecycleAction(name, s);
+      const info = await applyLifecycleAction(name, s, a.discardVolumeChanges);
       if (name === "destroy_sandbox") await untrackDestroyedSandbox(ctx, s.id);
       return json({ id: info.id, status: info.status });
-    });
+    };
+    if (name === "destroy_sandbox") {
+      const discardVolumeChanges = z.boolean().optional().describe("Destroy it even when the latest changes in its volumes can't be saved. They are lost for good, so ask the person first");
+      server.registerTool(name, { title, description: act, inputSchema: { sandboxId: sid, discardVolumeChanges }, annotations }, run);
+    } else server.registerTool(name, { title, description: act, inputSchema: { sandboxId: sid }, annotations }, run);
   }
 }
 

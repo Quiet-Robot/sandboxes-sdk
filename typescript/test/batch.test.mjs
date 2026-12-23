@@ -59,6 +59,24 @@ test("destroyMany sends ids and/or metadata, and never an empty request", async 
   assert.equal(calls.length, 2);
 });
 
+test("discardVolumeChanges is sent only when asked for", async () => {
+  const urls = [];
+  const fetch = async (url, init = {}) => {
+    urls.push([init.method ?? "GET", String(url).replace(/^.*\/sandboxes/, ""), init.body ? JSON.parse(init.body) : undefined]);
+    return new Response(JSON.stringify({ id: "sbx_1", status: "stopped", destroyed: ["sbx_1"] }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const client = new Sandboxes({ apiKey: "qr_test", baseUrl: "http://fake", fetch });
+  const s = await client.get("sbx_1");
+  await s.destroy();
+  await s.destroy({ discardVolumeChanges: true });
+  await client.destroyMatching({ a: "b" }, { discardVolumeChanges: true });
+  assert.deepEqual(urls.slice(1), [
+    ["DELETE", "/sbx_1", undefined],
+    ["DELETE", "/sbx_1?discardVolumeChanges=true", undefined],
+    ["POST", "/destroy", { metadata: { a: "b" }, discardVolumeChanges: true }],
+  ]);
+});
+
 test("destroyMatching calls again while more match, and stops when a call destroys none", async () => {
   const pages = [
     { destroyed: ["sbx_1", "sbx_2"], notFound: [], failed: [{ id: "sbx_3", code: "internal", message: "x" }], more: true },

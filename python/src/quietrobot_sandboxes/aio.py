@@ -1019,10 +1019,14 @@ class AsyncSandbox(_Twin):
     async def audit(self) -> List[Json]:
         return _wrap(await _threads.run(self._sync.audit))
 
-    async def destroy(self) -> Json:
+    async def destroy(self, *, discard_volume_changes: bool=False) -> Json:
         """Stops the sandbox and ends its billing. Answers once it is stopped; its microVM
-        is removed a few seconds after. Many at once: Sandboxes.destroy_many()."""
-        return _wrap(await _threads.run(self._sync.destroy))
+        is removed a few seconds after. Many at once: Sandboxes.destroy_many().
+
+        Its volumes are saved first. When they can't be, it isn't destroyed, and the error's
+        code is files_unreadable or volume_save_failed: discard_volume_changes=True destroys
+        it without the unsaved changes, and each volume keeps its last saved copy."""
+        return _wrap(await _threads.run(self._sync.destroy, discard_volume_changes=discard_volume_changes))
 
     async def __aenter__(self) -> "AsyncSandbox":
         return self
@@ -1183,25 +1187,26 @@ class AsyncSandboxes(_Twin):
         waits up to 330 seconds whatever the client's timeout."""
         return _wrap(await _threads.run(self._sync.create_many, count, **_callbacks(options)))
 
-    async def destroy_many(self, ids: Optional[List[str]]=None, *, metadata: Optional[Dict[str, str]]=None) -> Json:
+    async def destroy_many(self, ids: Optional[List[str]]=None, *, metadata: Optional[Dict[str, str]]=None, discard_volume_changes: bool=False) -> Json:
         """Destroys many sandboxes in one call, each as Sandbox.destroy() does. Give ids
         (1 to 200 sandbox ids or saved sandbox names), metadata (every key and value must
         match), or both (only the ids whose metadata matches). ids alone takes sandboxes
         in any status; metadata alone takes your sandboxes that aren't stopped yet, at
         most 200 a call, and "more" is True when others match: call again, or use
-        destroy_matching(). One already stopped counts as destroyed.
+        destroy_matching(). One already stopped counts as destroyed. discard_volume_changes
+        is as in Sandbox.destroy().
 
         Returns {"destroyed": [ids], "notFound": [refs], "failed": [{"id", "code",
         "message"}], "more": bool}. Neither, or an empty list or dict, raises ValueError
         before anything is sent: this never destroys everything."""
-        return _wrap(await _threads.run(self._sync.destroy_many, ids, metadata=metadata))
+        return _wrap(await _threads.run(self._sync.destroy_many, ids, metadata=metadata, discard_volume_changes=discard_volume_changes))
 
-    async def destroy_matching(self, metadata: Dict[str, str]) -> Json:
+    async def destroy_matching(self, metadata: Dict[str, str], *, discard_volume_changes: bool=False) -> Json:
         """Destroys every sandbox not yet stopped whose metadata has each key and value
         given, calling destroy_many(metadata=...) again while more match. Stops early,
         with "more" still True, when a call destroys none (each one it took failed).
         metadata must have at least one key."""
-        return _wrap(await _threads.run(self._sync.destroy_matching, metadata))
+        return _wrap(await _threads.run(self._sync.destroy_matching, metadata, discard_volume_changes=discard_volume_changes))
 
     async def execution(self, execution_id: str) -> Json:
         return _wrap(await _threads.run(self._sync.execution, execution_id))

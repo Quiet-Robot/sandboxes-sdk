@@ -1313,13 +1313,14 @@ class Sandboxes:
         r = self.request("POST", "/sandboxes/batch", {"count": count, "sandbox": sandbox}, timeout=max(self.timeout, _BATCH_TIMEOUT), idempotency_key=key)
         return {"sandboxes": [Sandbox(self, s) for s in r.get("sandboxes") or []], "failed": r.get("failed") or []}
 
-    def destroy_many(self, ids: Optional[List[str]] = None, *, metadata: Optional[Dict[str, str]] = None) -> Json:
+    def destroy_many(self, ids: Optional[List[str]] = None, *, metadata: Optional[Dict[str, str]] = None, discard_volume_changes: bool = False) -> Json:
         """Destroys many sandboxes in one call, each as Sandbox.destroy() does. Give ids
         (1 to 200 sandbox ids or saved sandbox names), metadata (every key and value must
         match), or both (only the ids whose metadata matches). ids alone takes sandboxes
         in any status; metadata alone takes your sandboxes that aren't stopped yet, at
         most 200 a call, and "more" is True when others match: call again, or use
-        destroy_matching(). One already stopped counts as destroyed.
+        destroy_matching(). One already stopped counts as destroyed. discard_volume_changes
+        is as in Sandbox.destroy().
 
         Returns {"destroyed": [ids], "notFound": [refs], "failed": [{"id", "code",
         "message"}], "more": bool}. Neither, or an empty list or dict, raises ValueError
@@ -1338,6 +1339,8 @@ class Sandboxes:
             body["ids"] = list(ids)
         if metadata is not None:
             body["metadata"] = dict(metadata)
+        if discard_volume_changes:
+            body["discardVolumeChanges"] = True
         r = self.request("POST", "/sandboxes/destroy", body, timeout=max(self.timeout, _BATCH_TIMEOUT)) or {}
         return {
             "destroyed": r.get("destroyed") or [],
@@ -1346,7 +1349,7 @@ class Sandboxes:
             "more": bool(r.get("more")),
         }
 
-    def destroy_matching(self, metadata: Dict[str, str]) -> Json:
+    def destroy_matching(self, metadata: Dict[str, str], *, discard_volume_changes: bool = False) -> Json:
         """Destroys every sandbox not yet stopped whose metadata has each key and value
         given, calling destroy_many(metadata=...) again while more match. Stops early,
         with "more" still True, when a call destroys none (each one it took failed).
@@ -1354,7 +1357,7 @@ class Sandboxes:
         out: Json = {"destroyed": [], "notFound": [], "failed": [], "more": False}
         failed: Dict[str, Json] = {}
         while True:
-            r = self.destroy_many(metadata=metadata)
+            r = self.destroy_many(metadata=metadata, discard_volume_changes=discard_volume_changes)
             out["destroyed"] += r["destroyed"]
             out["notFound"] += r["notFound"]
             for f in r["failed"]:
@@ -2703,10 +2706,14 @@ class Sandbox:
     def audit(self) -> List[Json]:
         return self._client.request("GET", f"/sandboxes/{_q(self.id)}/audit")["events"]
 
-    def destroy(self) -> Json:
+    def destroy(self, *, discard_volume_changes: bool = False) -> Json:
         """Stops the sandbox and ends its billing. Answers once it is stopped; its microVM
-        is removed a few seconds after. Many at once: Sandboxes.destroy_many()."""
-        return self._set("", "DELETE")
+        is removed a few seconds after. Many at once: Sandboxes.destroy_many().
+
+        Its volumes are saved first. When they can't be, it isn't destroyed, and the error's
+        code is files_unreadable or volume_save_failed: discard_volume_changes=True destroys
+        it without the unsaved changes, and each volume keeps its last saved copy."""
+        return self._set("?discardVolumeChanges=true" if discard_volume_changes else "", "DELETE")
 
     def __enter__(self) -> "Sandbox":
         return self

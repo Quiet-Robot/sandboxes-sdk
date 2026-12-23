@@ -60,11 +60,11 @@ def cmd_release(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
-def _destroy_ids_in_chunks(qr: Sandboxes, ids: list, meta: Any) -> dict:
+def _destroy_ids_in_chunks(qr: Sandboxes, ids: list, meta: Any, discard: bool = False) -> dict:
     # destroy_many takes 200 ids a call.
     r: dict = {"destroyed": [], "notFound": [], "failed": [], "more": False}
     for i in range(0, len(ids), 200):
-        part = qr.destroy_many(ids[i : i + 200], metadata=meta)
+        part = qr.destroy_many(ids[i : i + 200], metadata=meta, discard_volume_changes=discard)
         for k in ("destroyed", "notFound", "failed"):
             r[k] += part[k]
     return r
@@ -86,10 +86,14 @@ def cmd_rm(qr: Sandboxes, a: argparse.Namespace) -> int:
         print("qr rm: give sandbox ids, or --meta KEY=VALUE to destroy the ones that match. It never destroys everything.", file=sys.stderr)
         return 2
     if len(a.ids) == 1 and not meta:
-        info = qr.get(a.ids[0]).destroy()
+        info = qr.get(a.ids[0]).destroy(discard_volume_changes=a.discard_volume_changes)
         _print(a, info, f"{info['id']} {info['status']}")
         return 0
-    r = _destroy_ids_in_chunks(qr, a.ids, meta) if a.ids else qr.destroy_matching(meta)
+    r = (
+        _destroy_ids_in_chunks(qr, a.ids, meta, a.discard_volume_changes)
+        if a.ids
+        else qr.destroy_matching(meta, discard_volume_changes=a.discard_volume_changes)
+    )
     _print_rm_warnings(r, bool(meta))
     _print(a, r, "\n".join(r["destroyed"]) if r["destroyed"] else "No sandboxes destroyed.")
     return 1 if any((r["failed"], r["notFound"], r["more"])) else 0
@@ -251,6 +255,11 @@ def add_lifecycle_and_snapshot_parsers(add: Any) -> None:
         action="append",
         metavar="KEY=VALUE",
         help="destroy the sandboxes not yet stopped whose metadata has every KEY=VALUE given (repeatable); with ids, only those ids that match",
+    )
+    rm.add_argument(
+        "--discard-volume-changes",
+        action="store_true",
+        help="destroy a sandbox even when the latest changes in its volumes can't be saved; each volume keeps its last saved copy",
     )
 
     t = add("timeout", cmd_timeout, "set the deadline to now + seconds (0: no time limit)")

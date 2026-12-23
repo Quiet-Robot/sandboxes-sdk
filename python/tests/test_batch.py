@@ -145,11 +145,11 @@ class _FakeClient:
         self.calls.append(("create_many", count, options))
         return {"sandboxes": [Sandbox(self, {"id": "sbx_1", "status": "running"})], "failed": [{"code": "capacity", "message": "No room"}]}  # type: ignore[arg-type]
 
-    def destroy_many(self, ids: Any = None, *, metadata: Any = None) -> Any:
+    def destroy_many(self, ids: Any = None, *, metadata: Any = None, **_: Any) -> Any:
         self.calls.append(("destroy_many", ids, metadata))
         return {"destroyed": list(ids), "notFound": [], "failed": [], "more": False}
 
-    def destroy_matching(self, metadata: Any) -> Any:
+    def destroy_matching(self, metadata: Any, **_: Any) -> Any:
         self.calls.append(("destroy_matching", None, metadata))
         return {"destroyed": ["sbx_1", "sbx_2"], "notFound": [], "failed": [], "more": False}
 
@@ -181,3 +181,18 @@ def test_cli_create_count_and_rm(monkeypatch: pytest.MonkeyPatch, capsys: pytest
     assert cli.main(["rm"]) == 2
     assert "never destroys everything" in capsys.readouterr().err
     assert len(_FakeClient.calls) == 3
+
+
+def test_discard_volume_changes_is_sent_only_when_asked() -> None:
+    qr, calls = client(lambda method, *_: {"id": "sbx_1", "status": "stopped"} if method == "DELETE" else {"destroyed": ["sbx_1"]})
+    s = Sandbox(qr, {"id": "sbx_1", "status": "running"})
+    s.destroy()
+    s.destroy(discard_volume_changes=True)
+    qr.destroy_many(["sbx_1"], discard_volume_changes=True)
+    qr.destroy_matching({"a": "b"}, discard_volume_changes=True)
+    assert [c[1:3] for c in calls] == [
+        ("/sandboxes/sbx_1", None),
+        ("/sandboxes/sbx_1?discardVolumeChanges=true", None),
+        ("/sandboxes/destroy", {"ids": ["sbx_1"], "discardVolumeChanges": True}),
+        ("/sandboxes/destroy", {"metadata": {"a": "b"}, "discardVolumeChanges": True}),
+    ]

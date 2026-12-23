@@ -41,6 +41,12 @@ A minor release, because the E2B layers changed three behaviors and the first Py
 - `files.link(path)`, `qr file-link` and the MCP tool `share_file` make a link that downloads or uploads one file
   without a key. Making one needs a card on file.
 
+### Volumes
+- `destroy()` saves a sandbox's volumes first, and is refused when they can't be saved (`files_unreadable`,
+  `volume_save_failed`), where it used to lose the changes. `discardVolumeChanges` (`discard_volume_changes`,
+  `qr rm --discard-volume-changes`, and on the MCP tool `destroy_sandbox`) destroys it either way. Cleanup code that
+  ignores errors, Python's `with` included, leaves a refused sandbox running until its time limit, where it is paused.
+
 ### Python
 - `AsyncSandboxes` has the calls of `Sandboxes` to await.
 

@@ -2143,11 +2143,24 @@ export interface CreateManyResult {
   failed: BatchFailure[];
 }
 
+export interface DestroyOptions {
+  /**
+   * Changes in a sandbox's volumes are saved before it goes, and the destroy is refused when they can't be
+   * (files_unreadable, volume_save_failed). true: destroy it without them; each volume keeps its last saved copy.
+   */
+  discardVolumeChanges?: boolean;
+}
+
 export interface DestroyManyOptions {
   /** 1 to 200 sandbox ids or saved sandbox names. */
   ids?: string[];
   /** 1 to 32 keys: a sandbox matches when its metadata has every key with this value. */
   metadata?: Record<string, string>;
+  /**
+   * Changes in a sandbox's volumes are saved before it goes, and the destroy is refused when they can't be
+   * (files_unreadable, volume_save_failed). true: destroy it without them; each volume keeps its last saved copy.
+   */
+  discardVolumeChanges?: boolean;
 }
 
 export interface DestroyFailure {
@@ -2791,7 +2804,7 @@ export class Sandboxes {
     if (ids !== undefined && !ids.length) throw new Error("destroyMany: ids is empty. An empty list never means all");
     if (metadata !== undefined && !Object.keys(metadata).length) throw new Error("destroyMany: metadata is empty. An empty match never means all");
     if (!ids && !metadata) throw new Error("destroyMany: give ids, metadata or both");
-    const r = await this.request<DestroyManyResult>("POST", "/sandboxes/destroy", { ...(ids ? { ids } : {}), ...(metadata ? { metadata } : {}) });
+    const r = await this.request<DestroyManyResult>("POST", "/sandboxes/destroy", { ...(ids ? { ids } : {}), ...(metadata ? { metadata } : {}), ...(opts.discardVolumeChanges ? { discardVolumeChanges: true } : {}) });
     return { destroyed: r.destroyed ?? [], notFound: r.notFound ?? [], failed: r.failed ?? [], more: !!r.more };
   }
 
@@ -2801,11 +2814,11 @@ export class Sandboxes {
    * Stops early, with more still true, when a call destroys none (each one it
    * took failed). metadata must have at least one key.
    */
-  async destroyMatching(metadata: Record<string, string>): Promise<DestroyManyResult> {
+  async destroyMatching(metadata: Record<string, string>, opts: DestroyOptions = {}): Promise<DestroyManyResult> {
     const out: DestroyManyResult = { destroyed: [], notFound: [], failed: [], more: false };
     const failed = new Map<string, DestroyFailure>();
     for (;;) {
-      const r = await this.destroyMany({ metadata });
+      const r = await this.destroyMany({ metadata, ...opts });
       out.destroyed.push(...r.destroyed);
       out.notFound.push(...r.notFound);
       for (const f of r.failed) failed.set(f.id, f);
@@ -3933,9 +3946,11 @@ export class Sandbox {
   /**
    * Stops the sandbox and ends its billing. Answers once it is stopped; its
    * microVM is removed a few seconds after. Many at once: qr.destroyMany().
+   * Its volumes are saved first. When they can't be, it isn't destroyed (files_unreadable, volume_save_failed):
+   * { discardVolumeChanges: true } destroys it without the unsaved changes.
    */
-  async destroy() {
-    this.info = await this.client.request<SandboxInfo>("DELETE", this.path());
+  async destroy(opts: DestroyOptions = {}) {
+    this.info = await this.client.request<SandboxInfo>("DELETE", this.path(opts.discardVolumeChanges ? "?discardVolumeChanges=true" : ""));
     return this.info;
   }
 }
