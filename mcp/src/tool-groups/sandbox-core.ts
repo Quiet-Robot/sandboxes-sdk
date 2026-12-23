@@ -359,6 +359,7 @@ function registerRunCommandTool(ctx: McpToolContext) {
         cwd: z.string().optional(),
         timeoutSeconds: z.number().int().min(1).max(3600).optional().describe("Default 60; over 300 streams the output"),
         background: z.boolean().optional().describe("Start it and return at once with an executionId"),
+        sudo: z.enum(["auto"]).optional().describe("\"auto\" lets what the command starts use sudo although the command itself doesn't say so, such as an install script that calls it. Runs without root when an approval rule would hold sudo"),
         stdin: z.string().optional().describe("Text sent to the command's stdin"),
         idempotencyKey: z.string().max(255).optional().describe("A key you make up so a retry after a timeout returns the first answer instead of running the command again (not for background commands). Kept 24 hours"),
       },
@@ -366,10 +367,10 @@ function registerRunCommandTool(ctx: McpToolContext) {
     async (a) => {
       const s = await sandbox(a.sandboxId);
       if (a.background) {
-        const p = await s.spawn(a.command, { cwd: a.cwd, stdin: a.stdin, timeoutMs: a.timeoutSeconds ? a.timeoutSeconds * 1000 : 0, waitForApproval: false });
+        const p = await s.spawn(a.command, { cwd: a.cwd, stdin: a.stdin, timeoutMs: a.timeoutSeconds ? a.timeoutSeconds * 1000 : 0, waitForApproval: false, sudo: a.sudo });
         return json({ sandboxId: s.id, ...execView(p.execution), note: p.execution.status === "running" ? "Running in the background. Read its output with get_command." : undefined });
       }
-      const e = await s.exec(a.command, { cwd: a.cwd, stdin: a.stdin, timeoutMs: a.timeoutSeconds ? a.timeoutSeconds * 1000 : undefined, waitForApproval: false, idempotencyKey: a.idempotencyKey });
+      const e = await s.exec(a.command, { cwd: a.cwd, stdin: a.stdin, timeoutMs: a.timeoutSeconds ? a.timeoutSeconds * 1000 : undefined, waitForApproval: false, sudo: a.sudo, idempotencyKey: a.idempotencyKey });
       return json({ sandboxId: s.id, ...execView(e) });
     },
   );

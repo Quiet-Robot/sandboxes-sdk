@@ -136,7 +136,7 @@ class AsyncCommands(_AsyncProcesses):
         if not (background or stdin or on_stdout or on_stderr) and timeout and timeout <= 300:
             return await _run(self._commands.run, cmd, envs=envs, user=user, cwd=cwd, timeout=timeout, shell=shell)
         p = await _run(
-            self._s.spawn, _t.as_user(cmd, user, shell, cwd), cwd=None if _t.other_user(user) else cwd, env=envs, timeout_ms=int(timeout * 1000) if timeout else 0, interactive=bool(stdin)
+            self._s.spawn, _t.as_user(cmd, user, shell, cwd), cwd=None if _t.other_user(user) else cwd, env=envs, timeout_ms=int(timeout * 1000) if timeout else 0, interactive=bool(stdin), sudo="auto"
         )
         h = AsyncCommandHandle(p, on_stdout, on_stderr, limit=timeout)
         if background:

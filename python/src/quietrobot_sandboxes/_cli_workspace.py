@@ -54,8 +54,9 @@ def _format_exec_exit(a: argparse.Namespace, e: dict) -> int:
 def _run(sbx: Sandbox, cmd: str, a: argparse.Namespace, pending=_pending) -> int:
     """Runs cmd, streaming its output unless --json. Returns its exit code."""
     stdin = _read_optional_stdin(a)
+    sudo = "auto" if getattr(a, "sudo", False) else None
     if getattr(a, "background", False):
-        p = sbx.spawn(cmd, cwd=a.cwd, env=_kv(a.env, "--env"), timeout_ms=a.timeout_ms, stdin=stdin, on_pending=pending)
+        p = sbx.spawn(cmd, cwd=a.cwd, env=_kv(a.env, "--env"), timeout_ms=a.timeout_ms, stdin=stdin, on_pending=pending, sudo=sudo)
         _print(a, p.execution, p.id)
         return 0
     stream = not a.json
@@ -70,6 +71,7 @@ def _run(sbx: Sandbox, cmd: str, a: argparse.Namespace, pending=_pending) -> int
             on_stderr=_write(sys.stderr) if stream else None,
             wait_for_approval=not getattr(a, "no_wait", False),
             on_pending=pending,
+            sudo=sudo,
         )
     except CommandDeniedError as err:
         print(str(err), file=sys.stderr)
@@ -463,6 +465,7 @@ def _exec_options(e: argparse.ArgumentParser) -> None:
     e.add_argument("--no-wait", action="store_true", help="return at once if the command needs approval")
     e.add_argument("--stdin", metavar="FILE", help="send a file (or - for this stdin) to the command")
     e.add_argument("--background", action="store_true", help="start it and print its execution id; read it with qr logs")
+    e.add_argument("--sudo", action="store_true", help="let what the command starts use sudo, such as an install script that calls it (runs without root when an approval rule would hold sudo)")
 
 
 def read_options_after_id(a: argparse.Namespace, common: argparse.ArgumentParser) -> None:
@@ -494,6 +497,7 @@ def add_exec_and_run_parsers(add: Any, cmd_run_fn: Any) -> None:
     r.add_argument("--download", action="append", metavar="REMOTE[:LOCAL]", help="copy a file or folder out afterwards (repeatable)")
     r.add_argument("--cwd")
     r.add_argument("--timeout-ms", type=int, help="the command's time limit (default 10 minutes)")
+    r.add_argument("--sudo", action="store_true", help="let what the command starts use sudo, such as an install script that calls it (runs without root when an approval rule would hold sudo)")
     r.add_argument("--keep", action="store_true", help="don't destroy the sandbox afterwards")
     r.add_argument("cmd", nargs=argparse.REMAINDER, help="the command, after --")
 

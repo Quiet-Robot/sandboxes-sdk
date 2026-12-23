@@ -914,6 +914,11 @@ export interface ExecOptions extends ApprovalOptions {
   /** Called with output as it arrives. Either one makes exec() stream. */
   onStdout?: (data: string) => void;
   onStderr?: (data: string) => void;
+  /**
+   * "auto": what the command starts may use sudo although the command itself doesn't say so, such as an install script
+   * that calls sudo. When an approval rule would hold `sudo <command>`, it runs without root instead of waiting.
+   */
+  sudo?: "auto";
 }
 
 export interface SpawnOptions extends ApprovalOptions {
@@ -925,6 +930,8 @@ export interface SpawnOptions extends ApprovalOptions {
   stdin?: string;
   /** Keep stdin open for sendStdin(). An API key's interactive command needs approval when the organization has any approval rule. */
   interactive?: boolean;
+  /** See ExecOptions.sudo. */
+  sudo?: "auto";
 }
 
 export interface TerminalOptions extends ApprovalOptions {
@@ -934,6 +941,8 @@ export interface TerminalOptions extends ApprovalOptions {
   cmd?: string;
   cwd?: string;
   env?: Record<string, string>;
+  /** See ExecOptions.sudo: here, for what is typed into the terminal. */
+  sudo?: "auto";
 }
 
 // -- loops and graphs ---------------------------------------------------------
@@ -3211,6 +3220,7 @@ export class Sandbox {
           env: opts.env,
           timeoutMs: opts.timeoutMs,
           stdin: opts.stdin,
+          sudo: opts.sudo,
         },
         false,
         undefined,
@@ -3239,6 +3249,7 @@ export class Sandbox {
       timeoutMs: opts.timeoutMs,
       stdin: opts.stdin,
       interactive: opts.interactive,
+      sudo: opts.sudo,
       background: true,
     });
     e = await this.client.settle(e, opts, "approved");
@@ -3253,6 +3264,7 @@ export class Sandbox {
       cmd: opts.cmd,
       cwd: homePath(opts.cwd),
       env: opts.env,
+      sudo: opts.sudo,
     });
     e = await this.client.settle(e, opts, "approved");
     return new Terminal(this.client, e);

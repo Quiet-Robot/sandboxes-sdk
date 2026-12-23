@@ -210,6 +210,15 @@ def test_root_goes_through_sudo_and_user_is_ours(api: Api) -> None:
     assert all("cwd" not in b or b["cwd"] is None for _, path, b in api.calls if path.endswith("/exec"))
 
 
+def test_a_script_that_calls_sudo_by_itself_may(api: Api) -> None:
+    s = Sandbox()
+    s.commands.run("sh install.sh")
+    s.commands.run("sh install.sh", background=True)
+    s.run_code("sudo id", language="bash")
+    s.raw.exec("sh install.sh")
+    assert [b.get("sudo") for _, path, b in api.calls if path.endswith("/exec")] == ["auto", "auto", "auto", None]
+
+
 def test_a_failed_command_says_what_it_wrote_to_stderr(api: Api) -> None:
     api.answers["cat x"] = dict(DONE, status="failed", exitCode=2, stdout="part", stderr="no such file")
     with pytest.raises(e2b.CommandExitException) as failed:
@@ -373,7 +382,7 @@ def test_a_terminal(api: Api) -> None:
         handle = opened()
         assert handle.pid == "exe_1" and handle.wait(on_pty=seen.append).exit_code == 0
     assert seen == ["h\u00e9$ ".encode()] * 2
-    assert _asked(api, "/terminal") == [{"cols": 80, "rows": 24, "cwd": "/srv", "env": {"A": "1"}}]
+    assert _asked(api, "/terminal") == [{"cols": 80, "rows": 24, "cwd": "/srv", "env": {"A": "1"}, "sudo": "auto"}]
     pty.resize("exe_1", e2b.PtySize(rows=30, cols=100))
     assert _asked(api, "/exe_1/resize") == [{"cols": 100, "rows": 30}]
     pty.send_stdin("exe_1", b"ls\n")
@@ -390,7 +399,7 @@ def test_an_async_terminal(api: Api) -> None:
         return seen
 
     assert _run(main) == ["h\u00e9$ ".encode()] * 2
-    assert _asked(api, "/terminal") == [{"cols": 80, "rows": 24}]
+    assert _asked(api, "/terminal") == [{"cols": 80, "rows": 24, "sudo": "auto"}]
     assert _asked(api, "/exe_1/resize") == [{"cols": 100, "rows": 30}]
 
 
@@ -400,7 +409,7 @@ def test_a_terminal_for_root_goes_through_sudo(api: Api) -> None:
 
     Sandbox().pty.create(SIZE, user="root", cwd="app")
     _run(main)
-    assert _asked(api, "/terminal") == [{"cols": 80, "rows": 24, "cmd": "sudo -E bash -c 'cd -- /root/app || exit; exec bash -l'"}] * 2
+    assert _asked(api, "/terminal") == [{"cols": 80, "rows": 24, "cmd": "sudo -E bash -c 'cd -- /root/app || exit; exec bash -l'", "sudo": "auto"}] * 2
 
 
 # -- watching a folder -------------------------------------------------------

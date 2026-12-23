@@ -14,6 +14,7 @@
  *   - Templates: E2B's `base`, `code-interpreter-v1` and `desktop` are ours of the same kind. Any other name is one
  *     of your own templates here, and one that doesn't exist throws TemplateNotFoundError.
  *   - Commands run as `sandbox`. user: "root" runs them with sudo.
+ *     A script a command starts may call sudo itself, unless your approval rules would hold sudo.
  *   - getHost(port) exposes the port as a public preview URL the first time you ask for it. Use
  *     exposePort(port, "private") for a private one.
  *   - allowInternetAccess maps to egress; left out, your policy's default applies.
@@ -265,10 +266,10 @@ export class Commands extends Processes {
     const cwd = otherUser(opts.user) ? undefined : opts.cwd;
     // Only a spawned command can run without a limit, or be stopped before its end.
     if (!background && !stdin && timeoutMs && !opts.onStdout && !opts.onStderr && !signal) {
-      return commandResult(await this.sbx.exec(cmd, { cwd, env: opts.envs, timeoutMs }), timeoutMs);
+      return commandResult(await this.sbx.exec(cmd, { cwd, env: opts.envs, timeoutMs, sudo: "auto" }), timeoutMs);
     }
     signal?.throwIfAborted();
-    const p = await this.sbx.spawn(cmd, { cwd, env: opts.envs, timeoutMs, interactive: stdin });
+    const p = await this.sbx.spawn(cmd, { cwd, env: opts.envs, timeoutMs, interactive: stdin, sudo: "auto" });
     const h = new CommandHandle(p, { ...opts, timeoutMs });
     if (background) return h;
     if (!signal) return h.wait();
@@ -322,7 +323,7 @@ export class Pty extends Processes {
   /** Opens a shell. */
   async create(opts: PtyCreateOpts): Promise<CommandHandle> {
     const cmd = otherUser(opts.user) ? asUser("exec bash -l", opts.user, undefined, opts.cwd) : undefined;
-    return new CommandHandle(await this.sbx.terminal({ cols: opts.cols, rows: opts.rows, cmd, cwd: cmd ? undefined : opts.cwd, env: opts.envs }), { onPty: opts.onData });
+    return new CommandHandle(await this.sbx.terminal({ cols: opts.cols, rows: opts.rows, cmd, cwd: cmd ? undefined : opts.cwd, env: opts.envs, sudo: "auto" }), { onPty: opts.onData });
   }
 
   async connect(pid: string, opts: Partial<Pick<PtyCreateOpts, "onData" | "timeoutMs" | "requestTimeoutMs">> = {}): Promise<CommandHandle> {
@@ -757,7 +758,7 @@ export class Sandbox {
     const timeoutMs = opts.timeoutMs === undefined ? 300_000 : opts.timeoutMs || 3_600_000;
     const script = scriptCommand(opts.language);
     const x = script
-      ? scriptExecution(await this.raw.exec(script, { stdin: code, env: opts.envs, timeoutMs }), timeoutMs)
+      ? scriptExecution(await this.raw.exec(script, { stdin: code, env: opts.envs, timeoutMs, sudo: "auto" }), timeoutMs)
       : cellExecution(await this.raw.runCode(code, { env: opts.envs, timeoutMs }), timeoutMs);
     for (const line of x.logs.stdout) await opts.onStdout?.(new OutputMessage(line));
     for (const line of x.logs.stderr) await opts.onStderr?.(new OutputMessage(line, undefined, true));

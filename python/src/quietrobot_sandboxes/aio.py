@@ -734,7 +734,7 @@ class AsyncSandbox(_Twin):
     async def refresh(self) -> Json:
         return _wrap(await _threads.run(self._sync.refresh))
 
-    async def exec(self, cmd: str, *, cwd: Optional[str]=None, env: Optional[Dict[str, str]]=None, timeout_ms: Optional[int]=None, stdin: Optional[str]=None, on_stdout: Optional[Callable[[str], Any]]=None, on_stderr: Optional[Callable[[str], Any]]=None, wait_for_approval: bool=True, approval_timeout: float=30 * 60, on_pending: Optional[Callable[[Json], Any]]=None, idempotency_key: Optional[str]=None) -> Json:
+    async def exec(self, cmd: str, *, cwd: Optional[str]=None, env: Optional[Dict[str, str]]=None, timeout_ms: Optional[int]=None, stdin: Optional[str]=None, on_stdout: Optional[Callable[[str], Any]]=None, on_stderr: Optional[Callable[[str], Any]]=None, wait_for_approval: bool=True, approval_timeout: float=30 * 60, on_pending: Optional[Callable[[Json], Any]]=None, idempotency_key: Optional[str]=None, sudo: Optional[str]=None) -> Json:
         """Runs a shell command and returns the execution. When the sandbox's network rules stopped
         it, e["network"] says which sites were blocked and how to allow them. idempotency_key (a key you make up) makes a
         retry after a timeout get the first answer back instead of running the command twice; it is
@@ -744,21 +744,25 @@ class AsyncSandbox(_Twin):
         (unless wait_for_approval is False). Raises CommandDeniedError if denied.
         timeout_ms defaults to 60 s and may be up to 5 minutes; with on_stdout
         or on_stderr (or a longer timeout) output streams back as it runs, for
-        up to an hour. stdin is sent to the command, then closed."""
-        return _wrap(await _threads.run(self._sync.exec, cmd, cwd=cwd, env=env, timeout_ms=timeout_ms, stdin=stdin, on_stdout=_threads.callback(on_stdout), on_stderr=_threads.callback(on_stderr), wait_for_approval=wait_for_approval, approval_timeout=approval_timeout, on_pending=_threads.callback(on_pending), idempotency_key=idempotency_key))
+        up to an hour. stdin is sent to the command, then closed.
 
-    async def spawn(self, cmd: str, *, cwd: Optional[str]=None, env: Optional[Dict[str, str]]=None, timeout_ms: Optional[int]=None, stdin: Optional[str]=None, interactive: bool=False, wait_for_approval: bool=True, approval_timeout: float=30 * 60, on_pending: Optional[Callable[[Json], Any]]=None) -> AsyncProcess:
+        sudo="auto": what the command starts may use sudo although the command itself doesn't say so, such as an
+        install script that calls sudo. When an approval rule would hold `sudo <command>`, it runs without root
+        instead of waiting."""
+        return _wrap(await _threads.run(self._sync.exec, cmd, cwd=cwd, env=env, timeout_ms=timeout_ms, stdin=stdin, on_stdout=_threads.callback(on_stdout), on_stderr=_threads.callback(on_stderr), wait_for_approval=wait_for_approval, approval_timeout=approval_timeout, on_pending=_threads.callback(on_pending), idempotency_key=idempotency_key, sudo=sudo))
+
+    async def spawn(self, cmd: str, *, cwd: Optional[str]=None, env: Optional[Dict[str, str]]=None, timeout_ms: Optional[int]=None, stdin: Optional[str]=None, interactive: bool=False, wait_for_approval: bool=True, approval_timeout: float=30 * 60, on_pending: Optional[Callable[[Json], Any]]=None, sudo: Optional[str]=None) -> AsyncProcess:
         """Starts a command in the background and returns at once.
 
         Iterate the Process for output, or call wait(). With interactive=True,
         stdin stays open for send_stdin(); an API key's interactive command
         needs approval when the organization has any approval rule. timeout_ms
-        0 or None: runs until it ends or the sandbox stops."""
-        return _wrap(await _threads.run(self._sync.spawn, cmd, cwd=cwd, env=env, timeout_ms=timeout_ms, stdin=stdin, interactive=interactive, wait_for_approval=wait_for_approval, approval_timeout=approval_timeout, on_pending=_threads.callback(on_pending)))
+        0 or None: runs until it ends or the sandbox stops. sudo: see exec()."""
+        return _wrap(await _threads.run(self._sync.spawn, cmd, cwd=cwd, env=env, timeout_ms=timeout_ms, stdin=stdin, interactive=interactive, wait_for_approval=wait_for_approval, approval_timeout=approval_timeout, on_pending=_threads.callback(on_pending), sudo=sudo))
 
-    async def terminal(self, *, cols: int=100, rows: int=30, cmd: Optional[str]=None, cwd: Optional[str]=None, env: Optional[Dict[str, str]]=None, wait_for_approval: bool=True, approval_timeout: float=30 * 60, on_pending: Optional[Callable[[Json], Any]]=None) -> AsyncTerminal:
-        """Opens an interactive shell (a login bash by default) on a pseudo-terminal."""
-        return _wrap(await _threads.run(self._sync.terminal, cols=cols, rows=rows, cmd=cmd, cwd=cwd, env=env, wait_for_approval=wait_for_approval, approval_timeout=approval_timeout, on_pending=_threads.callback(on_pending)))
+    async def terminal(self, *, cols: int=100, rows: int=30, cmd: Optional[str]=None, cwd: Optional[str]=None, env: Optional[Dict[str, str]]=None, wait_for_approval: bool=True, approval_timeout: float=30 * 60, on_pending: Optional[Callable[[Json], Any]]=None, sudo: Optional[str]=None) -> AsyncTerminal:
+        """Opens an interactive shell (a login bash by default) on a pseudo-terminal. sudo: see exec()."""
+        return _wrap(await _threads.run(self._sync.terminal, cols=cols, rows=rows, cmd=cmd, cwd=cwd, env=env, wait_for_approval=wait_for_approval, approval_timeout=approval_timeout, on_pending=_threads.callback(on_pending), sudo=sudo))
 
     async def process(self, execution_id: str) -> AsyncProcess:
         """A command started earlier with spawn() or terminal(), by its execution id."""

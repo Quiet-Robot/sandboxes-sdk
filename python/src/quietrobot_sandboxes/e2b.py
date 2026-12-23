@@ -14,6 +14,7 @@ Differences worth knowing:
   * Templates: E2B's `base`, `code-interpreter-v1` and `desktop` are ours of the same kind. Any other name is one
     of your own templates here, and one that doesn't exist raises TemplateNotFoundException.
   * Commands run as `sandbox`. user="root" runs them with sudo.
+    A script a command starts may call sudo itself, unless your approval rules would hold sudo.
   * get_host(port) exposes the port as a public preview URL the first time. Use expose_port(port, "private") for a
     private one.
   * allow_internet_access maps to egress; left out, your policy's default applies.
@@ -192,10 +193,10 @@ class Commands(_Processes):
         timeout_ms = int(timeout * 1000) if timeout else 0
         # Only a spawned command can run without a limit.
         if background or stdin or not timeout_ms:
-            p = self._s.spawn(cmd, cwd=cwd, env=envs, timeout_ms=timeout_ms, interactive=bool(stdin))
+            p = self._s.spawn(cmd, cwd=cwd, env=envs, timeout_ms=timeout_ms, interactive=bool(stdin), sudo="auto")
             h = CommandHandle(p, on_stdout, on_stderr, timeout)
             return h if background else h.wait()
-        e = self._s.exec(cmd, cwd=cwd, env=envs, timeout_ms=timeout_ms, on_stdout=on_stdout, on_stderr=on_stderr)
+        e = self._s.exec(cmd, cwd=cwd, env=envs, timeout_ms=timeout_ms, on_stdout=on_stdout, on_stderr=on_stderr, sudo="auto")
         return _t.command_result(e, timeout)
 
     def connect(
@@ -227,7 +228,7 @@ class Pty(_Processes):
         """Opens a shell. It runs until it exits or you kill it; timeout is accepted and not used."""
         cmd = _t.as_user("exec bash -l", user, cwd=cwd) if _t.other_user(user) else None
         cwd = None if cmd else cwd
-        return CommandHandle(self._s.terminal(cols=size.cols, rows=size.rows, cmd=cmd, cwd=cwd, env=envs))
+        return CommandHandle(self._s.terminal(cols=size.cols, rows=size.rows, cmd=cmd, cwd=cwd, env=envs, sudo="auto"))
 
     def connect(self, pid: str, timeout: Optional[float] = 60, request_timeout: Optional[float] = None) -> CommandHandle:
         return CommandHandle(self._terminal(pid))
@@ -631,7 +632,7 @@ class Sandbox:
         limit = 300 if timeout is None else timeout or 3600
         command = _t.script_command(language)
         if command:
-            x = _t.script_execution(self.raw.exec(command, stdin=code, env=envs, timeout_ms=int(limit * 1000)), limit)
+            x = _t.script_execution(self.raw.exec(command, stdin=code, env=envs, timeout_ms=int(limit * 1000), sudo="auto"), limit)
         else:
             x = _t.cell_execution(self.raw.run_code(code, env=envs, timeout_ms=int(limit * 1000)), limit)
         for callback, items in _callbacks(x, on_stdout, on_stderr, on_result, on_error):

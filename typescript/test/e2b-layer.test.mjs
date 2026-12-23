@@ -205,6 +205,21 @@ test("another user's command goes through sudo, and shell picks the program", as
   await assert.rejects(sbx.commands.run("id", { shell: [] }), e2b.InvalidArgumentError);
 });
 
+test("a script that calls sudo by itself may: commands and terminals ask for it", async () => {
+  const sbx = await Sandbox.create();
+  answers["POST /sandboxes/sbx_1/exec"] = exec();
+  await sbx.commands.run("sh install.sh");
+  assert.equal(bodyOf("POST /sandboxes/sbx_1/exec").sudo, "auto");
+  streams([], { exitCode: 0 });
+  await (await sbx.commands.run("sh install.sh", { background: true })).wait();
+  assert.equal(bodyOf("POST /sandboxes/sbx_1/exec").sudo, "auto");
+  answers["POST /sandboxes/sbx_1/exec"] = exec();
+  await sbx.runCode("sudo id", { language: "bash" });
+  assert.equal(bodyOf("POST /sandboxes/sbx_1/exec").sudo, "auto");
+  await sbx.raw.exec("sh install.sh");
+  assert.equal(bodyOf("POST /sandboxes/sbx_1/exec").sudo, undefined);
+});
+
 test("a background command: callbacks, wait, kill and disconnect", async () => {
   const sbx = await Sandbox.create();
   streams([{ stdout: "a" }, { stderr: "e" }, { stdout: "b" }], { exitCode: 1 });
@@ -240,6 +255,7 @@ test("terminals", async () => {
   const seen = [];
   const h = await sbx.pty.create({ cols: 80, rows: 24, onData: (d) => seen.push(new TextDecoder().decode(d)) });
   await h.wait();
+  assert.equal(bodyOf("POST /sandboxes/sbx_1/terminal").sudo, "auto");
   assert.deepEqual(seen, ["$ "]);
   await sbx.pty.sendInput(h.pid, new TextEncoder().encode("ls\n"));
   assert.equal(bodyOf("POST /executions/ex_1/stdin").data, "ls\n");

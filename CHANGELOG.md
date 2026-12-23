@@ -32,6 +32,11 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 - The Python agent tools return the value of the cell's last expression as the result, and what `display()` showed as
   `displayed`.
 
+### Commands
+- `sudo: "auto"` on `exec`, `spawn` and `terminal` (`sudo="auto"`): what the command starts may use sudo although the
+  command doesn't say so, such as an install script. If an approval rule would hold `sudo <command>`, it runs without
+  root instead. The E2B layer sends it.
+
 ## 0.7.0
 
 A minor release, because `resize` now asks the API to do the work: it is refused with `busy` while a command runs and with `not_supported` for a sandbox with volumes. A sandbox that names a region now always runs there. Everything else is additive or fixes a wrong answer.

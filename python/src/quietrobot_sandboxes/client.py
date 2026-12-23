@@ -2120,6 +2120,7 @@ class Sandbox:
         approval_timeout: float = 30 * 60,
         on_pending: Optional[Callable[[Json], None]] = None,
         idempotency_key: Optional[str] = None,
+        sudo: Optional[str] = None,
     ) -> Json:
         """Runs a shell command and returns the execution. When the sandbox's network rules stopped
         it, e["network"] says which sites were blocked and how to allow them. idempotency_key (a key you make up) makes a
@@ -2131,10 +2132,14 @@ class Sandbox:
         timeout_ms defaults to 60 s and may be up to 5 minutes; with on_stdout
         or on_stderr (or a longer timeout) output streams back as it runs, for
         up to an hour. stdin is sent to the command, then closed.
+
+        sudo="auto": what the command starts may use sudo although the command itself doesn't say so, such as an
+        install script that calls sudo. When an approval rule would hold `sudo <command>`, it runs without root
+        instead of waiting.
         """
         approval = dict(wait_for_approval=wait_for_approval, approval_timeout=approval_timeout, on_pending=on_pending)
         if on_stdout or on_stderr or (timeout_ms or 0) > 300_000:
-            p = self.spawn(cmd, cwd=cwd, env=env, timeout_ms=timeout_ms or 60_000, stdin=stdin, **approval)
+            p = self.spawn(cmd, cwd=cwd, env=env, timeout_ms=timeout_ms or 60_000, stdin=stdin, sudo=sudo, **approval)
             if p.execution["status"] != "running":
                 return p.execution
             return p.wait(on_stdout, on_stderr)
@@ -2142,7 +2147,7 @@ class Sandbox:
             e = self._client.request(
                 "POST",
                 f"/sandboxes/{_q(self.id)}/exec",
-                {"cmd": cmd, "cwd": _home_path(cwd), "env": env, "timeoutMs": timeout_ms, "stdin": stdin},
+                {"cmd": cmd, "cwd": _home_path(cwd), "env": env, "timeoutMs": timeout_ms, "stdin": stdin, "sudo": sudo},
                 idempotency_key=idempotency_key,
             )
         except SandboxesError as err:
@@ -2166,18 +2171,19 @@ class Sandbox:
         wait_for_approval: bool = True,
         approval_timeout: float = 30 * 60,
         on_pending: Optional[Callable[[Json], None]] = None,
+        sudo: Optional[str] = None,
     ) -> Process:
         """Starts a command in the background and returns at once.
 
         Iterate the Process for output, or call wait(). With interactive=True,
         stdin stays open for send_stdin(); an API key's interactive command
         needs approval when the organization has any approval rule. timeout_ms
-        0 or None: runs until it ends or the sandbox stops.
+        0 or None: runs until it ends or the sandbox stops. sudo: see exec().
         """
         e = self._client.request(
             "POST",
             f"/sandboxes/{_q(self.id)}/exec",
-            {"cmd": cmd, "cwd": _home_path(cwd), "env": env, "timeoutMs": timeout_ms, "stdin": stdin, "interactive": interactive or None, "background": True},
+            {"cmd": cmd, "cwd": _home_path(cwd), "env": env, "timeoutMs": timeout_ms, "stdin": stdin, "interactive": interactive or None, "sudo": sudo, "background": True},
         )
         e = self._client._settle(e, False, wait_for_approval, approval_timeout, on_pending)
         return Process(self._client, e)
@@ -2193,10 +2199,11 @@ class Sandbox:
         wait_for_approval: bool = True,
         approval_timeout: float = 30 * 60,
         on_pending: Optional[Callable[[Json], None]] = None,
+        sudo: Optional[str] = None,
     ) -> Terminal:
-        """Opens an interactive shell (a login bash by default) on a pseudo-terminal."""
+        """Opens an interactive shell (a login bash by default) on a pseudo-terminal. sudo: see exec()."""
         e = self._client.request(
-            "POST", f"/sandboxes/{_q(self.id)}/terminal", {"cols": cols, "rows": rows, "cmd": cmd, "cwd": _home_path(cwd), "env": env}
+            "POST", f"/sandboxes/{_q(self.id)}/terminal", {"cols": cols, "rows": rows, "cmd": cmd, "cwd": _home_path(cwd), "env": env, "sudo": sudo}
         )
         e = self._client._settle(e, False, wait_for_approval, approval_timeout, on_pending)
         return Terminal(self._client, e)
