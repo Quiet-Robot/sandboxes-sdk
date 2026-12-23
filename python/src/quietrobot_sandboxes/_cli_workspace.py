@@ -367,6 +367,12 @@ def cmd_link(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_file_link(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.get(a.id).files.link(a.path, "write" if a.upload else "read", expires_in=a.expires)
+    _print(a, r, f"{r['url']}\nExpires {r['expiresAt']}")
+    return 0
+
+
 def cmd_unexpose(qr: Sandboxes, a: argparse.Namespace) -> int:
     rows = qr.get(a.id).ports.close(a.port)
     _print(a, rows, f"Port {a.port} closed.")
@@ -564,6 +570,12 @@ def add_editor_and_file_parsers(add: Any) -> None:
     ed = add("editor", cmd_editor, "open a sandbox's code editor and print its private link")
     ed.add_argument("id")
     ed.add_argument("--execution", help="the executionId from an approval, to get the link once it's approved")
+
+    fl = add("file-link", cmd_file_link, "make a link that downloads or uploads one file with no key")
+    fl.add_argument("id")
+    fl.add_argument("path")
+    fl.add_argument("--upload", action="store_true", help="a link that uploads the file: PUT its bytes, or POST a form (default: downloads it)")
+    fl.add_argument("--expires", default="1h", help="how long the link works: 30m, 1h, 24h, 7d at most (default 1h)")
 
     cat = add("cat", cmd_cat, "print a file from a sandbox")
     cat.add_argument("id")

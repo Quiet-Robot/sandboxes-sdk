@@ -21,7 +21,8 @@ Differences worth knowing:
   * A process id is a string. commands.run waits for its answer however short request_timeout is.
   * fork() makes at most 10 copies at a time. Code contexts are Python only.
   * git sends a user name and password outside the command, so your audit log doesn't have them.
-  * Not here: the Template builder, volumes' own files, signed file URLs and MCP.
+  * download_url and upload_url links need a card on file, and last a day unless you say, 7 days at most.
+  * Not here: the Template builder, volumes' own files and MCP.
 """
 
 from __future__ import annotations
@@ -623,6 +624,23 @@ class Sandbox:
         if port not in self._exposed:
             self._exposed[port] = self.raw.ports.expose(port, "public")
         return self.raw.host(port)
+
+    def download_url(self, path: str, user: Optional[str] = None, use_signature_expiration: Optional[int] = None) -> str:
+        """A link that downloads the file with no API key. use_signature_expiration is in seconds, 7 days at most.
+        E2B's lasts as long as the sandbox when you leave it out; ours lasts a day."""
+        return self._file_url(path, "read", user, use_signature_expiration)
+
+    def upload_url(self, path: Optional[str] = None, user: Optional[str] = None, use_signature_expiration: Optional[int] = None) -> str:
+        """A link that uploads the file with no API key: POST it as multipart/form-data, or PUT its bytes. With no
+        path, a form's file goes in the home folder under its own name. It lasts a day unless
+        use_signature_expiration says how many seconds, 7 days at most."""
+        return self._file_url(path or "./", "write", user, use_signature_expiration)
+
+    def _file_url(self, path: str, access: str, user: Optional[str], seconds: Optional[int]) -> str:
+        if _t.other_user(user):
+            raise _t.InvalidArgumentException("A file link reads and writes as the sandbox's own user, not as " + str(user))
+        with _t.our_errors():
+            return self.raw.files.link(path, access, **_t.link_expiry(seconds))["url"]
 
     def expose_port(self, port: int, access: str = "public") -> Dict[str, Any]:
         """Exposes a port and returns {"port", "access", "url", "shareUrl", "token"}."""

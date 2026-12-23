@@ -35,6 +35,7 @@ commands wait for a person to approve them.
 | Start a server or long job | `run_command` with `background: true`, then `get_command` | `qr exec --background <id> -- <command>`, then `qr logs -f <exe>` |
 | Python with state kept between calls | `run_code` | `qr code <id>` |
 | Files | `write_file`, `read_file`, `list_files` | `qr cp ./src <id>:app`, `qr cp <id>:out ./out` |
+| Give a person a file | `share_file` | `qr file-link <id> report.pdf` |
 | Share a web server | `expose_port` | `qr expose <id> 3000`, `qr link <id> 3000 --expires 1h` |
 | Save a point to go back to | `snapshot_sandbox`, later `rewind_sandbox` | `qr snapshot <id>`, `qr rewind <id>` |
 | Stop paying while you wait | `pause_sandbox`, `resume_sandbox` | `qr pause <id>`, `qr resume <id>` |

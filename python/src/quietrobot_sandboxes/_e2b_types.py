@@ -818,6 +818,15 @@ class ConnectionConfig:
         pass
 
 
+def link_expiry(seconds: Optional[float]) -> Dict[str, Any]:
+    """files.link's expiry for E2B's use_signature_expiration. A duration can't be under a minute, but a time can."""
+    if seconds is None:
+        return {"expires_in": "24h"}
+    if seconds >= 60:
+        return {"expires_in": int(seconds)}
+    return {"expires_at": dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=seconds)}
+
+
 #: What quietrobot_sandboxes.e2b passes on.
 __all__ = [
     "ALL_TRAFFIC", "AuthenticationException", "CommandDeniedError", "CommandDeniedException", "CommandExitException", "CommandResult",

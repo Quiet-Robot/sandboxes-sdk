@@ -1978,6 +1978,14 @@ class Files:
     def list(self, path: Optional[str] = None) -> Json:
         return self._s._client.request("GET", self._p("/list", path))
 
+    def link(self, path: str, access: str = "read", expires_in: Any = None, expires_at: Any = None) -> Json:
+        """A signed link that downloads one file with no API key: {"url", "path", "access", "expiresAt"}.
+        access="write" makes one that uploads it: PUT the bytes to the url, or POST a form with a file field
+        (a path ending in "/" keeps the form's file name). It works for an hour unless you give expires_in
+        ("30m", "24h" or seconds) or expires_at, 7 days at most. Anyone who has the link can use it. Needs a card on file."""
+        body = {"path": path, "access": access, "expiresIn": expires_in, "expiresAt": _iso(expires_at)}
+        return self._s._client.request("POST", self._p("/links", None), {k: v for k, v in body.items() if v is not None})
+
 
 class Ports:
     """Preview URLs for web servers in the sandbox. Each port gets a readable

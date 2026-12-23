@@ -50,7 +50,7 @@ use it on a network you trust). The full API is described at
 - **Terminals**: an interactive shell on a pseudo-terminal (`qr shell sbx_123`).
 - **Code**: a notebook-style Python kernel; variables persist between calls,
   and charts come back as PNG.
-- **Files**: read, write, list, remove; `qr cp` copies whole folders.
+- **Files**: read, write, list, remove; `qr cp` copies whole folders. A signed link downloads or uploads one file with no key (`files.link`, `qr file-link`; needs a card on file).
 - **Preview URLs**: expose a port and get `https://<port>-<id>.quietrobot.dev`,
   private (a token or a share link) or public.
 - **State**: pause and resume (memory and running processes kept, paused time
@@ -103,9 +103,10 @@ Covered: sandboxes (create, connect, list, pause, snapshots, metrics, network an
 A template name we don't have is a `TemplateNotFoundError` (`TemplateNotFoundException` in Python), not `base`.
 
 Also `createCodeContext`, `fork` (up to 10 copies at a time) and `sandbox.git`, which gives git a password without
-putting it in the command, so your audit log doesn't have it.
+putting it in the command, so your audit log doesn't have it. `downloadUrl` and `uploadUrl` make signed links to a
+file, for a day unless you say how long.
 
-Not covered: E2B's template builder (use a Dockerfile and `createTemplate`), signed file links, the MCP gateway and
+Not covered: E2B's template builder (use a Dockerfile and `createTemplate`), the MCP gateway and
 volumes by E2B's names. `sbx.raw` is the native sandbox behind an E2B-shaped one, for those and for everything else we
 have. The full guide: [Switch from E2B](https://quietrobot.ai/docs/sandboxes/switch-from-e2b).
 

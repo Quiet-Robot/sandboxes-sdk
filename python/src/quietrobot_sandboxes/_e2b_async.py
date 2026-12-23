@@ -457,6 +457,15 @@ class AsyncSandbox:
         makes it public, blocks for one short request. `await expose_port(port)` before it avoids that."""
         return self._sync.get_host(port)
 
+    def download_url(self, path: str, user: Optional[str] = None, use_signature_expiration: Optional[int] = None) -> str:
+        """A link that downloads the file with no API key. Like E2B's this isn't awaited, so it blocks for one
+        short request. `(await sbx.raw.files.link(path))["url"]` doesn't."""
+        return self._sync.download_url(path, user, use_signature_expiration)
+
+    def upload_url(self, path: Optional[str] = None, user: Optional[str] = None, use_signature_expiration: Optional[int] = None) -> str:
+        """A link that uploads the file with no API key. Like E2B's this isn't awaited: see download_url."""
+        return self._sync.upload_url(path, user, use_signature_expiration)
+
     async def expose_port(self, port: int, access: str = "public") -> Dict[str, Any]:
         """Exposes a port and returns {"port", "access", "url", "shareUrl", "token"}."""
         return await _run(self._sync.expose_port, port, access)

@@ -636,6 +636,13 @@ class AsyncFiles(_Twin):
     async def list(self, path: Optional[str]=None) -> Json:
         return _wrap(await _threads.run(self._sync.list, path))
 
+    async def link(self, path: str, access: str='read', expires_in: Any=None, expires_at: Any=None) -> Json:
+        """A signed link that downloads one file with no API key: {"url", "path", "access", "expiresAt"}.
+        access="write" makes one that uploads it: PUT the bytes to the url, or POST a form with a file field
+        (a path ending in "/" keeps the form's file name). It works for an hour unless you give expires_in
+        ("30m", "24h" or seconds) or expires_at, 7 days at most. Anyone who has the link can use it. Needs a card on file."""
+        return _wrap(await _threads.run(self._sync.link, path, access, expires_in, expires_at))
+
 
 class AsyncPorts(_Twin):
     """Ports, to await."""

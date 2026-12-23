@@ -21,7 +21,8 @@
  *   - A process id is a string.
  *   - fork() makes at most 10 copies at a time. Code contexts are Python only.
  *   - git sends a user name and password outside the command, so your audit log doesn't have them.
- *   - Not here: the Template builder, volumes' own files, signed file URLs and MCP.
+ *   - downloadUrl and uploadUrl links need a card on file, and last a day unless you say, 7 days at most.
+ *   - Not here: the Template builder, volumes' own files and MCP.
  */
 
 import {
@@ -541,6 +542,14 @@ export interface CreateCodeContextOpts {
   requestTimeoutMs?: number;
 }
 
+/** For downloadUrl and uploadUrl. */
+export interface SandboxUrlOpts {
+  /** Only the sandbox's own user, which E2B code calls "user". */
+  user?: string;
+  /** How many seconds the link works. */
+  useSignatureExpiration?: number;
+}
+
 export interface SandboxForkOpts extends ConnectionOpts {
   /** 1 to 10. 1 unless given. */
   count?: number;
@@ -782,6 +791,29 @@ export class Sandbox {
   getHost(port: number): string {
     if (!this.exposed.has(port)) this.exposed.set(port, this.raw.ports.expose(port, "public").catch(() => this.exposed.delete(port)));
     return this.raw.host(port);
+  }
+
+  /**
+   * A link that downloads the file with no API key. useSignatureExpiration is in seconds, 7 days at most. E2B's lasts
+   * as long as the sandbox when you leave it out; ours lasts a day.
+   */
+  downloadUrl(path: string, opts: SandboxUrlOpts = {}): Promise<string> {
+    return this.fileUrl(path, "read", opts);
+  }
+
+  /**
+   * A link that uploads the file with no API key: POST it as multipart/form-data, or PUT its bytes. With no path, a
+   * form's file goes in the home folder under its own name. It lasts as downloadUrl's does.
+   */
+  uploadUrl(path = "./", opts: SandboxUrlOpts = {}): Promise<string> {
+    return this.fileUrl(path, "write", opts);
+  }
+
+  private async fileUrl(path: string, access: "read" | "write", { user, useSignatureExpiration: seconds = 86_400 }: SandboxUrlOpts): Promise<string> {
+    if (otherUser(user)) throw new InvalidArgumentError(`A file link reads and writes as the sandbox's own user, not as ${user}`);
+    // A duration can't be under a minute, but a time can.
+    const expiry = seconds >= 60 ? { expiresIn: Math.floor(seconds) } : { expiresAt: new Date(Date.now() + seconds * 1000) };
+    return (await ourErrors(this.raw.files.link(path, { access, ...expiry }))).url;
   }
 
   /** Exposes a port and returns its full URL. Private URLs need the token or the share link. */

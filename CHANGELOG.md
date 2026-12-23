@@ -21,7 +21,10 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 - **Changed:** `user: "root"` runs the command or file call with `sudo`, which an approval rule on `sudo` sees.
 - **Changed:** `Sandbox.list()` gives a paginator, as E2B's does: `has_next` / `hasNext` and `next_items()` / `nextItems()`.
 - A script or file call that the sandbox never answered is an error. It used to look like a success.
-- The layers also have code contexts, `sandbox.git` and `fork()`.
+- The layers also have code contexts, `sandbox.git`, `fork()`, and signed file links (`download_url` / `downloadUrl`,
+  `upload_url` / `uploadUrl`).
+- `files.link(path)`, `qr file-link` and the MCP tool `share_file` make a link that downloads or uploads one file
+  without a key. Making one needs a card on file.
 
 ### Python
 - `AsyncSandboxes` has the calls of `Sandboxes` to await.

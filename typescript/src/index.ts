@@ -573,6 +573,22 @@ export interface ExposeOptions {
   expiresAt?: string | Date | null;
 }
 
+export type FileAccess = "read" | "write";
+
+/** For files.link(). */
+export type FileLinkOptions = Partial<Expiry> & {
+  /** read (the default) downloads the file, write uploads it. */
+  access?: FileAccess;
+};
+
+/** A signed link to one file, from files.link(). */
+export interface FileLink {
+  url: string;
+  path: string;
+  access: FileAccess;
+  expiresAt: string;
+}
+
 /** One of a private port's short links, from ports.links(). */
 export interface PortLinkInfo {
   code: string;
@@ -3418,6 +3434,15 @@ export class Sandbox {
         "GET",
         this.path(`/files/list${query({ path })}`),
       ),
+    /**
+     * A signed link that downloads one file with no API key. access "write" makes one that uploads it: PUT the bytes
+     * to its url, or POST a form with a file field (a path ending in "/" keeps the form's file name). It works for an
+     * hour unless you say otherwise, 7 days at most. Anyone who has the link can use it. Needs a card on file.
+     */
+    link: (path: string, opts?: FileLinkOptions): Promise<FileLink> => {
+      const o = opts as { access?: FileAccess; expiresIn?: string | number; expiresAt?: string | Date } | undefined;
+      return this.client.request<FileLink>("POST", this.path("/files/links"), { path, access: o?.access, expiresIn: o?.expiresIn, expiresAt: isoTime(o?.expiresAt) });
+    },
   };
 
   /**

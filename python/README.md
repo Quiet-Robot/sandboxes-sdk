@@ -418,6 +418,7 @@ qr logs -f exe_456                                       # follow its output
 qr shell sbx_123                                          # an interactive terminal
 echo "1 + 1" | qr code sbx_123                            # the notebook kernel (or a .py file)
 qr cp ./src sbx_123:app && qr cp sbx_123:app/dist ./dist # files or whole folders
+qr file-link sbx_123 report.pdf --expires 24h            # a link that downloads it with no key; --upload for the other way
 qr expose sbx_123 8000                                    # prints the preview URL
 qr link sbx_123 8000 --expires 1h                         # a private link that expires
 qr pause sbx_123 && qr resume sbx_123

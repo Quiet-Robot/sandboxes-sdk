@@ -19,7 +19,7 @@ GROUPS = [
     ("Sign in", ["login", "logout", "whoami"]),
     ("Sandboxes", ["create", "ls", "get", "pause", "resume", "timeout", "fork", "clone", "resize", "rewind", "persist", "release", "rm"]),
     ("Commands and code", ["run", "exec", "shell", "logs", "kill", "code", "undo"]),
-    ("Files", ["cp", "cat", "put", "files"]),
+    ("Files", ["cp", "cat", "put", "files", "file-link"]),
     ("Ports and links", ["ports", "expose", "link", "unexpose", "token", "editor"]),
     ("Agent Browser", ["browser-look", "browser-act", "logins", "proxies", "fill", "fill-card", "ask-help", "buy", "receipt", "budget", "identity", "captcha"]),
     ("Snapshots and volumes", ["snapshot", "snapshots", "volumes"]),

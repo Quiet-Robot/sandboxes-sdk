@@ -476,6 +476,23 @@ function registerFileTools(ctx: McpToolContext) {
       return text(r.entries.map((e) => `${e.type}\t${e.size}\t${e.path}`).join("\n") || "(empty)");
     },
   );
+
+  server.registerTool(
+    "share_file",
+    {
+      title: "Share a file by link",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      description:
+        "Makes a link that downloads one file from the sandbox in any browser, with no account or key. Give it to the person you work for when they need a file you made. upload: true makes a link that uploads to that path instead (PUT the bytes, or POST a form). Anyone who has the link can use it until it expires, so share only files meant to leave the sandbox.",
+      inputSchema: {
+        sandboxId: sid,
+        path: z.string().min(1).max(1024),
+        upload: z.boolean().optional(),
+        expiresIn: z.union([z.string(), z.number().int().positive()]).optional().describe('How long the link works: "30m", "24h", "7d" (7 days at most) or seconds. Default: 1h'),
+      },
+    },
+    async (a) => json(await (await sandbox(a.sandboxId)).files.link(a.path, { access: a.upload ? "write" : "read", ...(a.expiresIn === undefined ? {} : { expiresIn: a.expiresIn }) })),
+  );
 }
 
 function registerWorkspaceTools(ctx: McpToolContext) {
