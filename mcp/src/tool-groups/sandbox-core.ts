@@ -352,7 +352,7 @@ function registerRunCommandTool(ctx: McpToolContext) {
       title: "Run a shell command",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       description:
-        "Runs a shell command in the sandbox and returns exit code, stdout and stderr, and network when the sandbox's rules blocked a site it tried: which site, and how to allow it. The shell is sh; for bash features, run bash -c '...'. Use background: true for servers and other long-running programs; read them later with get_command.",
+        "Runs a shell command in the sandbox and returns exit code, stdout and stderr, and network when the sandbox's rules blocked a site it tried: which site, and how to allow it. The shell is bash (sh in a sandbox made from an older image or one without bash). Use background: true for servers and other long-running programs; read them later with get_command.",
       inputSchema: {
         sandboxId: sid,
         command: z.string(),
