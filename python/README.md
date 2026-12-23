@@ -116,10 +116,10 @@ never destroys everything. Metadata alone takes 200 a call and answers
 are left.
 
 `timeout_sec=0` (or `sbx.set_timeout(0)`, `qr timeout <id> 0`) runs a sandbox with no time limit, until you
-destroy or pause it: for agents, bots and dev servers that run for days. It needs a card on file; Free allows
+destroy or pause it: for agents, bots and dev servers that run for days. It needs a card on file; the trial allows
 sessions up to an hour.
 
-Other calls: `qr.get(id)` / `qr.connect(id)`, `qr.list(status)`,
+Other calls: `qr.get(id)` / `qr.connect(id)`, `qr.list(status, metadata=..., limit=...)`,
 `sbx.set_timeout(sec)`, `sbx.set_egress(...)`, `sbx.metrics(hours)`,
 `sbx.sync_volumes()`, `sbx.executions()`, `sbx.audit()`, `qr.audit()`,
 `qr.usage(days)`, `qr.ai_key_usage(days, key)` (what your own Claude and OpenAI keys were used for),
@@ -408,8 +408,8 @@ qr channels send jobs '{"file": "a.py"}' --json-body
 qr channels read results -f                    # print messages as they arrive
 qr channels take jobs --lease 300 --wait 25    # inside a sandbox: no key needed
 qr secrets                                    # stored keys: allowed hosts, rules, budgets, when rolled
-qr secret-limits OPENAI_KEY --rule 'POST /v1/chat/completions' --per-run requests=200,usd=2 --per-month usd=50
-qr create --secret OPENAI_KEY --secret-budget OPENAI_KEY:usd=1
+qr secret-limits OPENAI_KEY --rule 'POST /v1/chat/completions' --per-run requests=200 --per-month requests=5000
+qr create --secret OPENAI_KEY --secret-budget OPENAI_KEY:requests=100
 qr rm sbx_123                                 # or several ids at once
 ```
 

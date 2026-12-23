@@ -14,6 +14,7 @@ Uses only the standard library.
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import http.client
@@ -37,7 +38,7 @@ DEFAULT_BASE_URL = "https://api.quietrobot.ai"
 # Where preview URLs live until an API answer says otherwise.
 DEFAULT_PREVIEW_DOMAIN = "quietrobot.dev"
 
-_KERNEL = "~/.qr/kernel2.py"
+_KERNEL = "~/.qr/kernel3.py"
 _NO_KERNEL = "QR_NO_KERNEL"
 
 # A kept-alive connection idle for longer than this is replaced rather than
@@ -72,6 +73,24 @@ def _home_path(p: Optional[str]) -> Optional[str]:
 #: A file larger than this is written in parts this size. The proxy in front of the API holds a
 #: request body of 10 MB or more for about three seconds before passing it on.
 _FILE_PART_BYTES = 8 * 1024 * 1024
+
+
+def _newest_build_ready(template: Json) -> bool:
+    """Whether a template's newest build is done; raises when it failed. The template's own status
+    stays "ready" on its older image while a rebuild runs."""
+    build = (template.get("builds") or [template])[0]
+    if build.get("status") in ("failed", "cancelled"):
+        raise SandboxesError(422, "build_failed", build.get("error") or f"Template {template.get('name')} failed to build")
+    return build.get("status") == "ready" and template.get("status") == "ready"
+
+
+def _log_added(before: str, now: str) -> str:
+    """What a build log gained since it was last read. The API keeps only a long log's end, so its start may be gone."""
+    if now.startswith(before):
+        return now[len(before) :]
+    at = now.rfind(before[-500:])
+    return now if at < 0 else now[at + len(before[-500:]) :]
+
 
 
 class SandboxesError(Exception):
@@ -1176,6 +1195,10 @@ class Sandboxes:
         disk_gb is the root disk: 8 (the default), 16 or 32, up to what your plan allows. Pick 16 or 32
         for CI jobs, Docker images or big datasets. A bigger disk always boots a fresh VM, so it starts slower.
 
+        region is where it runs: "na-east" (the default) is Quebec or Virginia, whichever has room;
+        "us-virginia", "us-sanjose" or "eu-frankfurt" is always there, also after a wake, a fork or a resize.
+        The sandbox's own region says where it runs.
+
         run is a first command (a string, or {"cmd", "cwd", "env", "timeoutMs"})
         run in the same request; its result is in sandbox.info["run"].
 
@@ -1183,7 +1206,7 @@ class Sandboxes:
         holding them. Each arrives as an env var with a stand-in value; send
         calls to $QR_GATEWAY_URL/<host>/<path> with the stand-in where the key
         goes. Needs egress mode allowlist or open. secret_budgets sets tighter
-        per-run limits for them by name, e.g. {"OPENAI_KEY": {"requests": 200, "usd": 2}};
+        per-run limits for them by name, e.g. {"OPENAI_KEY": {"requests": 200}};
         they can only lower a secret's own budget.
 
         identity_hosts gives the sandbox QR_IDENTITY_TOKEN, which the gateway
@@ -1200,7 +1223,7 @@ class Sandboxes:
 
         Sandboxes are saved by default: the files are kept through pauses,
         the time limit and a lost host. On a paid plan the sandbox is kept until
-        you delete it; on Free it is deleted 7 days after its last use (take a
+        you delete it; on the trial it is deleted 7 days after its last use (take a
         snapshot to keep files longer). A saved
         sandbox's name works as its id. ephemeral=True makes a throwaway one,
         deleted when it stops; durable=True insists on saved (an error if it
@@ -1232,9 +1255,21 @@ class Sandboxes:
 
     connect = get
 
-    def list(self, status: Optional[str] = None) -> List[Json]:
-        q = f"?status={_q(status)}" if status else ""
-        return self.request("GET", f"/sandboxes{q}")["sandboxes"]
+    def list(
+        self,
+        status: Union[str, Sequence[str], None] = None,
+        *,
+        metadata: Optional[Dict[str, str]] = None,
+        limit: Optional[int] = None,
+    ) -> List[Json]:
+        """Your organization's sandboxes, newest first, stopped ones included. status: one, or
+        several; metadata: only the ones with every pair; limit: 100 unless given, up to 500."""
+        q: List[Tuple[str, Any]] = [("metadata", f"{k}={v}") for k, v in (metadata or {}).items()]
+        if status:
+            q.append(("status", status if isinstance(status, str) else ",".join(status)))
+        if limit is not None:
+            q.append(("limit", limit))
+        return self.request("GET", "/sandboxes" + (f"?{urllib.parse.urlencode(q)}" if q else ""))["sandboxes"]
 
     def create_many(self, count: int, **options: Any) -> Json:
         """Starts count sandboxes (1 to 100) in one call, each made from options exactly
@@ -1381,8 +1416,8 @@ class Sandboxes:
         rules lists the only calls the key may make, e.g.
         [{"methods": ["POST"], "paths": ["/v1/chat/completions"]}]; `*` matches one
         path part and `**` any number. budget limits use per run (one sandbox, or
-        one whole Playground run) and per month: {"perRun": {"requests": 200,
-        "usd": 2}, "perMonth": {"usd": 50}, "usdPerRequest": 0.01}. Owners and
+        one whole Playground run) and per month: {"perRun": {"requests": 200},
+        "perMonth": {"requests": 5000}}. There are no dollar limits. Owners and
         admins are told at 80%; at 100% calls are refused. Left out, both are kept.
         """
         body: Json = {"name": name, "value": value, "hosts": hosts}
@@ -1531,13 +1566,15 @@ class Sandboxes:
         warm_pool: Optional[int] = None,
         wait: bool = True,
         timeout_sec: float = 1800,
+        on_log: Optional[Callable[[str], None]] = None,
     ) -> Json:
         """Builds your own template from a Dockerfile. Its last stage must start FROM one of
         ours (quietrobot/base, quietrobot/browser, ...). There is no build context: fetch files
         with RUN or ADD a URL. Builds are billed at Eco rates. wait=True (the default)
-        waits until the build is ready, or raises with the build's error."""
+        waits until the build is ready, or raises with the build's error. on_log gets the
+        build's output as it comes while it waits."""
         t = self.request("POST", "/templates", {"name": name, "dockerfile": dockerfile, "description": description, "warmPool": warm_pool})
-        return self.wait_for_template(t["id"], timeout_sec) if wait else t
+        return self.wait_for_template(t["id"], timeout_sec, on_log) if wait else t
 
     def rebuild_template(self, id_or_name: str, dockerfile: Optional[str] = None) -> Json:
         """Builds a template again, with a new Dockerfile or the same one. Returns the build."""
@@ -1556,21 +1593,33 @@ class Sandboxes:
         """A build and the end of its log."""
         return self.request("GET", f"/template-builds/{_q(build_id)}")
 
-    def wait_for_template(self, id_or_name: str, timeout_sec: float = 1800) -> Json:
-        """Waits until a template is ready (returns it) or failed (raises SandboxesError build_failed)."""
+    def _follow_build_log(self, template: Json, seen: str, on_log: Optional[Callable[[str], None]]) -> str:
+        """Gives on_log what the template's newest build printed since `seen`; returns the log as it is now."""
+        builds = template.get("builds")
+        if not on_log or not builds:
+            return seen
+        now = self.template_build(builds[0]["id"]).get("log") or seen
+        more = _log_added(seen, now)
+        if more:
+            on_log(more)
+        return now
+
+    def wait_for_template(self, id_or_name: str, timeout_sec: float = 1800, on_log: Optional[Callable[[str], None]] = None) -> Json:
+        """Waits for a template's newest build: returns the template when it is ready, raises SandboxesError
+        build_failed when it failed or was cancelled, also when an older build's image still works.
+        on_log gets the build's output as it comes."""
         deadline = time.monotonic() + timeout_sec
         delay = 2.0
+        log = ""
         while True:
             t = self.template(id_or_name)
-            if t.get("status") == "ready":
+            log = self._follow_build_log(t, log, on_log)
+            if _newest_build_ready(t):
                 return t
-            if t.get("status") == "failed":
-                builds = t.get("builds") or []
-                raise SandboxesError(422, "build_failed", (builds[0].get("error") if builds else None) or f"Template {t.get('name')} failed to build")
             if time.monotonic() > deadline:
                 raise SandboxesError(408, "build_timeout", f"Template {t.get('name')} is still building")
             time.sleep(delay)
-            delay = min(delay * 1.5, 10.0)
+            delay = min(delay * 1.5, 5.0)
 
     def undo(self, execution_id: str) -> Json:
         """Undoes a command: puts the sandbox's files back as they were just before it ran.
@@ -2027,7 +2076,8 @@ class Sandbox:
         on_pending: Optional[Callable[[Json], None]] = None,
         idempotency_key: Optional[str] = None,
     ) -> Json:
-        """Runs a shell command and returns the execution. idempotency_key (a key you make up) makes a
+        """Runs a shell command and returns the execution. When the sandbox's network rules stopped
+        it, e["network"] says which sites were blocked and how to allow them. idempotency_key (a key you make up) makes a
         retry after a timeout get the first answer back instead of running the command twice; it is
         ignored when output streams.
 
@@ -2119,6 +2169,10 @@ class Sandbox:
         "error": {"name", "value", "traceback"} | None, "execution"}. results
         holds the last expression's value, then any matplotlib figures as
         base64 PNG.
+
+        A cell that runs past timeout_ms is stopped and its error is a
+        TimeoutError; variables set before it are kept. When Python itself ends
+        (out of memory, usually), the error is KernelDied and they are gone.
         """
         approval = {k: v for k, v in exec_kwargs.items() if k in ("wait_for_approval", "approval_timeout", "on_pending")}
         tag = "QR_CELL"
@@ -2139,18 +2193,38 @@ class Sandbox:
             if second.get("idempotency_key"):
                 second["idempotency_key"] = f"{second['idempotency_key'][:240]}:cell-2"
             e = self.exec(cell, timeout_ms=timeout_ms, **second)
-        lines = (e.get("stdout") or "").strip().split("\n")
-        try:
-            r = json.loads(lines[-1])
-        except ValueError:
-            why = (e.get("stderr") or e.get("stdout") or e["status"]).strip()
-            r = {"stdout": e.get("stdout") or "", "stderr": e.get("stderr") or "", "results": [],
-                 "error": {"name": "KernelError", "value": why, "traceback": e.get("stderr") or ""}}
+        r = self._cell_answer(e, timeout_ms, keep_file=bool(exec_kwargs.get("idempotency_key")))
         r["execution"] = e
         return r
 
+    def _cell_answer(self, e: Json, timeout_ms: int, keep_file: bool = False) -> Json:
+        """What the kernel answered in a cell's command, or an error that says why it didn't."""
+        out, err = e.get("stdout") or "", e.get("stderr") or ""
+        try:
+            r = json.loads(out.strip().split("\n")[-1])
+            return self._long_answer(r["file"], keep_file) if "file" in r else r
+        except (ValueError, TypeError):
+            pass
+        if e.get("timedOut"):
+            name, why = "TimeoutError", (
+                f"The cell ran past its {timeout_ms / 1000:g} s limit and was stopped. Variables set before it are kept, "
+                "unless the code could not be interrupted. Give a longer timeout_ms, or run long work with spawn()."
+            )
+        else:
+            name, why = "KernelError", (err or out or e["status"]).strip()
+        return {"stdout": out, "stderr": err, "results": [], "error": {"name": name, "value": why, "traceback": err}}
+
+    def _long_answer(self, path: str, keep_file: bool) -> Json:
+        """An answer over 64 KB (a chart, a long print) is in a file, removed once read. A retry with the same
+        idempotency key gets the same path, so that one is kept; the kernel removes it after ten minutes."""
+        answer = json.loads(self.files.read(path))
+        if not keep_file:
+            with contextlib.suppress(Exception):
+                self.files.remove(path)
+        return answer
+
     def restart_code(self) -> None:
-        """Starts a fresh kernel for run_code(): variables are cleared."""
+        """Starts a fresh kernel for run_code(): variables are cleared, and a cell still running is ended."""
         self.exec(f"[ ! -f {_KERNEL} ] || python3 {_KERNEL} restart")
 
     def host(self, port: int) -> str:
@@ -2358,7 +2432,10 @@ class Sandbox:
 
     def browser_act(self, action: str, **args: Any) -> Json:
         """One action on the Agent Browser's open page: go (url=), back, click (id=), type (id=, text=),
-        press (key=), select (id=, option=), scroll (direction="up"|"down") or wait (ms=). Returns
+        press (key=), select (id=, option=), scroll (direction="up"|"down") or wait (ms=).
+        dialog (accept=, text= for a prompt box),
+        hover (id=), double_click (id=), right_click (id=), drag (id=, to=),
+        upload (id=, path= of a file in the sandbox), save (the open PDF, into ~/Downloads), Returns
         {"result", "refused", "snapshot"}. Typing into a password, card or code field is refused: use
         fill_login and fill_card. Raw DevTools access to the browser can reveal passwords, secrets and
         card details; this is the safe way to drive it."""

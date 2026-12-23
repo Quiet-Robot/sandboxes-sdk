@@ -50,17 +50,22 @@ from ._cli_channels_runners import cmd_channels
 from ._cli_common import _browser, make_adder
 from ._cli_org import cmd_docs
 from ._cli_runs import RUN_ACTIONS, cmd_graph_run, run_parser
-from ._cli_workspace import cmd_run, download, upload
+from ._cli_workspace import cmd_run, download, read_options_after_id, upload
 from .client import Sandboxes, SandboxesError
 
 _STDIN: Optional[str] = None
 
 
-def parser() -> argparse.ArgumentParser:
+def _common_options() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--json", action="store_true", help="print JSON")
     common.add_argument("--api-key", help="defaults to $QR_API_KEY")
     common.add_argument("--base-url", help="defaults to $QR_BASE_URL or the hosted service")
+    return common
+
+
+def parser() -> argparse.ArgumentParser:
+    common = _common_options()
 
     p = argparse.ArgumentParser(prog="qr", description="Quiet Robot Sandboxes. Options such as --json go after the command.")
     p.add_argument("--version", action="version", version=f"qr {__version__}")
@@ -136,6 +141,8 @@ def _dispatch_command(a: argparse.Namespace) -> int:
 
 def main(argv: Optional[List[str]] = None) -> int:
     a = parser().parse_args(argv)
+    if a.command == "exec":
+        read_options_after_id(a, _common_options())
     if _is_graph_run_invocation(a):
         a = _reparse_graph_run(a)
     elif a.command in ("exec", "run") and not _normalize_command_argv(a):

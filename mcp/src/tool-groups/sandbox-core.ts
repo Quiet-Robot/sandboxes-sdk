@@ -1,6 +1,6 @@
 // MCP tools for sandbox creation, batch management, inspection, commands, Python execution, files, ports, and snapshots.
 
-import { type Execution, type Sandbox, type Sandboxes } from "@quietrobot/sandboxes";
+import { type CodeRun, type Execution, type ListOptions, type Sandbox, type Sandboxes } from "@quietrobot/sandboxes";
 import { z } from "zod";
 import { type McpToolContext, clip, execView, json, sandboxView, text } from "./shared.js";
 
@@ -22,10 +22,10 @@ const createShape = {
     .int()
     .refine((n) => n === 0 || n >= 10, "0, or at least 10")
     .optional()
-    .describe("Session length in seconds (default 1800). 0 is no time limit: it runs until destroyed or paused (plans with a card; Free allows up to an hour)"),
-  region: z.string().optional().describe("Region code, e.g. us-virginia or eu-frankfurt"),
+    .describe("Session length in seconds (default 1800). 0 is no time limit: it runs until destroyed or paused (plans with a card; the trial allows up to an hour)"),
+  region: z.string().optional().describe("Where it runs: na-east (the default: Quebec or Virginia, whichever has room), us-virginia, us-sanjose or eu-frankfurt. A single place you name is always where it runs"),
   egress: z.enum(["deny", "allowlist", "open"]).optional().describe("Network mode. Left out: your organization's default network from the Policies page"),
-  allow: z.array(z.string()).optional().describe("Domains, IPs or CIDR ranges to allow (allowlist mode)"),
+  allow: z.array(z.string()).optional().describe("Domains, IPs or CIDR ranges to allow (allowlist mode). This is the whole list, in place of the default one, so name every site the work needs: package registries, github.com and, for Docker, registry-1.docker.io, auth.docker.io, production.cloudflare.docker.com and production.cloudfront.docker.com. Leave it out to get the default sites"),
   snapshotId: z.string().optional().describe("Start with this snapshot's files"),
   browserLogin: z
     .string()
@@ -58,9 +58,9 @@ const createShape = {
     .optional()
     .describe("Channels programs in the sandbox may send to and read from at $QR_CHANNELS_URL with no key, or [\"*\"] for all. Use it to let sandboxes pass work and results to each other"),
   secretBudgets: z
-    .record(z.string(), z.object({ requests: z.number().int().min(1).optional(), usd: z.number().min(0.01).optional() }))
+    .record(z.string(), z.object({ requests: z.number().int().min(1).optional() }).passthrough())
     .optional()
-    .describe("Tighter limits for this sandbox's secrets, by name, e.g. {\"OPENAI_KEY\": {\"requests\": 200, \"usd\": 2}}. Can only lower a secret's own budget; calls past it are refused"),
+    .describe("Tighter request limits for this sandbox's secrets, by name, e.g. {\"OPENAI_KEY\": {\"requests\": 200}}. Can only lower a secret's own budget; calls past it are refused. There are no dollar limits"),
   mode: z
     .enum(["ephemeral", "persistent"])
     .optional()
@@ -71,7 +71,7 @@ const createShape = {
     .boolean()
     .optional()
     .describe(
-      "Sandboxes are saved by default: files kept through pauses and the time limit, kept until you delete the sandbox on a paid plan, deleted after 7 days unused on Free (a snapshot keeps them longer). true = a throwaway sandbox, deleted when it stops or when this server exits",
+      "The older way to choose: true is mode ephemeral, a throwaway sandbox deleted when it stops or when this server exits. Use mode instead",
     ),
 };
 
@@ -120,21 +120,43 @@ async function pollStoppedExecution(c: Sandboxes, executionId: string): Promise<
   return e;
 }
 
-function collectRunCodeTextParts(r: Awaited<ReturnType<Sandbox["runCode"]>>): string[] {
+function collectRunCodeTextParts(r: CodeRun): string[] {
   const parts: string[] = [];
   if (r.stdout) parts.push(clip(r.stdout));
   if (r.stderr) parts.push(`[stderr]\n${clip(r.stderr)}`);
-  for (const x of r.results) if (!x.png) parts.push(`[result]\n${clip(x.text)}`);
+  for (const x of r.results) if (!pngOf(x)) parts.push(`[result]\n${clip(x.text)}`);
   if (r.error) parts.push(`[error]\n${clip(r.error.traceback || `${r.error.name}: ${r.error.value}`)}`);
   return parts;
 }
 
-function formatRunCodeResult(sandboxId: string, r: Awaited<ReturnType<Sandbox["runCode"]>>) {
-  if (r.execution.status === "pending_approval") return json({ sandboxId, ...execView(r.execution) });
-  const content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[] = [
-    { type: "text", text: collectRunCodeTextParts(r).join("\n") || "(no output)" },
-  ];
-  for (const x of r.results) if (x.png) content.push({ type: "image", data: x.png, mimeType: "image/png" });
+type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+
+/** A result's image. An older kernel in the sandbox may send something else than a string. */
+const pngOf = (x: CodeRun["results"][number]) => (typeof x.png === "string" ? x.png : undefined);
+
+/** Base64 characters of images one answer carries. Assistants refuse bigger ones, and the answer is held in memory whole. */
+const IMAGES_MAX = 4_000_000;
+
+/** A cell's figures as images. What goes over IMAGES_MAX is saved in the sandbox, and a line says where. */
+async function imageContent(s: Sandbox, r: CodeRun): Promise<Content[]> {
+  const out: Content[] = [];
+  let left = IMAGES_MAX;
+  for (const [i, png] of r.results.flatMap((x) => pngOf(x) ?? []).entries()) {
+    if (png.length <= left) {
+      left -= png.length;
+      out.push({ type: "image", data: png, mimeType: "image/png" });
+      continue;
+    }
+    const bytes = Buffer.from(png, "base64");
+    const saved = await s.files.write(`figure-${r.execution.id}-${i + 1}.png`, bytes).then((f) => `It is saved at ${f.path}.`, () => "It could not be saved in the sandbox.");
+    out.push({ type: "text", text: `[image ${i + 1}: ${(bytes.length / 1e6).toFixed(1)} MB, too large to show here. ${saved} Draw it at a lower dpi to see it.]` });
+  }
+  return out;
+}
+
+async function formatRunCodeResult(s: Sandbox, r: CodeRun) {
+  if (r.execution.status === "pending_approval") return json({ sandboxId: s.id, ...execView(r.execution) });
+  const content: Content[] = [{ type: "text", text: collectRunCodeTextParts(r).join("\n") || "(no output)" }, ...(await imageContent(s, r))];
   return { content, ...(r.error ? { isError: true } : {}) };
 }
 
@@ -239,23 +261,23 @@ function registerCreateAndListTools(ctx: McpToolContext) {
     "list_sandboxes",
     {
       title: "List sandboxes",
-      description: "Lists the organization's sandboxes, newest first: running and paused ones unless you ask for another status. Up to 20 by default.",
+      description: "Lists the organization's sandboxes, newest first: the ones that haven't ended, unless you ask for another status. more: true means others match; raise limit or narrow by metadata.",
       inputSchema: {
-        status: z.enum(["running", "paused", "stopped", "all"]).optional().describe("Default: running and paused"),
+        status: z.enum(["running", "paused", "stopped", "all"]).optional().describe("Default: every one not stopped"),
+        metadata: z.record(z.string(), z.string()).optional().describe('Only sandboxes with every one of these labels, e.g. {"batch": "tests-42"}'),
         limit: z.number().int().min(1).max(100).optional().describe("Default 20"),
       },
       annotations: { readOnlyHint: true },
     },
     async (a) => {
       const limit = a.limit ?? 20;
-      const rows = a.status && a.status !== "all" ? await qr().list(a.status) : await qr().list();
-      const live = a.status ? rows : rows.filter((s) => s.status !== "stopped" && s.status !== "error");
+      const status: ListOptions["status"] = a.status === "all" ? undefined : (a.status ?? ["starting", "running", "pausing", "paused", "archived"]);
+      // One more than asked for says whether there are others.
+      const rows = await qr().list({ status, metadata: a.metadata, limit: limit + 1 });
       const cur = await load();
       return json({
-        sandboxes: live.slice(0, limit).map((s) => ({ id: s.id, name: s.name, status: s.status, region: s.region, createdAt: s.createdAt, current: s.id === cur || undefined })),
-        shown: Math.min(limit, live.length),
-        total: live.length,
-        note: live.length > limit ? `${live.length - limit} more; raise limit to see them` : undefined,
+        sandboxes: rows.slice(0, limit).map((s) => ({ id: s.id, name: s.name, status: s.status, region: s.region, createdAt: s.createdAt, current: s.id === cur || undefined })),
+        more: rows.length > limit,
       });
     },
   );
@@ -330,7 +352,7 @@ function registerRunCommandTool(ctx: McpToolContext) {
       title: "Run a shell command",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       description:
-        "Runs a shell command in the sandbox and returns exit code, stdout and stderr. Use background: true for servers and other long-running programs; read them later with get_command.",
+        "Runs a shell command in the sandbox and returns exit code, stdout and stderr, and network when the sandbox's rules blocked a site it tried: which site, and how to allow it. The shell is sh; for bash features, run bash -c '...'. Use background: true for servers and other long-running programs; read them later with get_command.",
       inputSchema: {
         sandboxId: sid,
         command: z.string(),
@@ -373,7 +395,14 @@ function registerGetAndStopCommandTools(ctx: McpToolContext) {
           "GET",
           `/executions/${encodeURIComponent(e.id)}/output?out=0&err=0&wait=${(a.waitSeconds ?? 0) * 1000}`,
         );
-        return json({ status: r.done ? "completed" : "running", exitCode: r.exitCode, stdout: clip(r.stdout), stderr: clip(r.stderr), executionId: e.id });
+        // What its network rules blocked is on the finished record, which is written just after the output says done.
+        let last = e;
+        for (let i = 0; r.done && i < 10 && last.status === "running"; i++) {
+          if (i) await new Promise((ok) => setTimeout(ok, 300));
+          last = await qr().execution(e.id);
+        }
+        const { network } = last;
+        return json({ status: r.done ? "completed" : "running", exitCode: r.exitCode, stdout: clip(r.stdout), stderr: clip(r.stderr), ...(network ? { network } : {}), executionId: e.id });
       }
       return json(execView(e));
     },
@@ -405,13 +434,17 @@ function registerRunCodeTool(ctx: McpToolContext) {
       title: "Run Python",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       description:
-        "Runs Python in a notebook-style kernel in the sandbox. Variables, imports and loaded data persist between calls. Returns printed output, the last expression's value and any error. Figures from matplotlib come back as images.",
-      inputSchema: { sandboxId: sid, code: z.string() },
+        "Runs Python in a notebook-style kernel in the sandbox. Variables, imports and loaded data persist between calls. Returns printed output, the last expression's value and any error. Figures from matplotlib come back as images; more than about 3 MB of them are saved in the sandbox instead, and the answer says where. A cell past its time limit is stopped and its variables stay. For shell commands use run_command.",
+      inputSchema: {
+        sandboxId: sid,
+        code: z.string(),
+        timeoutSeconds: z.number().int().min(1).max(3600).optional().describe("Default 300"),
+      },
     },
     async (a) => {
       const s = await sandbox(a.sandboxId);
-      const r = await s.runCode(a.code, { waitForApproval: false });
-      return formatRunCodeResult(s.id, r);
+      const r = await s.runCode(a.code, { waitForApproval: false, ...(a.timeoutSeconds ? { timeoutMs: a.timeoutSeconds * 1000 } : {}) });
+      return formatRunCodeResult(s, r);
     },
   );
 }
@@ -463,7 +496,7 @@ function registerWorkspaceTools(ctx: McpToolContext) {
       title: "Share a web server",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       description:
-        "Gives a port a readable preview address (https://<name>-<6 characters>.quietrobot.dev). Private (default): give people shareUrl, a short link that signs a browser in and lands on the clean address. Public: anyone with the URL. Set name to pick the words of the address, and expiresIn or expiresAt to have it stop answering then. Start the server first, bound to 0.0.0.0.",
+        "Gives a port a readable preview address (https://<name>-<6 characters>.quietrobot.dev). Private (default): give people shareUrl, a short link that signs a browser in and lands on the clean address. Public: anyone with the URL. Set name to pick the words of the address, and expiresIn or expiresAt to have it stop answering then. Start the server first, bound to 0.0.0.0. A visit wakes a paused sandbox.",
       inputSchema: {
         sandboxId: sid,
         port: z.number().int().min(1).max(65535),

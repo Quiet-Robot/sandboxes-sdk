@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from quietrobot_sandboxes import cli
+from quietrobot_sandboxes import _cli_workspace, cli
 
 
 class _FakeRunners:
@@ -195,7 +197,16 @@ def test_browser_act_dispatch_arguments(monkeypatch: pytest.MonkeyPatch) -> None
     assert cli.main(["browser-act", "sbx_1", "select", "7", "USD"]) == 0
     assert cli.main(["browser-act", "sbx_1", "scroll", "down"]) == 0
     assert cli.main(["browser-act", "sbx_1", "wait", "250"]) == 0
+    assert cli.main(["browser-act", "sbx_1", "dialog", "dismiss"]) == 0
+    assert cli.main(["browser-act", "sbx_1", "dialog", "accept", "Jo", "Li"]) == 0
+    assert cli.main(["browser-act", "sbx_1", "hover", "[4]"]) == 0
+    assert cli.main(["browser-act", "sbx_1", "double-click", "4"]) == 0
+    assert cli.main(["browser-act", "sbx_1", "drag", "4", "5"]) == 0
+    assert cli.main(["browser-act", "sbx_1", "drag", "4"]) == 2
+    assert cli.main(["browser-act", "sbx_1", "upload", "7", "my report.csv"]) == 0
+    assert cli.main(["browser-act", "sbx_1", "save"]) == 0
     assert cli.main(["browser-act", "sbx_1", "bogus"]) == 2
+    assert cli.main(["browser-act", "sbx_1", "dialog", "maybe"]) == 2
     assert cli.main(["browser-act", "sbx_1", "click", "notanint"]) == 2
     assert _FakeClient.calls == [
         ("browser_act", "go", {"url": "https://example.com"}),
@@ -206,6 +217,13 @@ def test_browser_act_dispatch_arguments(monkeypatch: pytest.MonkeyPatch) -> None
         ("browser_act", "select", {"id": 7, "option": "USD"}),
         ("browser_act", "scroll", {"direction": "down"}),
         ("browser_act", "wait", {"ms": 250}),
+        ("browser_act", "dialog", {"accept": False}),
+        ("browser_act", "dialog", {"accept": True, "text": "Jo Li"}),
+        ("browser_act", "hover", {"id": 4}),
+        ("browser_act", "double_click", {"id": 4}),
+        ("browser_act", "drag", {"id": 4, "to": 5}),
+        ("browser_act", "upload", {"id": 7, "path": "my report.csv"}),
+        ("browser_act", "save", {}),
     ]
 
 
@@ -250,3 +268,59 @@ def test_flows_validate_stdin_caches_once(monkeypatch: pytest.MonkeyPatch, capsy
     assert len(reads) == 1
     assert "valid: it will run" in capsys.readouterr().out
     assert _FakeClient.calls == [("flows.validate", {"graph": {"nodes": []}}, None)]
+
+
+def test_a_blocked_site_is_named_after_the_commands_output(capsys: pytest.CaptureFixture) -> None:
+    help_ = "Blocked by this sandbox's network rules: deb.debian.org. It isn't on its allow list."
+    e = {"id": "exe_1", "status": "completed", "exitCode": 100, "network": {"blocked": [{"host": "deb.debian.org", "port": 80}], "help": help_}}
+    args = argparse.Namespace(json=False)
+    assert _cli_workspace._format_exec_exit(args, e) == 100
+    assert capsys.readouterr().err == f"qr: {help_}\n"
+    # An older API sends no network, and one that worked sends null.
+    for quiet in ({}, {"network": None}):
+        assert _cli_workspace._format_exec_exit(args, {"id": "exe_1", "status": "completed", "exitCode": 0, **quiet}) == 0
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize(
+    ("argv", "cmd", "no_wait", "as_json"),
+    [
+        (["sbx_1", "--no-wait", "--json", "--", "npm", "test"], ["--", "npm", "test"], True, True),
+        (["sbx_1", "--no-wait", "npm", "test", "--json"], ["npm", "test", "--json"], True, False),
+        (["--no-wait", "sbx_1", "--", "ls", "-la"], ["--", "ls", "-la"], True, False),
+        (["sbx_1", "ls", "--no-wait"], ["ls", "--no-wait"], False, False),
+    ],
+)
+def test_exec_takes_its_options_on_either_side_of_the_id(argv: list, cmd: list, no_wait: bool, as_json: bool) -> None:
+    from quietrobot_sandboxes._cli_workspace import read_options_after_id
+
+    a = cli.parser().parse_args(["exec", *argv])
+    read_options_after_id(a, cli._common_options())
+    # argparse drops a leading "--" on some Python versions; _command drops it on the others.
+    assert [c for c in a.cmd if c != "--"] == [c for c in cmd if c != "--"]
+    assert (a.id, a.no_wait, a.json) == ("sbx_1", no_wait, as_json)
+
+
+def test_exec_does_not_wait_when_no_wait_follows_the_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    ran: list = []
+
+    class Box:
+        def exec(self, cmd: str, **kwargs: Any) -> dict:
+            ran.append((cmd, kwargs["wait_for_approval"]))
+            return {"id": "ex_1", "status": "done", "exitCode": 0}
+
+    monkeypatch.setattr(cli, "Sandboxes", lambda **_: SimpleNamespace(get=lambda sid: Box()))
+    assert cli.main(["exec", "sbx_1", "--no-wait", "--", "npm", "test"]) == 0
+    assert ran == [("npm test", False)]
+
+
+def test_audit_prints_where_a_connection_was_going(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
+    at = {"createdAt": "2026-12-23T05:19:34Z", "actorKind": "system", "actorLabel": "egress proxy"}
+    events = [
+        {**at, "action": "egress.blocked", "detail": {"host": "example.com", "port": "443"}},
+        {**at, "action": "sandbox.pause", "detail": {"host": "h1"}},
+    ]
+    monkeypatch.setattr(cli, "Sandboxes", lambda **_: SimpleNamespace(audit=lambda limit: events))
+    assert cli.main(["audit"]) == 0
+    blocked, paused = capsys.readouterr().out.splitlines()
+    assert blocked.endswith("example.com:443") and paused.endswith("egress proxy")

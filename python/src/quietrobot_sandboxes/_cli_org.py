@@ -5,10 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 
 from . import _cli_account
-from ._cli_common import _describe_limit, _limit, _print, _rules
+from ._cli_common import _describe_limit, _limit, _print, _rules, _write
 from .client import Sandboxes, SandboxesError
 from .docs import search_docs
 
@@ -80,7 +80,7 @@ def _secret_budget_changes(qr: Sandboxes, a: argparse.Namespace) -> Optional[dic
     if a.per_month:
         budget["perMonth"] = _limit(a.per_month, "--per-month")
     if a.usd_per_request is not None:
-        budget["usdPerRequest"] = a.usd_per_request
+        raise SystemExit("--usd-per-request: dollar limits were removed, because what a call costs isn't known for most services. Use --per-run or --per-month requests=N")
     if not budget:
         return None
     current = next((s for s in qr.secrets() if s["name"] == a.name), None)
@@ -120,7 +120,7 @@ def cmd_secret_limits(qr: Sandboxes, a: argparse.Namespace) -> int:
     if has_spend:
         changes["spend"] = spend_val
     if not changes:
-        raise SystemExit("nothing to change: pass --rule, --per-run, --per-month, --usd-per-request, --clear-rules, --clear-budget, --spend or --clear-spend")
+        raise SystemExit("nothing to change: pass --rule, --per-run, --per-month, --clear-rules, --clear-budget, --spend or --clear-spend")
     _print(a, qr.update_secret(a.name, **changes), f"{a.name}: rules and budget saved")
     return 0
 
@@ -141,9 +141,17 @@ def cmd_spend(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def _audit_host(event: Dict[str, Any]) -> str:
+    """Where a connection in the audit log was going, such as "  example.com:443"."""
+    if not event["action"].startswith("egress."):
+        return ""
+    to = event.get("detail") or {}
+    return f"  {to['host']}:{to.get('port')}" if to.get("host") else ""
+
+
 def cmd_audit(qr: Sandboxes, a: argparse.Namespace) -> int:
     rows = qr.get(a.id).audit() if a.id else qr.audit(limit=a.limit)
-    text = "\n".join(f"{e['createdAt']}  {e['action']:<22} {e.get('actorLabel') or e['actorKind']}" for e in rows)
+    text = "\n".join(f"{e['createdAt']}  {e['action']:<22} {e.get('actorLabel') or e['actorKind']}{_audit_host(e)}" for e in rows)
     _print(a, rows, text or "No events.")
     return 0
 
@@ -210,9 +218,9 @@ def cmd_template_build(qr: Sandboxes, a: argparse.Namespace) -> int:
         existing = None
     if existing:
         qr.rebuild_template(a.name, dockerfile)
-        t = qr.wait_for_template(a.name) if not a.no_wait else qr.template(a.name)
+        t = qr.wait_for_template(a.name, on_log=_write(sys.stderr)) if not a.no_wait else qr.template(a.name)
     else:
-        t = qr.create_template(a.name, dockerfile, a.description, wait=not a.no_wait)
+        t = qr.create_template(a.name, dockerfile, a.description, wait=not a.no_wait, on_log=_write(sys.stderr))
     for w in t.get("warnings") or []:
         print(f"warning: {w}", file=sys.stderr)
     _print(a, t, f"{t['name']} {t['status']}" + ("" if t["status"] == "ready" else f" (check with: qr template {t['name']})"))
@@ -267,9 +275,9 @@ def limits_args(sl: argparse.ArgumentParser) -> None:
         help="an allowed call, like 'POST /v1/chat/completions' or 'GET,HEAD /v1/models/*'; * is one path part, ** any number. Once set, other calls are refused (repeatable; replaces the list)",
     )
     sl.add_argument("--clear-rules", action="store_true", help="allow any call to the secret's hosts again")
-    sl.add_argument("--per-run", metavar="requests=N,usd=X", help="limit for one sandbox, or one whole Playground run")
-    sl.add_argument("--per-month", metavar="requests=N,usd=X", help="limit for a calendar month (UTC)")
-    sl.add_argument("--usd-per-request", type=float, metavar="X", help="what one call costs, for services that don't report usage")
+    sl.add_argument("--per-run", metavar="requests=N", help="limit for one sandbox, or one whole Playground run")
+    sl.add_argument("--per-month", metavar="requests=N", help="limit for a calendar month (UTC)")
+    sl.add_argument("--usd-per-request", type=float, metavar="X", help=argparse.SUPPRESS)
     sl.add_argument("--clear-budget", action="store_true", help="remove the budget")
     sl.add_argument("--spend", metavar="JSON", help='spending rules for a card key (Privacy.com), in cents: \'{"provider": "privacy", "autoUnder": 5000, "blockOver": 20000, "newMerchants": "ask"}\'')
     sl.add_argument("--clear-spend", action="store_true", help="remove the spending rules")

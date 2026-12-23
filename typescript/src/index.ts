@@ -155,6 +155,8 @@ export interface Execution {
   stderr: string | null;
   durationMs: number | null;
   timedOut: boolean | null;
+  /** Sites the sandbox's network rules refused while it ran, when that looks like what stopped it, and the step that lets them through. */
+  network?: { blocked: { host: string; port: number }[]; help: string } | null;
   requestedBy: { kind: string; id: string | null; label: string | null };
   approval: { reason: string; decidedBy: string | null; decidedAt: string | null; note: string | null } | null;
   createdAt: string;
@@ -630,6 +632,15 @@ export interface CodeRun {
 /** The Idempotency-Key header for a call, when the caller gave a key. */
 const idemHeader = (key?: string): Record<string, string> | undefined => (key ? { "Idempotency-Key": key } : undefined);
 
+/** Which sandboxes list() answers. */
+export interface ListOptions {
+  status?: SandboxInfo["status"] | SandboxInfo["status"][];
+  /** Only the ones that have every pair. */
+  metadata?: Record<string, string>;
+  /** Default 100, at most 500. */
+  limit?: number;
+}
+
 export interface CreateOptions {
   /**
    * A key you make up (a UUID is good) so a retry after a timeout is safe: if the first call succeeded, a retry
@@ -653,7 +664,10 @@ export interface CreateOptions {
   diskGb?: 8 | 16 | 32;
   /** Session length in seconds, at least 10. 0 is no time limit: it runs until you destroy or pause it (Pay as you go with a card; Free allows up to an hour, no card up to 24 hours). */
   timeoutSec?: number;
-  /** Region code, e.g. "us-virginia" or "eu-frankfurt". Performance CPUs run in US and European regions only. */
+  /**
+   * Where it runs. "na-east" (the default): Quebec or Virginia, whichever has room. "us-virginia", "us-sanjose" or
+   * "eu-frankfurt": always there, also after a wake, a fork or a resize. The sandbox's `region` says where it runs.
+   */
   region?: string;
   /** Run on one of your reserved machines; size, CPU class and region come from it. */
   reservationId?: string;
@@ -742,22 +756,22 @@ export interface KeyRule {
   paths: string[];
 }
 
-/** A request count, a dollar amount, or both. */
+/** A request count. */
 export interface KeyLimit {
   requests?: number;
+  /** @deprecated Dollar limits were removed: the API refuses this. Use requests. */
   usd?: number;
 }
 
 /**
  * How much a key may be used. perRun covers one sandbox, or one whole
  * Playground run; perMonth covers a calendar month (UTC). Owners and admins
- * are told at 80%; at 100% the key's calls are refused. Claude and OpenAI
- * calls are priced from the tokens they use; for other services set
- * usdPerRequest, or use a request budget.
+ * are told at 80%; at 100% the key's calls are refused.
  */
 export interface KeyBudget {
   perRun?: KeyLimit;
   perMonth?: KeyLimit;
+  /** @deprecated Dollar limits were removed: the API refuses this. */
   usdPerRequest?: number;
 }
 
@@ -836,7 +850,7 @@ export interface SecretTest {
 export interface SecretOptions {
   /** The only calls the key may make. Once set, any other call is refused. null clears them. */
   rules?: KeyRule[] | null;
-  /** Request and dollar limits for each run and each month. null clears it. */
+  /** Request limits for each run and each month. null clears it. */
   budget?: KeyBudget | null;
   /** Spending rules for a card service's key (host api.privacy.com). An API key can only tighten them. null clears them. */
   spend?: SpendRules | null;
@@ -1195,7 +1209,7 @@ export interface GraphSetup {
  * that run. Sizes are within your plan's.
  */
 export interface GraphSandbox extends RunSize {
-  /** A region code, such as "us-virginia". Left out: the nearest. */
+  /** "na-east" (the default: Quebec or Virginia), "us-virginia", "us-sanjose" or "eu-frankfurt". */
   region?: string;
   /** Plain environment variables (up to 50, none starting with QR_). A key or password is a saved secret, never env. */
   env?: Record<string, string>;
@@ -1444,7 +1458,7 @@ export interface Recipe {
   icon?: string;
   /** Sandboxes it runs at once: the main one and its biggest fork's lanes. */
   sandboxes?: number;
-  /** True when it runs more sandboxes at once than the Free plan allows. */
+  /** True when it runs more sandboxes at once than the trial allows. */
   paidPlan?: boolean;
   /**
    * Pages that open the recipe in a person's Playground builder as a flow of
@@ -1663,6 +1677,8 @@ export interface GitHubRunnerJob {
   cpuClass: string;
   cpus: number;
   memoryMb: number | null;
+  /** What the job's label names and its runner didn't get, because the plan allows less; null when it got all of it. */
+  reduced?: { message: string; parts: { what: "cpus" | "cpuClass" | "memoryMb" | "diskGb" | "image"; asked: number | string; got: number | string }[] } | null;
   /** queued, starting, waiting, running, done, failed, cancelled, or skipped (a pull request from a fork). */
   status: string;
   conclusion: string | null;
@@ -2090,6 +2106,22 @@ const enc = encodeURIComponent;
  * body of 10 MB or more for about three seconds before passing it on; a part stays well under that.
  */
 const FILE_PART_BYTES = 8 * 1024 * 1024;
+
+/** Whether a template's newest build is done; throws when it failed. The template's own status stays "ready" on its older image while a rebuild runs. */
+function newestBuildReady(t: TemplateInfo): boolean {
+  const build = t.builds?.[0];
+  const status = build?.status ?? t.status;
+  if (status === "failed" || status === "cancelled") throw new SandboxesError(422, "build_failed", build?.error ?? `Template ${t.name} failed to build`);
+  return status === "ready" && t.status === "ready";
+}
+
+/** What a build log gained since it was last read. The API keeps only a long log's end, so its start may be gone. */
+function logAdded(before: string, now: string): string {
+  if (now.startsWith(before)) return now.slice(before.length);
+  const end = before.slice(-500);
+  const at = now.lastIndexOf(end);
+  return at < 0 ? now : now.slice(at + end.length);
+}
 
 function query(params: Record<string, unknown>): string {
   const q = new URLSearchParams(
@@ -2610,9 +2642,15 @@ export class Sandboxes {
     return this.get(id);
   }
 
-  async list(status?: SandboxInfo["status"]): Promise<SandboxInfo[]> {
-    const r = await this.request<{ sandboxes: SandboxInfo[] }>("GET", `/sandboxes${query({ status })}`);
-    return r.sandboxes;
+  /**
+   * Your organization's sandboxes, newest first, stopped ones included. Give a status, or
+   * { status, metadata, limit }: any of several statuses, every metadata pair, at most limit (100 unless given, up to 500).
+   */
+  async list(filter: SandboxInfo["status"] | ListOptions = {}): Promise<SandboxInfo[]> {
+    const { status, metadata, limit } = typeof filter === "string" ? ({ status: filter } as ListOptions) : filter;
+    const pairs = Object.entries(metadata ?? {}).map(([k, v]) => `metadata=${encodeURIComponent(`${k}=${v}`)}`);
+    const q = [query({ status: Array.isArray(status) ? status.join(",") : status, limit }).slice(1), ...pairs].filter(Boolean).join("&");
+    return (await this.request<{ sandboxes: SandboxInfo[] }>("GET", `/sandboxes${q ? `?${q}` : ""}`)).sandboxes;
   }
 
   /**
@@ -2707,12 +2745,13 @@ export class Sandboxes {
    * Builds your own template from a Dockerfile. Its last stage must start FROM
    * one of ours (quietrobot/base, quietrobot/browser, ...). There is no build
    * context: fetch files with RUN or ADD a URL. Builds are billed at Eco
-   * rates. wait: true (the default) waits until the build is ready or fails.
+   * rates. wait: true (the default) waits until the build is ready or fails,
+   * and onLog gets the build's output as it comes.
    */
-  async createTemplate(opts: { name: string; dockerfile: string; description?: string; warmPool?: number; wait?: boolean; timeoutMs?: number }): Promise<TemplateInfo> {
-    const { wait = true, timeoutMs, ...body } = opts;
+  async createTemplate(opts: { name: string; dockerfile: string; description?: string; warmPool?: number; wait?: boolean; timeoutMs?: number; onLog?: (text: string) => void }): Promise<TemplateInfo> {
+    const { wait = true, timeoutMs, onLog, ...body } = opts;
     const t = await this.request<TemplateInfo>("POST", "/templates", body);
-    return wait ? this.waitForTemplate(t.id, timeoutMs) : t;
+    return wait ? this.waitForTemplate(t.id, timeoutMs, onLog) : t;
   }
 
   /** Builds a template again, with a new Dockerfile or the same one. */
@@ -2735,20 +2774,28 @@ export class Sandboxes {
     return this.request<TemplateBuild>("GET", `/template-builds/${enc(id)}`);
   }
 
-  /** Waits until a template's build is ready (returns it) or failed (throws with the build's error). Default 30 minutes. */
-  async waitForTemplate(idOrName: string, timeoutMs = 30 * 60_000): Promise<TemplateInfo> {
+  /** Gives onLog what the template's newest build printed since `seen`; returns the log as it is now. */
+  private async followBuildLog(t: TemplateInfo, seen: string, onLog?: (text: string) => void): Promise<string> {
+    const latest = t.builds?.[0]?.id;
+    if (!onLog || !latest) return seen;
+    const now = (await this.templateBuild(latest)).log || seen;
+    const more = logAdded(seen, now);
+    if (more) onLog(more);
+    return now;
+  }
+
+  /** Waits for a template's newest build: returns the template when it is ready, throws with the build's error when it failed or was cancelled, also when an older build's image still works. onLog gets the build's output as it comes. Default 30 minutes. */
+  async waitForTemplate(idOrName: string, timeoutMs = 30 * 60_000, onLog?: (text: string) => void): Promise<TemplateInfo> {
     const deadline = Date.now() + timeoutMs;
     let delay = 2000;
+    let log = "";
     for (;;) {
       const t = await this.template(idOrName);
-      if (t.status === "ready") return t;
-      if (t.status === "failed") {
-        const b = t.builds?.[0];
-        throw new SandboxesError(422, "build_failed", b?.error ?? `Template ${t.name} failed to build`);
-      }
+      log = await this.followBuildLog(t, log, onLog);
+      if (newestBuildReady(t)) return t;
       if (Date.now() > deadline) throw new SandboxesError(408, "build_timeout", `Template ${t.name} is still building`);
       await sleep(delay);
-      delay = Math.min(delay * 1.5, 10_000);
+      delay = Math.min(delay * 1.5, 5_000);
     }
   }
 
@@ -2969,7 +3016,7 @@ export class Terminal extends Process {
   }
 }
 
-const KERNEL = "~/.qr/kernel2.py";
+const KERNEL = "~/.qr/kernel3.py";
 const NO_KERNEL = "QR_NO_KERNEL";
 
 /** The code editor's link (Sandbox.openEditor). */
@@ -3068,6 +3115,18 @@ export type BrowserBudget = {
   remainingCents: number | null;
 };
 
+type CellAnswer = Omit<CodeRun, "execution">;
+
+/** The JSON line the kernel ends a cell's output with. null when there is none: it was stopped, or never started. */
+function kernelLine(stdout: string): CellAnswer | { file: string } | null {
+  try {
+    const line = JSON.parse(stdout.trim().split("\n").pop() ?? "");
+    return typeof line === "object" ? line : null;
+  } catch {
+    return null;
+  }
+}
+
 export class Sandbox {
 
   constructor(private client: Sandboxes, public info: SandboxInfo) {}
@@ -3164,7 +3223,8 @@ export class Sandbox {
    * Runs Python in a kernel that keeps its variables between calls, like a
    * notebook. The code is part of the command, so policy rules and the audit
    * log see every cell. Returns printed output, the last expression's value
-   * and any matplotlib figures as PNG.
+   * and any matplotlib figures as PNG. A cell that runs past timeoutMs is
+   * stopped and its error is a TimeoutError; variables set before it are kept.
    */
   async runCode(code: string, opts: ExecOptions = {}): Promise<CodeRun> {
     let tag = "QR_CELL";
@@ -3184,18 +3244,34 @@ export class Sandbox {
       });
       e = await this.exec(cell, { timeoutMs: 300_000, ...opts, idempotencyKey: opts.idempotencyKey ? `${opts.idempotencyKey.slice(0, 240)}:cell-2` : undefined });
     }
-    const line = (e.stdout ?? "").trim().split("\n").pop() ?? "";
-    let r: Omit<CodeRun, "execution">;
-    try {
-      r = JSON.parse(line);
-    } catch {
-      const why = (e.stderr || e.stdout || e.status).trim();
-      r = { stdout: e.stdout ?? "", stderr: e.stderr ?? "", results: [], error: { name: "KernelError", value: why, traceback: e.stderr ?? "" } };
-    }
-    return { ...r, execution: e };
+    return { ...(await this.cellAnswer(e, opts.timeoutMs ?? 300_000, !!opts.idempotencyKey)), execution: e };
   }
 
-  /** Starts a fresh kernel for runCode(): variables are cleared. */
+  /** What the kernel answered in a cell's command, or an error that says why it didn't. */
+  private async cellAnswer(e: Execution, timeoutMs: number, keepFile: boolean): Promise<CellAnswer> {
+    const stdout = e.stdout ?? "", stderr = e.stderr ?? "";
+    const line = kernelLine(stdout);
+    if (line) return "file" in line ? this.longAnswer(line.file, keepFile) : line;
+    const error = e.timedOut
+      ? {
+          name: "TimeoutError",
+          value: `The cell ran past its ${timeoutMs / 1000} s limit and was stopped. Variables set before it are kept, unless the code could not be interrupted. Give a longer timeoutMs, or run long work with spawn().`,
+        }
+      : { name: "KernelError", value: (stderr || stdout || e.status).trim() };
+    return { stdout, stderr, results: [], error: { ...error, traceback: stderr } };
+  }
+
+  /**
+   * An answer over 64 KB (a chart, a long print) is in a file, removed once read. A retry with the same
+   * idempotencyKey gets the same path, so that one is kept; the kernel removes it after ten minutes.
+   */
+  private async longAnswer(path: string, keepFile: boolean): Promise<CellAnswer> {
+    const answer: CellAnswer = JSON.parse(await this.files.readText(path));
+    if (!keepFile) await this.files.remove(path).catch(() => {});
+    return answer;
+  }
+
+  /** Starts a fresh kernel for runCode(): variables are cleared, and a cell still running is ended. */
   async restartCode(): Promise<void> {
     await this.exec(`[ ! -f ${KERNEL} ] || python3 ${KERNEL} restart`);
   }
@@ -3350,7 +3426,8 @@ export class Sandbox {
 
   /**
    * One action on the Agent Browser's open page: go, back, click, type, press,
-   * select, scroll or wait. Targets are the numbers from browserLook. Answers a
+   * select, scroll, wait and the ones below. Targets are the numbers from browserLook.
+   * dialog answers an alert, confirm or prompt box, which stops the page until then. Answers a
    * one-line result and the new snapshot. Typing into a password, card or code
    * field is refused (refused: true): use fillLogin and fillCard, which never show
    * the value. This is the safe way to drive the browser: raw DevTools access
@@ -3358,7 +3435,7 @@ export class Sandbox {
    * reveal passwords, secrets and card details on the page.
    */
   async browserAct(
-    action: { action: "go"; url: string } | { action: "back" } | { action: "click"; id: number } | { action: "type"; id: number; text: string } | { action: "press"; key: string } | { action: "select"; id: number; option: string } | { action: "scroll"; direction: "up" | "down" } | { action: "wait"; ms: number },
+    action: { action: "go"; url: string } | { action: "back" } | { action: "click"; id: number } | { action: "type"; id: number; text: string } | { action: "press"; key: string } | { action: "select"; id: number; option: string } | { action: "scroll"; direction: "up" | "down" } | { action: "wait"; ms: number } | { action: "upload"; id: number; path: string } | { action: "save" } | { action: "hover" | "double_click" | "right_click"; id: number } | { action: "drag"; id: number; to: number } | { action: "dialog"; accept: boolean; text?: string },
   ): Promise<{ result: string; refused: boolean; snapshot: string }> {
     return this.client.request("POST", this.path("/browser-act"), action);
   }

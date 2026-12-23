@@ -13,7 +13,7 @@ const itemsSchema = z
 const LIFECYCLE_ACTIONS = [
   ["pause_sandbox", "Pause a sandbox", "Freezes the sandbox (memory, files and processes kept); paused time isn't billed."],
   ["resume_sandbox", "Resume a sandbox", "Resumes a paused sandbox."],
-  ["destroy_sandbox", "Destroy a sandbox", "Stops the sandbox and deletes it. Its files are gone unless snapshotted."],
+  ["destroy_sandbox", "Destroy a sandbox", "Stops the sandbox for good and deletes its files, unless snapshotted. It answers status stopped; the record stays in list_sandboxes under stopped, and costs nothing."],
 ] as const;
 
 type LifecycleActionName = (typeof LIFECYCLE_ACTIONS)[number][0];
@@ -36,7 +36,7 @@ function registerBrowserAuthTools(ctx: McpToolContext) {
       inputSchema: {
         sandboxId: sid,
         login: z.string().describe("The saved login's name"),
-        submit: z.boolean().optional().describe("Press Enter after the last field (default true)"),
+        submit: z.boolean().optional().describe("Press Enter after the last field (default true). A site that asks in the browser's own box is only answered when this is true"),
       },
     },
     async (a) => json(await (await sandbox(a.sandboxId)).fillLogin(a.login, a.submit === undefined ? {} : { submit: a.submit })),
@@ -85,17 +85,20 @@ function registerBrowserPageTools(ctx: McpToolContext) {
       title: "Act on the browser's page",
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
       description:
-        "Does one thing on the page open in the sandbox's Quiet Robot Agent Browser, then answers a one-line result (navigated, page changed, no change) and the new page, so you rarely need browser_look in between. Actions: go (url), back, click (id), type (id, text), press (key), select (id, option), scroll (direction), wait (ms). ids are the numbers from browser_look. Typing into a password, card or code field is refused: use fill_login and fill_card, which never show you the value.",
+        "Does one thing on the page open in the sandbox's Quiet Robot Agent Browser, then answers a one-line result (navigated, page changed, no change) and the new page, so you rarely need browser_look in between. Actions: go (url), back, click (id), type (id, text), press (key), select (id, option), scroll (direction), wait (ms), dialog (accept, text: answers an alert, confirm or prompt box), hover (id), double_click (id), right_click (id), drag (id onto to), upload (id, path), save (the PDF or file the page is). ids are the numbers from browser_look. Typing into a password, card or code field is refused: use fill_login and fill_card, which never show you the value.",
       inputSchema: {
         sandboxId: sid,
-        action: z.enum(["go", "back", "click", "type", "press", "select", "scroll", "wait"]),
+        action: z.enum(["go", "back", "click", "type", "press", "select", "scroll", "wait", "dialog", "hover", "double_click", "right_click", "drag", "upload", "save"]),
         url: z.string().optional().describe("For go: an http or https address"),
-        id: z.number().int().optional().describe("For click, type and select: the number in front of a line of the page"),
-        text: z.string().optional().describe("For type"),
+        id: z.number().int().optional().describe("For the actions on an element: the number in front of a line of the page"),
+        text: z.string().optional().describe("For type (a date field takes 2026-05-31, a time 18:30), and for dialog when a prompt box asks for text"),
         key: z.enum(["Enter", "Tab", "Escape", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "PageDown", "PageUp", "Home", "End"]).optional().describe("For press"),
         option: z.string().optional().describe("For select: the option's text or value"),
         direction: z.enum(["up", "down"]).optional().describe("For scroll"),
         ms: z.number().int().min(0).max(30000).optional().describe("For wait"),
+        path: z.string().max(1000).optional().describe("For upload: a file in the sandbox, like report.csv"),
+        to: z.number().int().optional().describe("For drag: the number of the element to drop it on"),
+        accept: z.boolean().optional().describe("For dialog: true presses OK, false presses Cancel"),
       },
     },
     async (a) => {
@@ -450,7 +453,7 @@ function registerModeTools(ctx: McpToolContext) {
       title: "Make a sandbox persistent",
       annotations: { readOnlyHint: false, destructiveHint: false },
       description:
-        "Makes a running ephemeral sandbox persistent, in place: same id, same machine, no restart. Its home folder is saved first, so its files survive pauses, the time limit and a lost host; a paid plan keeps it until you delete it (Free: 7 days after its last use) and stored files are billed per GiB-month. Pass name to give it one, which also works as its id. Only a running sandbox; resume it first otherwise.",
+        "Makes a running ephemeral sandbox persistent, in place: same id, same machine, no restart. Its home folder is saved first, so its files survive pauses, the time limit and a lost host; a paid plan keeps it until you delete it (the trial: 7 days after its last use) and stored files are billed per GiB-month. Pass name to give it one, which also works as its id. Only a running sandbox; resume it first otherwise.",
       inputSchema: { sandboxId: sid, name: z.string().optional().describe("A name for it: 1 to 63 letters, digits, dots, dashes or underscores") },
     },
     async (a) => {

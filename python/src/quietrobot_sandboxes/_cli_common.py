@@ -39,7 +39,7 @@ def _kv(pairs: Optional[List[str]], flag: str) -> Optional[dict]:
 
 
 def _limit(text: str, flag: str) -> dict:
-    """requests=200,usd=2 -> {"requests": 200, "usd": 2.0}"""
+    """requests=200 -> {"requests": 200}"""
     out: dict = {}
     for part in text.split(","):
         k, _, v = part.strip().partition("=")
@@ -47,11 +47,11 @@ def _limit(text: str, flag: str) -> dict:
             if k == "requests":
                 out["requests"] = int(v)
             elif k == "usd":
-                out["usd"] = float(v.lstrip("$"))
+                raise SystemExit(f"{flag}: dollar limits were removed, because what a call costs isn't known for most services. Use requests=N")
             else:
                 raise ValueError
         except ValueError:
-            raise SystemExit(f"{flag} expects requests=N and/or usd=X, got {text!r}")
+            raise SystemExit(f"{flag} expects requests=N, got {text!r}")
     return out
 
 
@@ -62,7 +62,7 @@ def _secret_budgets(pairs: Optional[List[str]]) -> Optional[dict]:
     for p in pairs:
         name, sep, rest = p.partition(":")
         if not sep:
-            raise SystemExit(f"--secret-budget expects NAME:requests=N,usd=X, got {p!r}")
+            raise SystemExit(f"--secret-budget expects NAME:requests=N, got {p!r}")
         out[name] = _limit(rest, "--secret-budget")
     return out
 
@@ -184,7 +184,7 @@ def create_args(c: argparse.ArgumentParser) -> None:
     c.add_argument("--memory-mb", type=int, help="memory in MB, a multiple of 256 from 1024 (default 2048)")
     c.add_argument("--disk-gb", type=int, choices=[8, 16, 32], help="root disk in GB (default 8); a bigger disk starts slower")
     c.add_argument("--timeout", type=int, help="session length in seconds; 0 for no time limit (plans with a card)")
-    c.add_argument("--region")
+    c.add_argument("--region", help="na-east (the default: Quebec or Virginia), us-virginia, us-sanjose or eu-frankfurt; one place named is always where it runs")
     c.add_argument("--snapshot", help="start from this snapshot id")
     c.add_argument("--egress", choices=["deny", "allowlist", "open"])
     c.add_argument("--allow", action="append", metavar="RULE", help="allowed domain, IP or CIDR range, optional :port (repeatable)")
@@ -204,13 +204,13 @@ def create_args(c: argparse.ArgumentParser) -> None:
     c.add_argument(
         "--secret-budget",
         action="append",
-        metavar="NAME:requests=N,usd=X",
+        metavar="NAME:requests=N",
         help="a tighter limit on a secret for this sandbox's run; can only lower the secret's own budget (repeatable)",
     )
     c.add_argument(
         "--ephemeral",
         action="store_true",
-        help="delete it when it stops (sandboxes are saved by default: files kept, kept until you delete it on a paid plan, deleted after 7 days unused on Free)",
+        help="delete it when it stops (sandboxes are saved by default: files kept, kept until you delete it on a paid plan, deleted after 7 days unused on the trial)",
     )
     c.add_argument(
         "--mode",

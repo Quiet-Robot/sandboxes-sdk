@@ -175,7 +175,7 @@ function registerRunFinalizeTools(ctx: McpToolContext) {
     {
       title: "Pin or unpin a Playground run",
       description:
-        "A finished run keeps its step outputs and agent conversations for your plan's run history (7 days on Free, 30 on Pay as you go), then only its status, cost and timing. A flow's newest 10 runs are always kept. Pin a run to keep it in full; pinned: false unpins.",
+        "A finished run keeps its step outputs and agent conversations for your plan's run history (7 days on the trial, 30 on Pay as you go), then only its status, cost and timing. A flow's newest 10 runs are always kept. Pin a run to keep it in full; pinned: false unpins.",
       inputSchema: { runId: z.string(), pinned: z.boolean().optional().describe("false unpins. Default true.") },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     },

@@ -30,6 +30,13 @@ def _read_optional_stdin(a: argparse.Namespace) -> Any:
     return sys.stdin.read() if path == "-" else open(path).read()
 
 
+def _print_blocked(e: dict) -> None:
+    """Which sites the sandbox's network rules refused, and how to allow them."""
+    network = e.get("network")
+    if network:
+        print(f"qr: {network['help']}", file=sys.stderr)
+
+
 def _format_exec_exit(a: argparse.Namespace, e: dict) -> int:
     if a.json:
         _print(a, e)
@@ -38,6 +45,8 @@ def _format_exec_exit(a: argparse.Namespace, e: dict) -> int:
         return 0
     elif e.get("timedOut"):
         print("qr: the command timed out", file=sys.stderr)
+    if not a.json:
+        _print_blocked(e)
     code = e.get("exitCode")
     return code if isinstance(code, int) else (0 if e["status"] == "completed" else 1)
 
@@ -104,10 +113,12 @@ def cmd_logs(qr: Sandboxes, a: argparse.Namespace) -> int:
         else:
             sys.stdout.write(e.get("stdout") or "")
             sys.stderr.write(e.get("stderr") or "")
+            _print_blocked(e)
         return 0
     from .client import Process
 
     e = Process(qr, e).wait(_write(sys.stdout), _write(sys.stderr))
+    _print_blocked(e)
     code = e.get("exitCode")
     return code if isinstance(code, int) else 0
 
@@ -427,16 +438,31 @@ def cmd_run(qr: Sandboxes, a: argparse.Namespace) -> int:
     return code
 
 
-def add_exec_and_run_parsers(add: Any, cmd_run_fn: Any) -> None:
-    e = add("exec", cmd_exec, "run a command (waits for approval if a rule holds it)")
-    e.add_argument("id")
-    e.add_argument("cmd", nargs=argparse.REMAINDER)
+def _exec_options(e: argparse.ArgumentParser) -> None:
     e.add_argument("--cwd")
     e.add_argument("--env", action="append", metavar="KEY=VALUE")
     e.add_argument("--timeout-ms", type=int)
     e.add_argument("--no-wait", action="store_true", help="return at once if the command needs approval")
     e.add_argument("--stdin", metavar="FILE", help="send a file (or - for this stdin) to the command")
     e.add_argument("--background", action="store_true", help="start it and print its execution id; read it with qr logs")
+
+
+def read_options_after_id(a: argparse.Namespace, common: argparse.ArgumentParser) -> None:
+    """`qr exec ID --no-wait -- cmd`: argparse leaves everything after the id in a.cmd, so qr's
+    own options there are read into `a` here. A command never starts with a dash."""
+    if not a.cmd or a.cmd[0] == "--" or not a.cmd[0].startswith("-"):
+        return
+    p = argparse.ArgumentParser(prog="qr exec ID", parents=[common], allow_abbrev=False)
+    _exec_options(p)
+    p.add_argument("cmd", nargs=argparse.REMAINDER)
+    p.parse_args(a.cmd, namespace=a)
+
+
+def add_exec_and_run_parsers(add: Any, cmd_run_fn: Any) -> None:
+    e = add("exec", cmd_exec, "run a command (waits for approval if a rule holds it)")
+    e.add_argument("id")
+    e.add_argument("cmd", nargs=argparse.REMAINDER)
+    _exec_options(e)
 
     r = add(
         "run",

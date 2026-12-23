@@ -62,7 +62,8 @@ export interface CommandResult {
 
 export class CommandExitError extends SandboxesError implements CommandResult {
   constructor(private result: CommandResult) {
-    super(0, "command_exit", result.error ?? `Command exited with code ${result.exitCode}`);
+    const why = result.error ?? `Command exited with code ${result.exitCode}`;
+    super(0, "command_exit", result.stderr && !why.includes(result.stderr) ? `${why}\n${result.stderr}` : why);
     this.name = "CommandExitError";
   }
   get exitCode() {
@@ -96,7 +97,7 @@ export interface CommandStartOpts {
   onStderr?: (data: string) => void | Promise<void>;
   /** Keep stdin open for sendStdin(). */
   stdin?: boolean;
-  /** Default 60 s. 0 means no limit (background only). */
+  /** Default 60 s. 0 means no limit. */
   timeoutMs?: number;
 }
 
@@ -168,7 +169,8 @@ class Commands {
   run(cmd: string, opts?: CommandStartOpts & { background?: false }): Promise<CommandResult>;
   run(cmd: string, opts?: CommandStartOpts): Promise<CommandHandle | CommandResult>;
   async run(cmd: string, opts: CommandStartOpts = {}): Promise<CommandHandle | CommandResult> {
-    if (opts.background || opts.stdin) {
+    // Only a spawned command can run without a limit.
+    if (opts.background || opts.stdin || opts.timeoutMs === 0) {
       const p = await this.sbx.spawn(cmd, { cwd: opts.cwd, env: opts.envs, timeoutMs: opts.timeoutMs ?? (opts.background ? 0 : 60_000), interactive: opts.stdin });
       const h = new CommandHandle(p, opts);
       if (opts.background) {

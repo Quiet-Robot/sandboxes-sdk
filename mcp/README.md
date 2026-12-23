@@ -86,7 +86,7 @@ and run the tests".
 | `list_templates` | Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, fullstack-js, rust, postgres, github-runner, github-runner-slim, github-runner-full, agent-frameworks, documents, browser-agent, ubuntu, base, minimal) and your own |
 | `run_command` | Runs a shell command and returns exit code and output; `background: true` starts a server or long job |
 | `get_command` / `stop_command` | Reads a background command's new output, or stops it and everything it started; `stop_command` waits up to 10 s and returns the final exit code, or `stopping` if it hasn't ended yet |
-| `run_code` | Runs Python in a notebook-style kernel (variables persist; charts come back as images). Each cell is one command in the audit log, and a cell that raises counts as failed |
+| `run_code` | Runs Python in a notebook-style kernel (variables persist; charts come back as images; `timeoutSeconds` stops a long cell and keeps the variables). Each cell is one command in the audit log, and a cell that raises counts as failed |
 | `read_file` / `write_file` / `list_files` | Files in the sandbox |
 | `open_editor` | Opens the sandbox's code editor (files, terminals, Run, a live preview) and returns a private link, so the person you work for can watch and step in. Answers `pending_approval` first when commands need approval; call again with `executionId` once approved |
 | `expose_port` | Returns a preview URL for a web server in the sandbox, optionally one that stops working after `expiresIn` ("1h", "24h", "7d") or at `expiresAt` |
@@ -171,7 +171,7 @@ result once a person decides.
 
 Sandboxes are saved by default: when the client closes, they are kept, so the
 next session can pick up where the last one stopped. A saved sandbox pauses at
-its time limit and is kept until you delete it on a paid plan (on Free, deleted after 7 days with no
+its time limit and is kept until you delete it on a paid plan (on the trial, deleted after 7 days with no
 use); take a snapshot to keep its files longer. Ask for `ephemeral` for a throwaway sandbox.
 
 When the client closes the server (it ends its stdin, or sends SIGINT or

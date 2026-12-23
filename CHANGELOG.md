@@ -4,6 +4,17 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+### The free plan is now a $1 trial
+- The READMEs, tool descriptions and `qr` help call it the trial: $1 of sandbox time, once, with no card. Its limits and
+  its id in the API (`free`) are the same, so nothing in your code changes.
+
+### A blocked site says so
+- A command stopped by its sandbox's network rules answers with `network`: `blocked`, the sites and ports it couldn't
+  reach, and `help`, the one step that lets them through. It is on every execution (`Execution.network` in TypeScript,
+  `e["network"]` in Python) and in the answers of the MCP tools `run_command`, `get_command` and `stop_command`.
+- `qr exec`, `qr run` and `qr logs` print that line after the command's own output.
+- The MCP server's `create_sandbox` says that `allow` is the whole list, in place of the default sites.
+
 ### Persistent sandboxes stay persistent
 - `resize` (Python `resize`, `qr resize`, MCP `resize_sandbox`) asks the API to resize, so a persistent sandbox gives a
   persistent copy and files written meanwhile come along. It is refused with `busy` while a command runs, and with
@@ -11,6 +22,59 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 - `stopRunning` (Python `stop_running`, `qr resize --stop-running`) stops streamed commands still running, such as a dev
   server, once the copy is up, and goes ahead. They aren't started again in the copy.
 - The MCP server no longer destroys, when it exits, a sandbox it started that was made persistent since.
+
+### Regions
+- `region: "na-east"` (North America East) runs in Quebec or Virginia, whichever has room. It is the default.
+- `us-virginia`, `us-sanjose` and `eu-frankfurt` are always where the sandbox runs, also after a wake, a fork or a resize.
+  A sandbox that asked for Virginia could run in Quebec before.
+
+### Building templates and running commands
+- `qr template build` prints the build's output while it waits. `create_template` and `wait_for_template` take `on_log`,
+  and `createTemplate` and `waitForTemplate` take `onLog`, which get the output as it comes.
+- Waiting for a rebuild waits for the new build. It used to return at once when the template already had an image. It now
+  raises `build_failed` when the new build fails, while the template keeps working on its older image.
+- In the E2B layer, a foreground command with a time limit of 0 runs with no limit. The Python layer stopped it after 60
+  seconds and the TypeScript one at once. A failed command's error message now includes what it wrote to stderr.
+- `qr audit` prints the host and port of each allowed or blocked connection.
+- `qr exec` takes its options after the sandbox id too: `qr exec ID --no-wait -- npm test`.
+
+### Agent Browser: more actions
+- `browserAct({ action: "dialog", accept, text })` (Python `browser_act("dialog", accept=...)`, CLI `qr browser-act ID dialog
+  accept|dismiss`) answers an alert, confirm or prompt box. The page now says what the box asks; before, it stopped the
+  browser for about 45 seconds.
+- `browserAct` also takes `hover`, `double_click`, `right_click` and `drag` (`id` onto `to`). In the CLI: `hover ID`,
+  `double-click ID`, `right-click ID` and `drag ID ID`. A look marks what opens under the mouse as `hoverable`, and a click
+  that does nothing says when something else covers the element.
+- `upload` (`id`, `path`) gives a file in the sandbox to a file field or to the button that asks for one. Hidden, system
+  and key files are refused, and the result says which site got the file. `save` puts an open PDF, or another file the browser shows, in `~/Downloads` and shows a
+  PDF's text. The result of any action names a file it downloaded.
+- A look now numbers plain elements that respond to a click (sortable headers, links without an address, icons, sections
+  that open), shown as `[id] clickable "text"`. It no longer drops visible text that matches hidden text elsewhere on the
+  page, reads pages that a site hides from screen readers, and keeps long paragraphs whole when `maxChars` is large.
+- A look reads the frames in a page, from the same site or another, and their fields and buttons take the same actions as
+  the rest of the page. A CAPTCHA's frame is named and left alone.
+- `fillLogin` also signs in to a site that asks for a username and password in the browser's own box. When
+  the site asks again, the call fails with `409 login_refused`.
+- `type` presses real keys, so autocomplete lists and date pickers respond. Date, time, color and slider fields take their
+  whole value (`2026-05-31`, `18:30`), and the result says when a page changed or dropped what was typed.
+
+### Python cells (`runCode`, `run_code`, the MCP tool `run_code`)
+- A chart, or more than 64 KB of printed output, comes back whole. It used to come back as a `KernelError`.
+- A cell past its time limit is stopped, its error is a `TimeoutError`, and variables set before it are kept. It used to
+  keep running, and the next cell waited for it.
+- `restartCode()` (`restart_code()`) ends a cell that is still running, and the processes cells started, instead of waiting.
+- When Python itself ends, most often out of memory, the error is `KernelDied`, and the next cell's `stderr` says so if
+  the variables were lost between cells.
+- A cell that leaves a forked process running answers at once. It used to hang until its time limit.
+- The MCP tool takes `timeoutSeconds`. Images over about 3 MB in one answer are saved in the sandbox, and it says where.
+- A sandbox that already has variables from an older SDK starts a new kernel on its next cell.
+
+### Lists and tools
+- `list()` takes several statuses, `metadata` and `limit` (Python: keyword arguments; CLI: `qr ls --meta KEY=VALUE --limit N`).
+- The MCP tool `list_sandboxes` takes `metadata`, no longer misses sandboxes older than the newest 100 records, and answers
+  `more` in place of `shown` and `total`.
+- `intent` knows about cloning a repository and running its tests, Docker, custom templates and moving from E2B.
+- Dollar limits on a secret are gone from the MCP tool, the CLI help and the docs: the API refuses them. Use `requests`.
 
 ## 0.6.0
 
@@ -131,6 +195,7 @@ Two things are removed, so this is a minor release: learn mode for network rules
   `qr flows export ID --yaml`, or `-o flow.yaml`, writes YAML.
 - The MCP server's `validate_flow` and `save_flow` take `yaml` in place of `flow`, and `get_flow` takes
   `format: "yaml"`.
+
 ### Ask a person: approve, edit or answer
 - A flow's `approval` step takes `reply`: `"approve"` (the default), `"edit"` with a `draft` the person changes
   before approving, or `"answer"`, optionally with `choices`, each its own `choice:<label>` arrow. What they
@@ -138,10 +203,12 @@ Two things are removed, so this is a minor release: learn mode for network rules
   describes them.
 - `qr approvals` shows a held question (an agent's AskUser, or an Ask a person step) as its question, its
   answers and the draft to check, instead of the raw command.
+
 ### Flow values
 - `Graph.values` ({name: starting text}) are named text the whole flow shares. A step's `set` ({name: text})
   sets them when it passes; any later step reads them as `{{values.<name>}}`, or `$QR_VALUE_<NAME>` in a
   command. A run's `values` shows them as its steps left them, in the SDK and the MCP server's run view.
+
 ### Agent memory between runs
 - A saved flow with `graph.memory: true` gives its agents a memory that carries over to the next run. Agents
   propose changes; a person approves each one as a diff in the dashboard, unless the flow approves them on its
@@ -150,12 +217,14 @@ Two things are removed, so this is a minor release: learn mode for network rules
   `update_memory`, `memory_changes`, `decide_memory_change`; deciding needs a signed-in person, so an API key
   gets 403). `qr flows memory <id>` prints it with the changes waiting (`--set FILE`, `--auto-approve on|off`).
   The MCP server's `get_flow_memory` reads it.
+
 ### Rerun a Playground run from a step
 - `qr.runs.rerun(id, { step, version?, guards? })` (Python `qr.runs.rerun(run_id, step, version=, guards=)`),
   `qr run rerun ID --step STEP [--latest] [--wait]` and the `rerun_from_step` MCP tool start a new run at one step
   of a finished run. The steps before it don't run again: the sandbox starts from the checkpoint they left (kept
   24 hours) and their results carry over. `version: "latest"` plays the saved flow as it is now, after a fix.
   The answer adds `warnings` and `checkpointOf`; a run started this way has `rerunOf`.
+
 ### Backup models for Playground AI steps
 - Flow types have `backupModel` on a step and on the graph: another Claude model that answers when the step's
   model is busy, down, not found or doesn't answer in time, at its own prices. A run's `steps[].backup` says

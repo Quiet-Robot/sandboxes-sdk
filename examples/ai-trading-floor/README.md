@@ -16,7 +16,7 @@ python trading_floor.py --report           # the leaderboard, any time
 python trading_floor.py --report --cleanup # the final leaderboard, then delete them
 ```
 
-On the Free plan a sandbox stops after an hour, so keep `--minutes` under 55 there; paid plans have no time limit.
+On the trial a sandbox stops after an hour, so keep `--minutes` under 55 there; paid plans have no time limit.
 
 | File | What it is |
 |---|---|

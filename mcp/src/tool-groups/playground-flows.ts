@@ -248,7 +248,7 @@ function registerFlowDraftAndValidateTools(ctx: McpToolContext) {
     {
       title: "Check a Playground flow",
       description:
-        "Checks a flow without saving or running it: the same checks as a run, the plan's sandboxes at once (Free runs 3), model keys, and which steps the organization's Policies will likely hold for a person. " +
+        "Checks a flow without saving or running it: the same checks as a run, the plan's sandboxes at once (the trial runs 1 without a card), model keys, and which steps the organization's Policies will likely hold for a person. " +
         "Give flow (flow JSON), yaml (the same document as YAML text), flowId or recipe. Each problem says where it is (a step and a JSON path). " +
         "It refuses Merge steps that wait on each other in a circle (none could ever start) and names the arrows to remove; warnings include a loop with no way to finish. " +
         flowHelp,

@@ -146,7 +146,7 @@ function registerRunnerReadTools(ctx: McpToolContext) {
     {
       title: "See one GitHub Actions runner job",
       description:
-        "One job that ran on Sandboxes: status and why it failed, the timeline of its wait, its steps with their times, the runner's size and peak use, what it cost against GitHub's price, and, with log true, GitHub's own log of the job split into steps (the last 400,000 characters). Get the job id from github_runners_report.",
+        "One job that ran on Sandboxes: status and why it failed, the timeline of its wait, its steps with their times, the runner's size and peak use, what its label asked for and the plan didn't allow (reduced), what it cost against GitHub's price, and, with log true, GitHub's own log of the job split into steps (the last 400,000 characters). Get the job id from github_runners_report.",
       inputSchema: {
         job: z.string().describe("The job's id (the id in github_runners_report's jobs, not GitHub's job number)"),
         log: z.boolean().optional().describe("Also read GitHub's log of the job, split into the set-up, each step and the clean-up"),

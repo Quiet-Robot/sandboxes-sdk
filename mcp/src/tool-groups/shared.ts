@@ -34,7 +34,7 @@ export function billingHelp(code: string): string | null {
     case "card_required":
       return `Next step: this needs a card on file. Add one on the Billing page (${base}/dashboard/billing), or start Pro, which adds it (${base}/dashboard/billing#pro). ${person}`;
     case "plan_limit":
-      return `Next step: the current plan doesn't allow this. Pro lifts most plan limits: ${base}/dashboard/billing#pro. ${person}`;
+      return `Next step: the current plan doesn't allow this. Adding a card lifts the limits of an account without one (${base}/dashboard/billing); Pro lifts most others (${base}/dashboard/billing#pro). ${person}`;
     default:
       return null;
   }
@@ -99,7 +99,7 @@ export function execView(e: Execution) {
       reason: e.approval?.reason,
       note: "A person must approve this in the Quiet Robot dashboard. Check back with get_command; don't run it again.",
     };
-  return { status: e.status, exitCode: e.exitCode, timedOut: e.timedOut || undefined, stdout: clip(e.stdout), stderr: clip(e.stderr), executionId: e.id };
+  return { status: e.status, exitCode: e.exitCode, timedOut: e.timedOut || undefined, stdout: clip(e.stdout), stderr: clip(e.stderr), ...(e.network ? { network: e.network } : {}), executionId: e.id };
 }
 
 /** What create_sandbox reports: the settings the sandbox actually got, not just the ones asked for. */

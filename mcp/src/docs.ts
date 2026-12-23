@@ -45,12 +45,28 @@ export const INTENTS: Intent[] = [
   {
     id: "run-code",
     title: "Run code or a command in a safe computer",
-    words: ["run code", "execute", "python", "script", "shell", "command", "try", "test code", "isolated", "safe computer", "install package", "pip", "npm"],
-    tools: ["run_code", "run_command", "read_file", "write_file"],
-    steps: ["run_code for Python (variables persist between calls); run_command for shell. Both start a sandbox if there is none.", "write_file and read_file move files in and out.", "A command a policy rule holds comes back pending_approval: check it with get_command, never retry it."],
+    words: ["run code", "execute", "python", "script", "shell", "command", "try", "test code", "isolated", "safe computer", "install package", "pip", "npm", "untrusted", "javascript", "node", "notebook", "background", "long job", "stream output"],
+    tools: ["run_code", "run_command", "get_command", "read_file", "write_file"],
+    steps: ["run_code for Python (variables persist between calls); run_command for shell. Both start a sandbox if there is none.", "write_file and read_file move files in and out.", "For a long job, run_command with background: true returns an executionId at once; get_command reads its output as it grows.", "A command a policy rule holds comes back pending_approval: check it with get_command, never retry it."],
     example: { tool: "run_command", arguments: { command: "python3 --version" } },
     cli: "qr run -- python3 --version",
     docs: [D("sandboxes/quickstart"), D("sandboxes/commands-and-files")],
+  },
+  {
+    id: "repo-tests",
+    title: "Clone a repository, run its tests, show its app",
+    words: ["clone", "git", "repo", "repository", "my project", "run tests", "run its tests", "test suite", "install dependencies", "pull request", "codebase"],
+    tools: ["create_sandbox", "run_command", "get_command", "expose_port", "snapshot_sandbox"],
+    steps: [
+      "create_sandbox with template coding-agent (git, the GitHub CLI and an editor). Keep its id: every later call takes it as sandboxId.",
+      "run_command: git clone https://github.com/OWNER/REPO app. For a private repository, store a GitHub token as a secret and name it in create_sandbox's secrets, never in the command.",
+      "run_command with cwd app: install, then test (npm ci && npm test, or pip install -r requirements.txt && pytest). Set timeoutSeconds for a slow one: the default is 60.",
+      "To show the app: run_command with background: true, the server bound to 0.0.0.0, then expose_port with its port. Give the person shareUrl.",
+      "snapshot_sandbox after the install, so the next sandbox starts with it done.",
+    ],
+    example: { tool: "run_command", arguments: { sandboxId: "sbx_...", command: "git clone https://github.com/OWNER/REPO app && cd app && npm ci && npm test", timeoutSeconds: 600 } },
+    cli: "qr run --template coding-agent -- 'git clone https://github.com/OWNER/REPO app && cd app && npm ci && npm test'",
+    docs: [D("sandboxes/commands-and-files"), D("sandboxes/templates"), D("sandboxes/secrets"), D("sandboxes/snapshots")],
   },
   {
     id: "create-sandbox",
@@ -61,6 +77,33 @@ export const INTENTS: Intent[] = [
     example: { tool: "create_sandbox", arguments: { template: "code-interpreter" } },
     cli: "qr create --template code-interpreter",
     docs: [D("sandboxes/sizes-and-regions"), D("sandboxes/templates"), D("sandboxes/lifecycle")],
+  },
+  {
+    id: "docker",
+    title: "Run Docker or Docker Compose in a sandbox",
+    words: ["docker", "docker compose", "compose", "container", "containers", "docker image", "postgres"],
+    tools: ["create_sandbox", "write_file", "run_command", "expose_port"],
+    steps: ["create_sandbox with template docker: Docker Engine and Compose are already running. diskGb 16 gives room for images.", "Put the project in with write_file or git clone, then run_command: docker compose up -d --build.", "docker compose ps and docker compose logs show how it went; expose_port shares a published port."],
+    example: { tool: "create_sandbox", arguments: { template: "docker", diskGb: 16 } },
+    cli: "qr create --template docker --disk-gb 16",
+    docs: [D("sandboxes/examples/docker-compose-postgres"), D("sandboxes/templates")],
+  },
+  {
+    id: "custom-template",
+    title: "Start sandboxes from your own image",
+    words: ["custom image", "custom template", "dockerfile", "own image", "own template", "preinstalled", "build a template", "base image"],
+    tools: ["list_templates", "create_sandbox", "snapshot_sandbox"],
+    steps: ["Quickest: install what you need in a sandbox, snapshot_sandbox, then create_sandbox with that snapshotId.", "From a Dockerfile: qr template-build NAME Dockerfile on the command line, then create_sandbox takes its name as template. There is no MCP tool for the build."],
+    example: { tool: "create_sandbox", arguments: { snapshotId: "snp_..." } },
+    docs: [D("sandboxes/templates"), D("sandboxes/snapshots")],
+  },
+  {
+    id: "switch",
+    title: "Move from E2B",
+    words: ["e2b", "switch from", "migrate", "migration", "move from"],
+    tools: ["create_sandbox", "run_code", "run_command"],
+    steps: ["The switching guide has the import to change, what behaves differently, and both SDKs side by side."],
+    docs: [D("sandboxes/switch-from-e2b"), D("sandboxes/integrations")],
   },
   {
     id: "pause-save",
@@ -97,9 +140,9 @@ export const INTENTS: Intent[] = [
     title: "Show a web app running in a sandbox",
     words: ["preview", "web server", "dev server", "expose port", "share link", "url", "public link", "localhost", "show the app", "demo link"],
     tools: ["run_command", "expose_port", "open_editor"],
-    steps: ["Start the server with run_command and background: true.", "expose_port gives it an address, private or public, with an optional expiry such as 1h.", "open_editor opens the code editor."],
-    example: { tool: "expose_port", arguments: { port: 3000, expiresIn: "1h" } },
-    cli: "qr expose 3000",
+    steps: ["Start the server with run_command and background: true, bound to 0.0.0.0.", "expose_port gives it an address, private or public, with an optional expiry such as 1h.", "open_editor opens the code editor."],
+    example: { tool: "expose_port", arguments: { sandboxId: "sbx_...", port: 3000, expiresIn: "1h" } },
+    cli: "qr expose sbx_... 3000 --expires 1h",
     docs: [D("sandboxes/commands-and-files"), D("sandboxes/code-editor")],
   },
   {
@@ -107,7 +150,7 @@ export const INTENTS: Intent[] = [
     title: "Control what a sandbox can reach on the internet",
     words: ["network", "internet", "firewall", "allowlist", "block domain", "outbound", "egress", "lock down", "offline", "restrict"],
     tools: ["create_sandbox", "check_sandbox"],
-    steps: ["create_sandbox's egress (deny, allowlist or open) and allow list set it, with domain, IP and CIDR rules; rules can change while it runs and a sandbox can be locked.", "Organization defaults are on the Rules page in the dashboard."],
+    steps: ["create_sandbox's egress (deny, allowlist or open) and allow list set it, with domain, IP and CIDR rules; rules can change while it runs and a sandbox can be locked.", "allow is the whole list, in place of the default one: name every site the work needs. A command stopped by the rules answers with network: the site that was blocked and how to allow it.", "Organization defaults are on the Rules page in the dashboard."],
     example: { tool: "create_sandbox", arguments: { egress: "allowlist", allow: ["api.github.com", "pypi.org"] } },
     cli: "qr create --allow api.github.com",
     docs: [D("sandboxes/network")],
@@ -115,7 +158,7 @@ export const INTENTS: Intent[] = [
   {
     id: "approvals",
     title: "Make risky commands wait for a person",
-    words: ["approval", "approve", "human in the loop", "permission", "risky command", "rule", "policy", "deny", "audit", "what did the agent do", "log"],
+    words: ["approval", "approve", "human in the loop", "permission", "risky command", "rule", "policy", "deny", "audit", "what did the agent do", "audit log"],
     tools: ["test_action_rules", "get_command", "sandbox_report"],
     steps: ["Approval rules hold a command until a person approves it by email or in the dashboard; run_command answers pending_approval with an executionId.", "get_command reads the result later. sandbox_report is a plain summary of what an agent did; the audit log has every command."],
     example: { tool: "sandbox_report", arguments: { sandboxId: "sbx_..." } },
@@ -225,16 +268,18 @@ export function matchIntents(goal: string, limit = 3): Intent[] {
   const gw = new Set(words(goal).map(stem));
   const scored = INTENTS.map((it) => {
     let score = 0;
+    // A word that is only part of a phrase counts once, however many phrases have it ("run" is in most of them).
+    const parts = new Set<string>();
     for (const phrase of [...it.words, it.title]) {
       const p = norm(phrase);
       if (p.includes(" ") ? g.includes(p) : false) score += 4;
       const pw = words(phrase).map(stem);
-      const hit = pw.filter((w) => gw.has(w)).length;
-      if (pw.length === 1) score += hit * 2;
-      else if (hit === pw.length) score += 3;
-      else score += hit * 0.5;
+      const hits = pw.filter((w) => gw.has(w));
+      if (pw.length === 1) score += hits.length * 2;
+      else if (hits.length === pw.length) score += 3;
+      else for (const w of hits) if (w.length > 2) parts.add(w);
     }
-    return { it, score };
+    return { it, score: score + parts.size * 0.5 };
   })
     .filter((x) => x.score >= 2)
     .sort((a, b) => b.score - a.score);

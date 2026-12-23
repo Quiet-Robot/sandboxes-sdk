@@ -19,7 +19,7 @@ In n8n, open **Settings → Community Nodes**, choose **Install**, and enter `n8
 
 ## Credentials
 
-1. Sign in at [quietrobot.ai](https://quietrobot.ai/app) (the Free plan works) and open **API keys** on the dashboard.
+1. Sign in at [quietrobot.ai](https://quietrobot.ai/app) (the $1 trial works, no card needed) and open **API keys** on the dashboard.
 2. Create a key and copy it. It starts with `qr_live_`.
 3. In n8n, add a **Quiet Robot API** credential and paste the key. Leave **Base URL** as `https://api.quietrobot.ai`.
 

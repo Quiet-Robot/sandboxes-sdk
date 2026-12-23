@@ -148,37 +148,62 @@ def _parse_single_action_arg(key: str, rest: list, convert: Any = None) -> Dict[
 def _parse_indexed_text_arg(key: str, rest: list) -> Dict[str, Any]:
     if len(rest) < 2:
         raise ValueError
-    return {"id": int(rest[0].strip("[]")), key: " ".join(rest[1:])}
+    return {"id": _element_id(rest[0]), key: " ".join(rest[1:])}
 
 
-def _parse_back_action(rest: list) -> Dict[str, Any]:
+def _parse_no_args(rest: list) -> Dict[str, Any]:
     if rest:
         raise ValueError
     return {}
 
 
+def _element_id(v: str) -> int:
+    return int(v.strip("[]"))
+
+
+def _parse_drag_action(rest: list) -> Dict[str, Any]:
+    if len(rest) != 2:
+        raise ValueError
+    return {"id": _element_id(rest[0]), "to": _element_id(rest[1])}
+
+
+def _parse_dialog_action(rest: list) -> Dict[str, Any]:
+    if rest == ["dismiss"]:
+        return {"accept": False}
+    if rest[:1] != ["accept"]:
+        raise ValueError
+    return {"accept": True, **({"text": " ".join(rest[1:])} if len(rest) > 1 else {})}
+
+
 _BROWSER_ACTION_PARSERS = {
     "go": lambda rest: _parse_single_action_arg("url", rest),
-    "back": _parse_back_action,
-    "click": lambda rest: _parse_single_action_arg("id", rest, lambda v: int(v.strip("[]"))),
+    "back": _parse_no_args,
+    "click": lambda rest: _parse_single_action_arg("id", rest, _element_id),
     "type": lambda rest: _parse_indexed_text_arg("text", rest),
     "press": lambda rest: _parse_single_action_arg("key", rest),
     "select": lambda rest: _parse_indexed_text_arg("option", rest),
     "scroll": lambda rest: _parse_single_action_arg("direction", rest),
     "wait": lambda rest: _parse_single_action_arg("ms", rest, int),
+    "upload": lambda rest: _parse_indexed_text_arg("path", rest),
+    "save": _parse_no_args,
+    "hover": lambda rest: _parse_single_action_arg("id", rest, _element_id),
+    "double_click": lambda rest: _parse_single_action_arg("id", rest, _element_id),
+    "right_click": lambda rest: _parse_single_action_arg("id", rest, _element_id),
+    "drag": _parse_drag_action,
+    "dialog": _parse_dialog_action,
 }
 
 
 def cmd_browser_act(qr: Sandboxes, a: argparse.Namespace) -> int:
     """One action on a sandbox browser's open page; prints the result and the new page."""
-    act, rest = a.action[0], a.action[1:]
+    act, rest = a.action[0].replace("-", "_"), a.action[1:]
     parse_fn = _BROWSER_ACTION_PARSERS.get(act)
     try:
         if parse_fn is None:
             raise ValueError
         args = parse_fn(rest)
     except ValueError:
-        print("usage: qr browser-act SANDBOX go URL | back | click ID | type ID TEXT | press KEY | select ID OPTION | scroll up|down | wait MS", file=sys.stderr)
+        print("usage: qr browser-act SANDBOX go URL | back | click ID | type ID TEXT | press KEY | select ID OPTION | scroll up|down | wait MS | upload ID PATH | save | hover ID | double-click ID | right-click ID | drag ID ID | dialog accept [TEXT] | dialog dismiss", file=sys.stderr)
         return 2
     r = qr.get(a.id).browser_act(act, **args)
     _print(a, r, f"{r.get('result')}\n\n{r.get('snapshot', '')}")
@@ -337,9 +362,9 @@ def add_browser_action_parsers(add: Any) -> None:
     bl.add_argument("--max-chars", type=int, help="size of the snapshot (default 3000)")
     bl.add_argument("--all", action="store_true", help="mark nothing as new")
 
-    ba = add("browser-act", cmd_browser_act, "do one thing on a sandbox browser's page: go, back, click, type, press, select, scroll, wait")
+    ba = add("browser-act", cmd_browser_act, "do one thing on a sandbox browser's page: go, back, click, type, press, select, scroll, wait, dialog, hover, double-click, right-click, drag, upload, save")
     ba.add_argument("id", help="the sandbox")
-    ba.add_argument("action", nargs="+", help="go URL | back | click ID | type ID TEXT | press KEY | select ID OPTION | scroll up|down | wait MS")
+    ba.add_argument("action", nargs="+", help="go URL | back | click ID | type ID TEXT | press KEY | select ID OPTION | scroll up|down | wait MS | upload ID PATH | save | hover ID | double-click ID | right-click ID | drag ID ID | dialog accept [TEXT] | dialog dismiss")
 
     fc = add("fill-card", cmd_fill_card, "type a Privacy card into the checkout page in a sandbox's browser (the number is never shown)")
     fc.add_argument("id", help="the sandbox whose browser has the checkout page open")

@@ -54,7 +54,10 @@ class CommandExitException(SandboxesError):
     """Raised when a command exits with a non-zero code, like E2B."""
 
     def __init__(self, result: CommandResult):
-        super().__init__(0, "command_exit", result.error or f"Command exited with code {result.exit_code}")
+        why = result.error or f"Command exited with code {result.exit_code}"
+        if result.stderr and result.stderr not in why:
+            why += f"\n{result.stderr}"
+        super().__init__(0, "command_exit", why)
         self.stdout = result.stdout
         self.stderr = result.stderr
         self.exit_code = result.exit_code
@@ -142,9 +145,10 @@ class Commands:
         timeout: Optional[float] = 60,
         request_timeout: Optional[float] = None,
     ) -> Union[CommandResult, CommandHandle]:
-        """timeout is in seconds (default 60); 0 or None means no limit (background only)."""
-        timeout_ms = int(timeout * 1000) if timeout else (0 if background else 60_000)
-        if background or stdin:
+        """timeout is in seconds (default 60); 0 or None means no limit."""
+        timeout_ms = int(timeout * 1000) if timeout else 0
+        # Only a spawned command can run without a limit.
+        if background or stdin or not timeout_ms:
             p = self._s.spawn(cmd, cwd=cwd, env=envs, timeout_ms=timeout_ms, interactive=stdin)
             h = CommandHandle(p, on_stdout, on_stderr)
             return h if background else h.wait()

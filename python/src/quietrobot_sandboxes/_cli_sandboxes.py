@@ -24,7 +24,7 @@ def cmd_create(qr: Sandboxes, a: argparse.Namespace) -> int:
 
 
 def cmd_ls(qr: Sandboxes, a: argparse.Namespace) -> int:
-    rows = qr.list(a.status)
+    rows = qr.list(a.status, metadata=_kv(a.meta, "--meta"), limit=a.limit)
     _print(a, rows, "\n".join(_row(s) for s in rows) if rows else "No sandboxes.")
     return 0
 
@@ -195,7 +195,9 @@ def add_create_ls_get_parsers(add: Any) -> None:
     )
 
     ls = add("ls", cmd_ls, "list sandboxes", ["list"])
-    ls.add_argument("--status", choices=["starting", "running", "paused", "stopped", "error"])
+    ls.add_argument("--status", choices=["starting", "running", "pausing", "paused", "archived", "stopped", "error"])
+    ls.add_argument("--meta", action="append", metavar="KEY=VALUE", help="only sandboxes whose metadata has it (repeatable; all must match)")
+    ls.add_argument("--limit", type=int, metavar="N", help="how many at most, newest first (default 100, up to 500)")
 
     add("get", cmd_get, "show one sandbox").add_argument("id")
 
@@ -207,7 +209,7 @@ def add_copy_and_size_parsers(add: Any) -> None:
     fk.add_argument("--snapshot", help="copy this snapshot instead of taking a new one")
     fk.add_argument("--name")
     fk.add_argument("--cpu-class", choices=["eco", "standard", "performance"], help="a different CPU class for the copies")
-    fk.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16], help="a different size for the copies (how a sandbox is resized)")
+    fk.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16], help="a different size for the copies: 1, 2, 4 or 8 vCPUs (qr resize changes a sandbox's own size)")
     fk.add_argument("--memory-mb", type=int)
     fk.add_argument("--disk-gb", type=int, choices=[8, 16, 32], help="a different disk for the copies, in GB")
     cl = add("clone", cmd_clone, "start running copies of a sandbox: memory, programs and files as they are this instant")
@@ -215,9 +217,9 @@ def add_copy_and_size_parsers(add: Any) -> None:
     cl.add_argument("--count", type=int, default=1, help="1 to 10")
     cl.add_argument("--name", help="copies are named NAME-1, NAME-2, ...")
     cl.add_argument("--timeout", type=int, help="each copy's time limit in seconds from now")
-    rz = add("resize", cmd_resize, "change a sandbox's size (copies it at the new size, then destroys the original; prints the new id)")
+    rz = add("resize", cmd_resize, "change a sandbox's size (a copy at the new size replaces it and keeps its files and saved state; prints the new id)")
     rz.add_argument("id")
-    rz.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16])
+    rz.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16], help="how many vCPUs: 1, 2, 4 or 8; a size we don't offer is refused with size_not_offered")
     rz.add_argument("--memory-mb", type=int)
     rz.add_argument("--disk-gb", type=int, choices=[8, 16, 32])
     rz.add_argument("--cpu-class", choices=["eco", "standard", "performance"])

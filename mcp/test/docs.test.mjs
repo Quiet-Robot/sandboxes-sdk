@@ -41,6 +41,12 @@ test("goals find their entry", () => {
   assert.equal(top("block the internet except github"), "network");
   assert.equal(top("share a link to the dev server I started"), "web-preview");
   assert.equal(top("build a workflow that drafts my weekly summary"), "playground-build");
+  assert.equal(top("clone my repo, run its tests and show me the web app"), "repo-tests");
+  assert.equal(top("run untrusted javascript safely"), "run-code");
+  assert.equal(top("run a long job in the background and stream its output"), "run-code");
+  assert.equal(top("run docker compose with postgres"), "docker");
+  assert.equal(top("build a custom image from a Dockerfile"), "custom-template");
+  assert.equal(top("switch from E2B"), "switch");
   assert.deepEqual(matchIntents("zzzz qqqq"), []);
 });
 
