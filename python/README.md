@@ -89,6 +89,7 @@ sbx.resume()
 snap = sbx.snapshot("with-deps")
 copies = sbx.fork(count=3)              # three copies of this machine, as it is now
 big = sbx.resize(cpus=4, memory_mb=8192)  # running or paused: a copy at the new size, original destroyed
+# 409 busy while a command runs; stop_running=True stops a streamed one, such as a dev server, and goes ahead
 sbx.rewind(snapshot_id=snap["id"])      # files back as they were in the snapshot
 fresh = qr.create(snapshot_id=snap["id"])
 ```
@@ -390,7 +391,7 @@ qr snapshot sbx_123 --name with-deps
 qr fork sbx_123 --count 3
 qr create --count 20 --name worker --meta batch=tests-42   # 20 at once; prints their ids
 qr rm --meta batch=tests-42                               # every one still running with that label
-qr resize sbx_123 --cpus 4 --memory-mb 8192 # running or paused; prints the new id
+qr resize sbx_123 --cpus 4 --memory-mb 8192 # running or paused; prints the new id (--stop-running stops a dev server first)
 qr rewind sbx_123
 qr ls --status running
 qr metrics sbx_123

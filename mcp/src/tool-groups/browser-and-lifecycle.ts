@@ -391,13 +391,14 @@ function registerResizeSandboxTool(ctx: McpToolContext) {
         memoryMb: z.number().int().optional(),
         diskGb: z.union([z.literal(8), z.literal(16), z.literal(32)]).optional().describe("Disk in GB: 8, 16 or 32"),
         cpuClass: z.enum(["eco", "standard", "performance"]).optional(),
+        stopRunning: z.boolean().optional().describe("Stop commands still running in it, such as a dev server, and go ahead. Without it, a running command refuses the resize. They aren't started again."),
       },
       annotations: { destructiveHint: true },
     },
     async (a) => {
       if (!a.sandboxId && !(await load())) return text("No current sandbox.", true);
       const s = await sandbox(a.sandboxId);
-      const copy = await s.resize({ cpus: a.cpus, memoryMb: a.memoryMb, cpuClass: a.cpuClass, ...(a.diskGb ? { diskGb: a.diskGb } : {}) });
+      const copy = await s.resize({ cpus: a.cpus, memoryMb: a.memoryMb, cpuClass: a.cpuClass, ...(a.diskGb ? { diskGb: a.diskGb } : {}), ...(a.stopRunning ? { stopRunning: true } : {}) });
       const wasOurs = started.delete(s.id);
       known.delete(s.id);
       if (wasOurs) started.set(copy.id, copy);

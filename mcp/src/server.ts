@@ -135,7 +135,12 @@ export function createServer(opts: ServerOptions = {}) {
 
   async function cleanup() {
     if (keep) return;
-    await Promise.all([...session.started.values()].map((s) => s.destroy().catch(() => {})));
+    // One made persistent since it started is kept, and so is one that can't be read: its time limit ends it.
+    await Promise.all([...session.started.values()].map(async (s) => {
+      try {
+        if (!(await s.refresh()).durable) await s.destroy();
+      } catch {}
+    }));
     session.started.clear();
   }
 

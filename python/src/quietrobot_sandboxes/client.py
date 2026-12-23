@@ -2212,14 +2212,30 @@ class Sandbox:
         return r
 
     def resize(
-        self, *, cpu_class: Optional[str] = None, cpus: Optional[int] = None, memory_mb: Optional[int] = None, disk_gb: Optional[int] = None
+        self,
+        *,
+        cpu_class: Optional[str] = None,
+        cpus: Optional[int] = None,
+        memory_mb: Optional[int] = None,
+        disk_gb: Optional[int] = None,
+        stop_running: bool = False,
     ) -> "Sandbox":
         """Gives this sandbox a new size. A sandbox can't change size in place, so this
         copies it (fork with the new size), destroys the original and returns the copy:
         a new id, the same files, name and rules. Processes and memory aren't carried
-        over. A paused original gives a paused copy."""
+        over. A paused original gives a paused copy. A command still running refuses it
+        (409 busy) unless stop_running, which stops a streamed one first."""
         if not (cpu_class or cpus or memory_mb or disk_gb):
             raise ValueError("resize: give cpu_class, cpus, memory_mb or disk_gb")
+        # The server resizes in one call and keeps the time left and durability.
+        # Older servers answer 404: copy it from here as before.
+        try:
+            body = {"cpuClass": cpu_class, "cpus": cpus, "memoryMb": memory_mb, "diskGb": disk_gb, "stopRunning": stop_running}
+            r = self._client.request("POST", f"/sandboxes/{_q(self.id)}/resize", {k: v for k, v in body.items() if v})
+            return Sandbox(self._client, r["sandbox"])
+        except SandboxesError as e:
+            if e.status != 404 or e.code != "http_error":
+                raise
         was_paused = self.refresh()["status"] == "paused"
         r = self.fork(name=self.info.get("name"), cpu_class=cpu_class, cpus=cpus, memory_mb=memory_mb, disk_gb=disk_gb)
         if not r["sandboxes"]:

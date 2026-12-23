@@ -94,6 +94,7 @@ await sbx.resume();
 const snap = await sbx.snapshot("with-deps");
 const copies = await sbx.fork({ count: 3 });          // three copies of this machine, as it is now
 const big = await sbx.resize({ cpus: 4, memoryMb: 8192 }); // running or paused: a copy at the new size, original destroyed
+// 409 busy while a command runs; stopRunning: true stops a streamed one, such as a dev server, and goes ahead
 await sbx.rewind({ snapshotId: snap.id });            // files back as they were in the snapshot
 const fresh = await qr.create({ snapshotId: snap.id });
 ```

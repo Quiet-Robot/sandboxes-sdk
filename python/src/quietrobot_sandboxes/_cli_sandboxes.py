@@ -140,7 +140,9 @@ def cmd_resize(qr: Sandboxes, a: argparse.Namespace) -> int:
     if not _has_resize_target(a):
         print("qr: give --cpus, --memory-mb, --disk-gb or --cpu-class", file=sys.stderr)
         return 2
-    s = qr.get(a.id).resize(cpu_class=a.cpu_class, cpus=a.cpus, memory_mb=a.memory_mb, disk_gb=a.disk_gb)
+    s = qr.get(a.id).resize(
+        cpu_class=a.cpu_class, cpus=a.cpus, memory_mb=a.memory_mb, disk_gb=a.disk_gb, stop_running=a.stop_running
+    )
     _print(a, s.info, f"{a.id} is now {s.id} ({s.info.get('cpus')} vCPU, {s.info.get('memoryMb')} MB, {s.status})")
     return 0
 
@@ -219,6 +221,7 @@ def add_copy_and_size_parsers(add: Any) -> None:
     rz.add_argument("--memory-mb", type=int)
     rz.add_argument("--disk-gb", type=int, choices=[8, 16, 32])
     rz.add_argument("--cpu-class", choices=["eco", "standard", "performance"])
+    rz.add_argument("--stop-running", action="store_true", help="stop streamed commands still running, such as a dev server, and go ahead")
     rw = add("rewind", cmd_rewind, "put a sandbox's files back to a snapshot (the latest by default)")
     rw.add_argument("id")
     rw.add_argument("--snapshot")

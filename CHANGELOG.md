@@ -2,6 +2,16 @@
 
 The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship together at one version.
 
+## Unreleased
+
+### Persistent sandboxes stay persistent
+- `resize` (Python `resize`, `qr resize`, MCP `resize_sandbox`) asks the API to resize, so a persistent sandbox gives a
+  persistent copy and files written meanwhile come along. It is refused with `busy` while a command runs, and with
+  `not_supported` for a sandbox with volumes; the original is then unchanged.
+- `stopRunning` (Python `stop_running`, `qr resize --stop-running`) stops streamed commands still running, such as a dev
+  server, once the copy is up, and goes ahead. They aren't started again in the copy.
+- The MCP server no longer destroys, when it exits, a sandbox it started that was made persistent since.
+
 ## 0.6.0
 
 Two things are removed, so this is a minor release: learn mode for network rules, and the `go`, `mcp-toolbox` and `reverse-engineering` templates (see below). Everything else is additive or tightens a default.

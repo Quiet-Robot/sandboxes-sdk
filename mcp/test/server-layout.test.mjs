@@ -14,6 +14,7 @@ const mcpRoot = fileURLToPath(new URL("..", import.meta.url));
 
 function fakeApi() {
   const destroyed = [];
+  const durable = new Map();
   let seq = 0;
   const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   const fetch = async (url, init = {}) => {
@@ -22,7 +23,8 @@ function fakeApi() {
     const body = init.body ? JSON.parse(init.body) : undefined;
     if (path === "/sandboxes" && method === "POST") {
       const id = `sbx_${++seq}`;
-      return json(201, { id, status: "running", region: "us", durable: !body?.ephemeral });
+      durable.set(id, !body?.ephemeral);
+      return json(201, { id, status: "running", region: "us", durable: durable.get(id) });
     }
     const del = /^\/sandboxes\/([^/]+)$/.exec(path);
     if (del && method === "DELETE") {
@@ -30,7 +32,7 @@ function fakeApi() {
       return json(200, { id: del[1], status: "stopped" });
     }
     if (del && method === "GET") {
-      return json(200, { id: del[1], status: "running", region: "us", durable: true });
+      return json(200, { id: del[1], status: "running", region: "us", durable: durable.get(del[1]) ?? true });
     }
     return json(404, { error: { code: "not_found", message: "no" } });
   };

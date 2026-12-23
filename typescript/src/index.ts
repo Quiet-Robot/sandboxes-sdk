@@ -3542,10 +3542,19 @@ export class Sandbox {
    * Gives this sandbox a new size. A running or paused sandbox can't change size in
    * place, so this copies it (fork with the new size), destroys the original and
    * returns the copy: a new id, the same files, name and rules. Processes and memory
-   * aren't carried over. A paused original gives a paused copy.
+   * aren't carried over. A paused original gives a paused copy. A command still running
+   * refuses it (409 busy) unless stopRunning, which stops a streamed one first.
    */
-  async resize(size: { cpuClass?: CreateOptions["cpuClass"]; cpus?: CreateOptions["cpus"]; memoryMb?: number; diskGb?: CreateOptions["diskGb"] }): Promise<Sandbox> {
+  async resize(size: { cpuClass?: CreateOptions["cpuClass"]; cpus?: CreateOptions["cpus"]; memoryMb?: number; diskGb?: CreateOptions["diskGb"]; stopRunning?: boolean }): Promise<Sandbox> {
     if (!size.cpuClass && !size.cpus && !size.memoryMb && !size.diskGb) throw new Error("resize: give cpuClass, cpus, memoryMb or diskGb");
+    // The server resizes in one call and keeps the time left and durability.
+    // Older servers answer 404: copy it from here as before.
+    try {
+      const r = await this.client.request<{ previousId: string; sandbox: SandboxInfo }>("POST", this.path("/resize"), size);
+      return new Sandbox(this.client, r.sandbox);
+    } catch (e) {
+      if (!(e instanceof SandboxesError && e.status === 404 && e.code === "http_error")) throw e;
+    }
     const wasPaused = (await this.refresh()).status === "paused";
     const fork = () => this.fork({ name: this.info.name ?? undefined, cpuClass: size.cpuClass, cpus: size.cpus, memoryMb: size.memoryMb, diskGb: size.diskGb });
     let copy: Sandbox | undefined;

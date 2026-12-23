@@ -217,6 +217,7 @@ def test_budget_resize_and_captcha_dispatch(monkeypatch: pytest.MonkeyPatch, cap
     assert cli.main(["budget", "sbx_1", "--limit", "25.50", "--auto-under", "5", "--merchant", "shop.example", "--other", "block"]) == 0
     assert cli.main(["resize", "sbx_1"]) == 2
     assert cli.main(["resize", "sbx_1", "--cpus", "4"]) == 0
+    assert cli.main(["resize", "sbx_1", "--cpus", "4", "--stop-running"]) == 0
     assert cli.main(["captcha"]) == 0
     with pytest.raises(SystemExit, match="needs --kind, --site-key and --url"):
         cli.main(["captcha", "sbx_1", "--kind", "turnstile"])
@@ -225,7 +226,8 @@ def test_budget_resize_and_captcha_dispatch(monkeypatch: pytest.MonkeyPatch, cap
     assert _FakeClient.calls == [
         ("browser_budget",),
         ("set_browser_budget", {"limit_cents": 2550, "auto_under_cents": 500, "merchants": ["shop.example"], "other_merchants": "block"}),
-        ("resize", {"cpus": 4, "memory_mb": None, "disk_gb": None, "cpu_class": None}),
+        ("resize", {"cpus": 4, "memory_mb": None, "disk_gb": None, "cpu_class": None, "stop_running": False}),
+        ("resize", {"cpus": 4, "memory_mb": None, "disk_gb": None, "cpu_class": None, "stop_running": True}),
         ("captcha_solver",),
         ("solve_captcha", "turnstile", "sk", "https://example.com", 180),
     ]
