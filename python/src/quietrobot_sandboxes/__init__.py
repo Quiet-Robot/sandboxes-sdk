@@ -1,6 +1,6 @@
 """Quiet Robot Sandboxes: governed sandboxes for AI agents."""
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 from .docs import search_docs
 from .humanize import AsyncHumanizer, Humanizer, humanize, mouse_path, scroll_plan, typing_plan

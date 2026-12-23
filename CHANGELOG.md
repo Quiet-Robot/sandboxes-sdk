@@ -2,7 +2,9 @@
 
 The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship together at one version.
 
-## Unreleased
+## 0.7.0
+
+A minor release, because `resize` now asks the API to do the work: it is refused with `busy` while a command runs and with `not_supported` for a sandbox with volumes. A sandbox that names a region now always runs there. Everything else is additive or fixes a wrong answer.
 
 ### The free plan is now a $1 trial
 - The READMEs, tool descriptions and `qr` help call it the trial: $1 of sandbox time, once, with no card. Its limits and
