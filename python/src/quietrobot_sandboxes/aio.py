@@ -33,6 +33,7 @@ from .client import (
     Sandbox,
     Sandboxes,
     Terminal,
+    Tokens,
     Wallet,
     Json,
     SandboxesError,
@@ -52,6 +53,7 @@ __all__ = [
     "AsyncSandbox",
     "AsyncSandboxes",
     "AsyncTerminal",
+    "AsyncTokens",
     "AsyncWallet",
 ]
 
@@ -675,6 +677,31 @@ class AsyncPorts(_Twin):
         return _wrap(await _threads.run(self._sync.close, port))
 
 
+class AsyncTokens(_Twin):
+    """Tokens, to await."""
+
+    _sync: Tokens
+
+    async def create(self, allow: List[str], origins: List[str], executions: Optional[List[str]]=None, name: Optional[str]=None, expires_in: Any=None, expires_at: Any=None) -> Json:
+        """Makes one: {id, token, allow, origins, status, expiresAt, ...}. token is shown this once.
+        allow: "terminal", "files:read", "files:write", or "output" with executions, the commands
+        whose output it may read. origins: the sites whose pages may use it, such as
+        "https://app.example.com". It lasts 15 minutes unless you say, 24 hours at most."""
+        return _wrap(await _threads.run(self._sync.create, allow, origins, executions, name, expires_in, expires_at))
+
+    async def list(self) -> List[Json]:
+        """This sandbox's tokens, never the tokens themselves. Ended ones stay a week."""
+        return _wrap(await _threads.run(self._sync.list))
+
+    async def extend(self, token_id: str, expires_in: Any=None, expires_at: Any=None) -> Json:
+        """Moves a working token's end, 15 minutes from now unless you say. The page keeps the token it has."""
+        return _wrap(await _threads.run(self._sync.extend, token_id, expires_in, expires_at))
+
+    async def revoke(self, token_id: str) -> Json:
+        """Ends it at once and closes the terminals it opened."""
+        return _wrap(await _threads.run(self._sync.revoke, token_id))
+
+
 class AsyncSandbox(_Twin):
     """Sandbox, to await."""
 
@@ -691,6 +718,10 @@ class AsyncSandbox(_Twin):
     @property
     def ports(self) -> AsyncPorts:
         return AsyncPorts._of(self._sync.ports)
+
+    @property
+    def tokens(self) -> AsyncTokens:
+        return AsyncTokens._of(self._sync.tokens)
 
     @property
     def id(self) -> str:
@@ -1468,6 +1499,7 @@ _TWINS: Dict[type, Any] = {
     Terminal: AsyncTerminal,
     Files: AsyncFiles,
     Ports: AsyncPorts,
+    Tokens: AsyncTokens,
     Sandbox: AsyncSandbox,
     Sandboxes: AsyncSandboxes,
 }

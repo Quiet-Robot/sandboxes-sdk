@@ -2037,6 +2037,47 @@ class Ports:
         return self.set([{"port": p["port"], "access": p["access"]} for p in self.list() if p["port"] != port])
 
 
+class Tokens:
+    """Tokens that let a web page use this one sandbox, without your API key: hand one to
+    @quietrobot/sandboxes/browser in the page. "terminal" is full use of the sandbox, so
+    give each of your users a sandbox of their own."""
+
+    def __init__(self, sbx: "Sandbox"):
+        self._s = sbx
+
+    def create(
+        self,
+        allow: List[str],
+        origins: List[str],
+        executions: Optional[List[str]] = None,
+        name: Optional[str] = None,
+        expires_in: Any = None,
+        expires_at: Any = None,
+    ) -> Json:
+        """Makes one: {id, token, allow, origins, status, expiresAt, ...}. token is shown this once.
+        allow: "terminal", "files:read", "files:write", or "output" with executions, the commands
+        whose output it may read. origins: the sites whose pages may use it, such as
+        "https://app.example.com". It lasts 15 minutes unless you say, 24 hours at most."""
+        body: Json = {"allow": allow, "origins": origins}
+        for k, v in (("executions", executions), ("name", name), ("expiresIn", expires_in), ("expiresAt", _iso(expires_at))):
+            if v is not None:
+                body[k] = v
+        return self._s._client.request("POST", f"/sandboxes/{_q(self._s.id)}/tokens", body)
+
+    def list(self) -> List[Json]:
+        """This sandbox's tokens, never the tokens themselves. Ended ones stay a week."""
+        return self._s._client.request("GET", f"/sandboxes/{_q(self._s.id)}/tokens")["tokens"]
+
+    def extend(self, token_id: str, expires_in: Any = None, expires_at: Any = None) -> Json:
+        """Moves a working token's end, 15 minutes from now unless you say. The page keeps the token it has."""
+        body = {k: v for k, v in (("expiresIn", expires_in), ("expiresAt", _iso(expires_at))) if v is not None}
+        return self._s._client.request("PATCH", f"/sandboxes/{_q(self._s.id)}/tokens/{_q(token_id)}", body)
+
+    def revoke(self, token_id: str) -> Json:
+        """Ends it at once and closes the terminals it opened."""
+        return self._s._client.request("DELETE", f"/sandboxes/{_q(self._s.id)}/tokens/{_q(token_id)}")
+
+
 class Sandbox:
     """One sandbox. `info` holds its latest state from the API."""
 
@@ -2045,6 +2086,7 @@ class Sandbox:
         self.info = info
         self.files = Files(self)
         self.ports = Ports(self)
+        self.tokens = Tokens(self)
 
     @property
     def id(self) -> str:

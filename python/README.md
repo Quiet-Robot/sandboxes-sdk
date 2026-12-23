@@ -113,6 +113,17 @@ sbx.rewind(snapshot_id=snap["id"])      # files back as they were in the snapsho
 fresh = qr.create(snapshot_id=snap["id"])
 ```
 
+A terminal in your own web page: make a token for one sandbox and use it in the page with
+`@quietrobot/sandboxes/browser` (npm). The page never sees your API key.
+
+```python
+t = sbx.tokens.create(["terminal"], ["https://app.example.com"])   # t["token"] is shown this once
+sbx.tokens.extend(t["id"], expires_in="1h")                         # the page keeps the token it has
+sbx.tokens.revoke(t["id"])                                          # ends it and closes its terminals
+```
+
+A terminal is full use of the sandbox, so give each of your users a sandbox of their own. Needs a card on file.
+
 Many sandboxes at once:
 
 ```python

@@ -371,6 +371,24 @@ def cmd_unexpose(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_token(qr: Sandboxes, a: argparse.Namespace) -> int:
+    tokens = qr.get(a.id).tokens
+    if a.action == "create":
+        t = tokens.create(a.allow, a.origin, executions=a.execution, name=a.name, expires_in=a.expires)
+        _print(a, t, f"{t['token']}\n{t['id']} works on pages of {', '.join(t['origins'])} until {t['expiresAt']}. The token isn't shown again.")
+    elif a.action in ("list", "ls"):
+        rows = tokens.list()
+        lines = [f"{t['id']}  {t['status']:<8} {','.join(t['allow'])}  {', '.join(t['origins'])}  until {t['expiresAt']}" for t in rows]
+        _print(a, rows, "\n".join(lines) or "No sandbox tokens.")
+    elif a.action == "extend":
+        t = tokens.extend(a.token_id, expires_in=a.expires)
+        _print(a, t, f"{t['id']} works until {t['expiresAt']}")
+    else:
+        t = tokens.revoke(a.token_id)
+        _print(a, t, f"{t['id']} revoked, and its terminals closed.")
+    return 0
+
+
 def _print_code_output(r: dict) -> None:
     sys.stdout.write(r["stdout"])
     sys.stderr.write(r["stderr"])
@@ -514,6 +532,27 @@ def add_interactive_and_port_parsers(add: Any) -> None:
     un = add("unexpose", cmd_unexpose, "stop exposing a port")
     un.add_argument("id")
     un.add_argument("port", type=int)
+
+
+def add_token_parser(sub: Any, common: argparse.ArgumentParser) -> None:
+    t = sub.add_parser("token", parents=[common], help="tokens that let a web page use one sandbox: create, list, extend, revoke")
+    t.set_defaults(fn=cmd_token)
+    actions = t.add_subparsers(dest="action", required=True)
+    c = actions.add_parser("create", parents=[common], help="make one and print it, this once")
+    c.add_argument("id")
+    c.add_argument("--allow", action="append", required=True, choices=["terminal", "output", "files:read", "files:write"], help="what the page may do (repeatable). terminal is full use of the sandbox")
+    c.add_argument("--origin", action="append", required=True, metavar="URL", help="a site whose pages may use it, like https://app.example.com (repeatable)")
+    c.add_argument("--execution", action="append", metavar="ID", help="with --allow output: a command whose output it may read (repeatable)")
+    c.add_argument("--name")
+    c.add_argument("--expires", help="how long it works: 15m (the default) to 24h")
+    actions.add_parser("list", aliases=["ls"], parents=[common], help="a sandbox's tokens").add_argument("id")
+    e = actions.add_parser("extend", parents=[common], help="move a working token's end; the page keeps the token it has")
+    e.add_argument("id")
+    e.add_argument("token_id", help="the token's id (sbt_…), from qr token list")
+    e.add_argument("--expires", help="how long from now: 15m (the default) to 24h")
+    r = actions.add_parser("revoke", parents=[common], help="end one at once and close the terminals it opened")
+    r.add_argument("id")
+    r.add_argument("token_id", help="the token's id (sbt_…), from qr token list")
 
 
 def add_editor_and_file_parsers(add: Any) -> None:

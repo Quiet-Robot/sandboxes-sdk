@@ -20,7 +20,7 @@ from pathlib import Path
 PACKAGE = Path(__file__).resolve().parent.parent / "python/src/quietrobot_sandboxes"
 
 CLASSES = [
-    "Wallet", "Channels", "Graphs", "Recipes", "Agents", "Flows", "GitHubRunners", "Runs", "Process", "Terminal", "Files", "Ports", "Sandbox",
+    "Wallet", "Channels", "Graphs", "Recipes", "Agents", "Flows", "GitHubRunners", "Runs", "Process", "Terminal", "Files", "Ports", "Tokens", "Sandbox",
     "Sandboxes",
 ]  # fmt: skip
 
@@ -30,7 +30,7 @@ PLAIN = {("Sandboxes", "dashboard_url"), ("Sandboxes", "approval_url"), ("Sandbo
 #: What the objects hold besides methods: other objects of ours, and plain values.
 OBJECTS = {
     "Sandboxes": {"graphs": "Graphs", "recipes": "Recipes", "flows": "Flows", "agents": "Agents", "runs": "Runs", "github_runners": "GitHubRunners", "channels": "Channels"},
-    "Sandbox": {"files": "Files", "ports": "Ports"},
+    "Sandbox": {"files": "Files", "ports": "Ports", "tokens": "Tokens"},
 }
 VALUES = {
     "Sandboxes": {"root": "str", "api_key": "str", "preview_domain": "str"},

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A terminal in your app</title>
+    <link rel="stylesheet" href="/lib/xterm.css" />
+    <style>
+      body { margin: 0; padding: 24px; background: #f6f5f1; color: #1c1c1a; font: 16px/1.5 system-ui, sans-serif; }
+      #term { height: 60vh; padding: 12px; background: #000; border-radius: 8px; }
+      button { font: inherit; padding: 8px 16px; }
+    </style>
+  </head>
+  <body>
+    <h1>Your workspace</h1>
+    <p id="status" role="status">Starting your sandbox…</p>
+    <div id="term"></div>
+    <p><button id="again" hidden>Open a new terminal</button></p>
+    <script type="module">
+      import { BrowserSandbox } from "/lib/sandbox.js";
+      import { Terminal } from "/lib/xterm.js";
+      import { FitAddon } from "/lib/fit.js";
+
+      const status = document.getElementById("status");
+      const again = document.getElementById("again");
+      const xterm = new Terminal({ cursorBlink: true });
+      const fit = new FitAddon();
+      xterm.loadAddon(fit);
+      xterm.open(document.getElementById("term"));
+      fit.fit();
+
+      /** The open terminal, or null. */
+      let shell = null;
+      /** The id of the token this page holds: from asking for one until its terminal ends, a wait for a person's OK included. */
+      let tokenId = null;
+      xterm.onData((keys) => shell?.write(keys));
+      xterm.onResize(({ cols, rows }) => shell?.resize(cols, rows).catch(() => {}));
+      addEventListener("resize", () => fit.fit());
+
+      const ask = async (path, body = {}) => {
+        const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const answer = await res.json();
+        if (!res.ok) throw new Error(answer.error);
+        return answer;
+      };
+
+      function ended(why) {
+        shell = null;
+        tokenId = null;
+        status.textContent = why;
+        again.hidden = false;
+      }
+
+      async function open() {
+        again.hidden = true;
+        status.textContent = "Starting your sandbox…";
+        xterm.reset();
+        try {
+          const made = await ask("/token");
+          tokenId = made.tokenId;
+          shell = await new BrowserSandbox(made).openTerminal({
+            cols: xterm.cols,
+            rows: xterm.rows,
+            onData: (text) => xterm.write(text),
+            onWaiting: () => (status.textContent = "Waiting for a person to approve this terminal."),
+            onEnd: (end) => ended(end.reason === "error" ? end.error.message : "The terminal closed."),
+          });
+          status.textContent = "Connected.";
+          xterm.focus();
+        } catch (e) {
+          ended(e.message);
+        }
+      }
+
+      // The token lasts 15 minutes. While this page uses it, ask your server to move its end.
+      setInterval(() => tokenId && ask("/token/extend", { tokenId }).catch(() => {}), 5 * 60_000);
+      again.onclick = open;
+      open();
+    </script>
+  </body>
+</html>

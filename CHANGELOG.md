@@ -4,6 +4,12 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+### A terminal in your own web page
+- `sandbox.tokens` (Python `sbx.tokens`, `qr token`) makes a token for one sandbox that a web page can hold in place of
+  your API key: `create`, `list`, `extend`, `revoke`. It allows only what you name (a terminal, files, a command's
+  output), only on pages of the sites you name, for 15 minutes unless you say and 24 hours at most.
+- `@quietrobot/sandboxes/browser` is a small client for the page: `openTerminal`, `followOutput` and `files`.
+
 ### Moving from E2B
 - The E2B layers (`quietrobot_sandboxes.e2b`, `@quietrobot/sandboxes/e2b`) run real E2B programs with only the import
   changed: E2B's error names, `AsyncSandbox`, network and lifecycle options, users, terminals, file details, folder

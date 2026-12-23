@@ -8,6 +8,7 @@
     qr cp ./src sbx_123:app               # copy a file or folder in (or out)
     qr expose sbx_123 3000                # a preview URL for a web server
     qr link sbx_123 3000 --expires 1h     # a private link that stops working in an hour
+    qr token create sbx_123 --allow terminal --origin https://app.example.com   # a terminal in your own web page
     qr run --upload . -- npm test         # start, upload, run, clean up
     qr graph simulate fix.json            # what a graph will cost before it runs
     qr run start fix.json --wait          # run a graph, print its steps as they happen
@@ -77,6 +78,7 @@ def parser() -> argparse.ArgumentParser:
     _cli_runs.add_graph_parser(add)
     _cli_flows.add_flows_and_agents_parsers(sub, common)
     _cli_workspace.add_interactive_and_port_parsers(add)
+    _cli_workspace.add_token_parser(sub, common)
     _cli_sandboxes.add_copy_and_size_parsers(add)
     _cli_browser.add_login_and_proxy_parsers(add, common)
     _cli_channels_runners.add_support_parser(add, common)

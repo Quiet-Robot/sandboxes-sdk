@@ -596,6 +596,37 @@ export interface PortLink {
   expiresAt: string | null;
 }
 
+/** What a sandbox token lets a web page do. "output" reads the commands named in executions. */
+export type SandboxTokenAllow = "terminal" | "output" | "files:read" | "files:write";
+
+export interface CreateTokenOptions {
+  allow: SandboxTokenAllow[];
+  /** The sites whose pages may use it, such as "https://app.example.com". */
+  origins: string[];
+  /** With "output": the commands whose output it may read, by execution id. */
+  executions?: string[];
+  name?: string;
+  /** "15m" (the default) to "24h", or seconds. */
+  expiresIn?: string | number;
+  expiresAt?: string | Date;
+}
+
+/** A token one web page uses one sandbox with (sandbox.tokens). */
+export interface SandboxTokenInfo {
+  id: string;
+  sandboxId: string;
+  name: string | null;
+  allow: SandboxTokenAllow[];
+  origins: string[];
+  executions: string[];
+  status: "active" | "expired" | "revoked";
+  /** The API key that made it. It stops with that key. */
+  keyId: string;
+  expiresAt: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
 const isoTime = (t: string | Date | null | undefined) => (t instanceof Date ? t.toISOString() : t);
 
 export interface WebhookInfo {
@@ -3367,6 +3398,23 @@ export class Sandbox {
       const e = expiry as { expiresIn?: string | number; expiresAt?: string | Date } | undefined;
       return this.client.request<PortLink>("POST", this.path(`/ports/${port}/links`), { expiresIn: e?.expiresIn, expiresAt: isoTime(e?.expiresAt) });
     },
+  };
+
+  /**
+   * Tokens that let a web page use this one sandbox, without your API key. Give
+   * one to @quietrobot/sandboxes/browser in the page. "terminal" is full use of the
+   * sandbox, so give each of your users a sandbox of their own.
+   */
+  readonly tokens = {
+    /** The answer's `token` is shown this once. */
+    create: (opts: CreateTokenOptions): Promise<SandboxTokenInfo & { token: string }> =>
+      this.client.request<SandboxTokenInfo & { token: string }>("POST", this.path("/tokens"), { ...opts, expiresAt: isoTime(opts.expiresAt) }),
+    list: async (): Promise<SandboxTokenInfo[]> => (await this.client.request<{ tokens: SandboxTokenInfo[] }>("GET", this.path("/tokens"))).tokens,
+    /** Moves a working token's end, 15 minutes from now unless you say. The page keeps the token it has. */
+    extend: (tokenId: string, expiry?: { expiresIn?: string | number; expiresAt?: string | Date }): Promise<SandboxTokenInfo> =>
+      this.client.request<SandboxTokenInfo>("PATCH", this.path(`/tokens/${enc(tokenId)}`), { expiresIn: expiry?.expiresIn, expiresAt: isoTime(expiry?.expiresAt) }),
+    /** Ends it at once and closes the terminals it opened. */
+    revoke: (tokenId: string): Promise<SandboxTokenInfo> => this.client.request<SandboxTokenInfo>("DELETE", this.path(`/tokens/${enc(tokenId)}`)),
   };
 
   /** The preview host for a port (no scheme), whether or not it is exposed yet. */

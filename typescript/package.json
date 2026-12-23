@@ -29,6 +29,10 @@
       "types": "./dist/e2b.d.ts",
       "default": "./dist/e2b.js"
     },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "default": "./dist/browser.js"
+    },
     "./e2b-code-interpreter": {
       "types": "./dist/e2b-code-interpreter.d.ts",
       "default": "./dist/e2b-code-interpreter.js"

@@ -99,6 +99,27 @@ await sbx.rewind({ snapshotId: snap.id });            // files back as they were
 const fresh = await qr.create({ snapshotId: snap.id });
 ```
 
+### A terminal in your own web page
+
+Your server makes a token for one sandbox, and the page uses it. The page never sees your API key.
+
+```ts
+// On your server
+const { token } = await sbx.tokens.create({ allow: ["terminal"], origins: ["https://app.example.com"] });
+
+// In the page
+import { BrowserSandbox } from "@quietrobot/sandboxes/browser";
+const box = new BrowserSandbox({ sandboxId, token });
+const term = await box.openTerminal({ cols: 100, rows: 30, onData: (text) => xterm.write(text) });
+xterm.onData((keys) => term.write(keys));
+```
+
+`allow` takes `terminal`, `files:read`, `files:write` and `output` (with `executions`, the commands it may read).
+A token lasts 15 minutes unless you say, 24 hours at most; `sbx.tokens.extend(id)` moves its end and
+`sbx.tokens.revoke(id)` ends it and closes its terminals. A terminal is full use of the sandbox, so give each of
+your users a sandbox of their own. A token stops when the API key that made it does; a connected app's key lasts
+an hour at a time, so use an API key of your own for longer tokens. Needs a card on file.
+
 ### Many sandboxes at once
 
 ```ts
