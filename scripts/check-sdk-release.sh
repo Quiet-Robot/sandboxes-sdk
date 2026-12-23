@@ -24,6 +24,8 @@ mcp_const=$(sed -nE 's/^export const VERSION = "([^"]+)";/\1/p' mcp/src/server.t
 sdk_const=$(sed -nE 's/^export const SDK_VERSION = "([^"]+)";/\1/p' typescript/src/index.ts)
 mcp_dep=$(sed -nE 's/.*"@quietrobot\/sandboxes": "([^"]+)".*/\1/p' mcp/package.json)
 ai_dep=$(sed -nE 's/.*"@quietrobot\/sandboxes": "([^"]+)".*/\1/p' ai/package.json)
+# e2e keeps a wide peer range; only its caret devDependency has to follow the workspace SDK, or npm stops linking it.
+e2e_dep=$(sed -nE 's/.*"@quietrobot\/sandboxes": "(\^[^"]+)".*/\1/p' e2e/package.json)
 ts_url=$(sed -nE 's/^export const DEFAULT_BASE_URL = "([^"]+)";/\1/p' typescript/src/index.ts)
 py_url=$(sed -nE 's/^DEFAULT_BASE_URL = "([^"]+)"/\1/p' python/src/quietrobot_sandboxes/client.py)
 
@@ -38,7 +40,7 @@ for pair in "mcp/package.json:$mcp_version" "ai/package.json:$ai_version" "cli-n
     fail=1
   fi
 done
-for pair in "mcp:$mcp_dep" "ai:$ai_dep"; do
+for pair in "mcp:$mcp_dep" "ai:$ai_dep" "e2e:$e2e_dep"; do
   if [[ "${pair#*:}" != "^$ts_version" ]]; then
     echo "::error::${pair%%:*}/package.json asks for @quietrobot/sandboxes '${pair#*:}', expected '^$ts_version'. Run scripts/set-sdk-version.sh."
     fail=1

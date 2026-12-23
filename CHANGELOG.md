@@ -2,7 +2,9 @@
 
 The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship together at one version.
 
-## Unreleased
+## 0.6.0
+
+Two things are removed, so this is a minor release: learn mode for network rules, and the `go`, `mcp-toolbox` and `reverse-engineering` templates (see below). Everything else is additive or tightens a default.
 
 ### Uploads, addresses and tool prompts
 - A folder upload (`qr cp`, `qr run --upload`, the GitHub Action) leaves out files that commonly hold secrets (`.env`,

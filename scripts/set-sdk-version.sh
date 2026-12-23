@@ -16,6 +16,9 @@ for f in typescript/package.json mcp/package.json ai/package.json cli-npm/packag
   sed -i.bak -E "s/\"@quietrobot\/sandboxes\": \"[^\"]+\"/\"@quietrobot\/sandboxes\": \"^$v\"/" "$f"
   rm -f "$f.bak"
 done
+# e2e's caret devDependency (its peer range has no caret and stays wide).
+sed -i.bak -E "s/(\"@quietrobot\/sandboxes\": )\"\^[^\"]+\"/\1\"^$v\"/" e2e/package.json
+rm -f e2e/package.json.bak
 sed -i.bak -E "s/export const VERSION = \"[^\"]+\";/export const VERSION = \"$v\";/" mcp/src/server.ts
 rm -f mcp/src/server.ts.bak
 sed -i.bak -E "s/^export const SDK_VERSION = \"[^\"]+\";/export const SDK_VERSION = \"$v\";/" typescript/src/index.ts
