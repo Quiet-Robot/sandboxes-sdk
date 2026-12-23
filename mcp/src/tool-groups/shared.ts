@@ -1,5 +1,6 @@
 // Shared types, Zod parameter schemas, views, and runtime wrappers for MCP tools.
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { type McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CommandDeniedError, type Execution, type Sandbox, type Sandboxes, SandboxesError } from "@quietrobot/sandboxes";
 import { z } from "zod";
@@ -89,6 +90,30 @@ export async function timed<T>(fn: () => Promise<T>): Promise<T> {
     o._meta = { ...o._meta, "quietrobot/serverMs": Math.round(performance.now() - t0) };
   }
   return r;
+}
+
+/** The sandbox a tool call started because it was given none; each call sees only its own. */
+const startedInCall = new AsyncLocalStorage<{ id?: string }>();
+
+export function noteStarted(id: string) {
+  const call = startedInCall.getStore();
+  if (call) call.id = id;
+}
+
+/**
+ * Runs a tool call and, when it started a sandbox its answer doesn't name, adds a line with the id. Without it the
+ * agent can neither use that sandbox again nor destroy it.
+ */
+export function namesNewSandbox<T>(fn: () => Promise<T>): Promise<T> {
+  const call: { id?: string } = {};
+  return startedInCall.run(call, async () => {
+    const r = await fn();
+    const { id } = call;
+    const content = (r as { content?: { type: string; text?: string }[] } | undefined)?.content;
+    if (!id || !content || content.some((c) => c.text?.includes(id))) return r;
+    content.push({ type: "text", text: `Started a new sandbox for this call: ${id}. Pass it as sandboxId to keep using it, and destroy it when you're done.` });
+    return r;
+  });
 }
 
 export function execView(e: Execution) {

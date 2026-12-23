@@ -41,6 +41,12 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 - **Changed:** the kernel's file has a new name, so a sandbox that is already running starts a fresh kernel the first
   time the new version runs a cell in it. Variables set by an older version aren't seen.
 
+### MCP server
+- When a tool starts a sandbox because it was given no `sandboxId`, its answer names the new one. `run_code`,
+  `read_file`, `write_file`, `list_files` and others didn't, so an agent couldn't use it again or destroy it.
+- `github_runners_report` leaves out each job's steps, which made it too long for some clients. `github_runners_job` has
+  them.
+
 ### Commands
 - `sudo: "auto"` on `exec`, `spawn` and `terminal` (`sudo="auto"`): what the command starts may use sudo although the
   command doesn't say so, such as an install script. If an approval rule would hold `sudo <command>`, it runs without

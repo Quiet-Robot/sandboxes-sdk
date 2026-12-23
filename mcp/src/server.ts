@@ -13,7 +13,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { type Sandbox, Sandboxes } from "@quietrobot/sandboxes";
 import { z } from "zod";
-import { type McpToolContext, failure, heartbeat, timed } from "./tool-groups/shared.js";
+import { type McpToolContext, failure, heartbeat, namesNewSandbox, noteStarted, timed } from "./tool-groups/shared.js";
 import { registerOrgAndRunnerTools } from "./tool-groups/org-and-runners.js";
 import { registerSandboxCoreTools } from "./tool-groups/sandbox-core.js";
 import { registerBrowserAndLifecycleTools } from "./tool-groups/browser-and-lifecycle.js";
@@ -62,7 +62,7 @@ async function invokeTool(cb: (...args: unknown[]) => Promise<unknown>, a: unkno
 function wrapToolExecution(server: McpServer) {
   const register = server.registerTool.bind(server);
   (server as { registerTool: unknown }).registerTool = ((name: string, config: unknown, cb: (...args: unknown[]) => Promise<unknown>) =>
-    register(name, config as never, ((a: unknown, extra: unknown) => timed(() => heartbeat(extra, () => invokeTool(cb, a, extra)))) as never)) as never;
+    register(name, config as never, ((a: unknown, extra: unknown) => timed(() => heartbeat(extra, () => namesNewSandbox(() => invokeTool(cb, a, extra))))) as never)) as never;
 }
 
 function createSessionState(opts: ServerOptions, server: McpServer) {
@@ -98,6 +98,7 @@ function createSessionState(opts: ServerOptions, server: McpServer) {
     const want = id ?? (await load());
     if (!want) {
       const s = await qr().create({ ...defaults, metadata: startedBy() });
+      noteStarted(s.id);
       if (!s.info.durable) started.set(s.id, s);
       known.set(s.id, s);
       await setCurrent(s.id);

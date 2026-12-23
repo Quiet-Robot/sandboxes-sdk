@@ -1,10 +1,13 @@
 // MCP tools for templates, wallets, channels, GitHub runners, AI key usage, support, storage, and policy.
 
 import { z } from "zod";
-import { type McpToolContext, json } from "./shared.js";
+import { type McpToolContext, json, text } from "./shared.js";
 
 // Channels: messages between sandboxes, and between them and the agent.
 const channel = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,62}$/).describe("Channel name: lowercase letters, digits, dots, dashes or underscores, like jobs or results");
+
+/** The report's jobs without their steps, which are most of a job's size; github_runners_job has them. */
+const withoutSteps = (jobs: object[]) => jobs.map((j) => ({ ...j, steps: undefined }));
 
 function registerTemplateAndWalletTools(ctx: McpToolContext) {
   const { server, qr } = ctx;
@@ -122,7 +125,7 @@ function registerRunnerReadTools(ctx: McpToolContext) {
     {
       title: "Report on GitHub Actions runners",
       description:
-        "GitHub Actions jobs that ran on Sandboxes (runs-on: quietrobot): the connected GitHub accounts and repositories, the last days' job count, minutes, cost, what GitHub's own runners would have charged for the same jobs, the saving, the median wait to start, and the latest jobs with their status and cost.",
+        "GitHub Actions jobs that ran on Sandboxes (runs-on: quietrobot): the connected GitHub accounts and repositories, the last days' job count, minutes, cost, what GitHub's own runners would have charged for the same jobs, the saving, the median wait to start, and the latest jobs with their status and cost. github_runners_job has a job's steps.",
       inputSchema: {
         days: z.number().int().min(1).max(90).optional().describe("How many days back for the totals (default 30)"),
         limit: z.number().int().min(1).max(200).optional().describe("How many recent jobs (default 20)"),
@@ -137,7 +140,8 @@ function registerRunnerReadTools(ctx: McpToolContext) {
         c.githubRunners.jobs({ limit: a.limit ?? 20, repo: a.repo }),
         c.githubRunners.list(),
       ]);
-      return json({ summary, connections, jobs });
+      // No indentation: with many jobs it is a quarter of the answer.
+      return text(JSON.stringify({ summary, connections, jobs: withoutSteps(jobs) }));
     },
   );
 
