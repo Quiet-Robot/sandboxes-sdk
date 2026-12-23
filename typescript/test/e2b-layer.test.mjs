@@ -2,6 +2,12 @@
 // Build first: npm run build -w typescript, then node --test typescript/test
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createRequire } from "node:module";
 import * as e2b from "../dist/e2b.js";
 import { Sandbox as Desktop } from "../dist/e2b-desktop.js";
@@ -396,11 +402,86 @@ test("the desktop starts its screen, presses keys and streams", async () => {
   await assert.rejects(d.moveMouse("1; rm -rf /", 2), e2b.InvalidArgumentError);
   await d.stream.start({ requireAuth: true });
   const key = d.stream.getAuthKey();
-  assert.match(sent(), new RegExp(`storepasswd ${key} `));
+  assert.ok(!sent().includes(key));
+  assert.equal(bodyOf("POST /sandboxes/sbx_1/exec").env.QR_VNC_PASSWORD, key);
   assert.match(sent(), /-rfbauth "\$s\/passwd"/);
   assert.doesNotMatch(sent(), /-nopw/);
   assert.equal(d.stream.getUrl({ authKey: key, viewOnly: true }), `https://6080-sbx-1.quietrobot.dev/vnc.html?autoconnect=true&view_only=true&resize=scale&password=${key}`);
   await assert.rejects(d.stream.start(), /already running/);
+});
+
+test("a password never starts beside another program's stream", async () => {
+  answers["POST /sandboxes/sbx_1/exec"] = exec();
+  answers["GET /sandboxes/sbx_1/ports"] = { ports: [] };
+  answers["PUT /sandboxes/sbx_1/ports"] = { ports: [{ port: 6080, url: "https://x" }] };
+  const d = await Desktop.create();
+  await d.stream.start({ requireAuth: true });
+  const other = createServer((socket) => socket.destroy()).listen(0, "127.0.0.1");
+  await once(other, "listening");
+  const port = other.address().port;
+  const home = mkdtempSync(join(tmpdir(), "qr-vnc-"));
+  const script = calls.findLast((c) => c.at === "POST /sandboxes/sbx_1/exec").body.cmd.replaceAll("5900", port).replace("seq 50", "seq 3");
+  try {
+    const { code, stderr } = await new Promise((done) =>
+      execFile("bash", ["-c", script], { env: { ...process.env, HOME: home, QR_VNC_PASSWORD: "x" } }, (e, _, stderr) => done({ code: e?.code ?? 0, stderr })),
+    );
+    assert.equal(code, 1);
+    assert.match(stderr, new RegExp(`another program uses port ${port}`));
+  } finally {
+    other.close();
+  }
+});
+
+test("getHost leaves a port that is shared as it is", async () => {
+  answers["GET /sandboxes/sbx_1/ports"] = { ports: [{ port: 3000, access: "private" }] };
+  answers["PUT /sandboxes/sbx_1/ports"] = { ports: [{ port: 4000, access: "public" }] };
+  const sbx = await Sandbox.connect("sbx_1");
+  const before = calls.length;
+  const puts = () => calls.slice(before).filter((c) => c.at === "PUT /sandboxes/sbx_1/ports");
+  assert.match(sbx.getHost(3000), /^3000-sbx-1\./);
+  await sbx.share(3000);
+  assert.equal(puts().length, 0);
+  sbx.getHost(4000);
+  await sbx.share(4000);
+  assert.equal(puts().length, 1);
+});
+
+test("getHost shares a port again when its share has ended", async () => {
+  answers["GET /sandboxes/sbx_1/ports"] = { ports: [{ port: 3000, access: "private", expired: true }] };
+  answers["PUT /sandboxes/sbx_1/ports"] = { ports: [{ port: 3000, access: "public" }] };
+  const sbx = await Sandbox.connect("sbx_1");
+  sbx.getHost(3000);
+  await sbx.share(3000);
+  assert.equal(bodyOf("PUT /sandboxes/sbx_1/ports")?.ports.find((p) => p.port === 3000).access, "public");
+});
+
+test("a desktop's stream on a private port leaves it private", async () => {
+  answers["POST /sandboxes/sbx_1/exec"] = exec();
+  answers["GET /sandboxes/sbx_1/ports"] = { ports: [{ port: 6080, access: "private" }] };
+  const d = await Desktop.create();
+  await d.stream.start();
+  assert.equal(bodyOf("PUT /sandboxes/sbx_1/ports"), undefined);
+});
+
+test("a port made private while getHost() is still sharing it ends private", async () => {
+  let access;
+  answers["GET /sandboxes/sbx_1/ports"] = async () => (await new Promise((r) => setTimeout(r, 20)), { ports: [] });
+  answers["PUT /sandboxes/sbx_1/ports"] = async (body) => {
+    await new Promise((r) => setTimeout(r, 20));
+    ({ access } = body.ports.at(-1));
+    return { ports: body.ports };
+  };
+  const sbx = await Sandbox.connect("sbx_1");
+  sbx.getHost(3000);
+  await sbx.exposePort(3000, "private");
+  assert.equal(access, "private");
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(access, "private");
+  // A share that fails is tried again the next time.
+  answers["PUT /sandboxes/sbx_1/ports"] = [500, "error", "no"];
+  await assert.rejects(sbx.exposePort(4000, "private"));
+  answers["PUT /sandboxes/sbx_1/ports"] = { ports: [{ port: 4000, access: "public" }] };
+  await sbx.share(4000);
 });
 
 test("require() finds every entry", () => {

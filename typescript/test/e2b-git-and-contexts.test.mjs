@@ -28,6 +28,7 @@ beforeEach(() => {
     if (path.endsWith("/exec")) {
       ran.push(body);
       const p = refuse && body.env?.QR_GIT_USER ? { status: 128, stdout: "", stderr: refuse } : shell(body.cmd, body);
+      body.stdout = p.stdout;
       last = { id: `ex_${ran.length}`, status: p.status ? "failed" : "completed", exitCode: p.status, stdout: p.stdout, stderr: p.stderr };
       return Response.json(body.background ? { ...last, status: "running" } : last);
     }
@@ -127,6 +128,16 @@ test("a file both sides added is a conflict", async () => {
   assert.deepEqual([s.hasConflicts, s.conflictCount, s.hasStaged], [true, 1, false]);
 });
 
+test("a remote's address comes without a saved user name and password", async () => {
+  const g = await repo();
+  await g.remoteAdd("repo", "origin", "https://ada:old@git.example/a/b.git");
+  assert.equal(git("repo", "remote", "get-url", "origin"), "https://ada:old@git.example/a/b.git");
+  assert.equal(await g.remoteGet("repo", "origin"), "https://git.example/a/b.git");
+  await g.remoteAdd("repo", "ssh", "ssh://git@git.example/a@b.git");
+  assert.equal(await g.remoteGet("repo", "ssh"), "ssh://git@git.example/a@b.git");
+  assert.equal(await g.remoteGet("repo", "none"), undefined);
+});
+
 test("a name with another kind of space in it is a change", async () => {
   const g = await repo();
   const names = ["\u3000", "\u00a0", "\u2028"].map((space) => `a${space}b.txt`);
@@ -165,7 +176,9 @@ test("a password is in the environment, for its own host, and never in the comma
 
   await g.remoteAdd("repo", "origin", "https://octo:old@git.example/a/b.git");
   await assert.rejects(g.push("repo", who), e2b.GitAuthError);
-  assert.match(ran.at(-1).cmd, /'url\.https:\/\/git\.example\/a\/b\.git\.insteadOf='"\$QR_GIT_SAVED" push --set-upstream origin HEAD$/);
+  assert.match(ran.at(-1).cmd, /^QR_GIT_SAVED="\$\(git -C repo remote get-url --push origin\)" && git -C repo .*'url\.https:\/\/git\.example\/a\/b\.git\.insteadOf='"\$QR_GIT_SAVED" push --set-upstream origin HEAD$/);
+  // The one saved in the address isn't in what the commands print, which is kept too.
+  assert.ok(ran.every((x) => !/:old@/.test(x.stdout)));
   refuse = undefined;
   await g.dangerouslyAuthenticate({ ...who, host: "git.example" });
   assert.match(readFileSync(join(home, ".git-credentials"), "utf8"), /^https:\/\/octo%40example:s3cret%2f%2b%20token@git\.example$/m);
@@ -239,4 +252,37 @@ test("a name that git would read as an option is refused", async () => {
   ])
     await assert.rejects(call, (e) => e instanceof e2b.InvalidArgumentError && /can't start with a dash/.test(e.message));
   assert.equal(ran.length, before);
+});
+
+test("push and pull take one branch", async () => {
+  const { git } = await Sandbox.create();
+  const before = ran.length;
+  for (const branch of [":main", "main:other", "+main"])
+    for (const call of [git.push("repo", { branch }), git.pull("repo", { branch })]) await assert.rejects(call, (e) => e instanceof e2b.InvalidArgumentError && /one branch's name/.test(e.message));
+  assert.equal(ran.length, before);
+});
+
+test("a push the default rules hold is held whatever the folder is called and however the remote is saved", async () => {
+  const { DEFAULT_RULES } = await import("../../../web/lib/default-rules.ts").catch(() => ({}));
+  if (!DEFAULT_RULES) return; // the public repository has no web/
+  const rule = new RegExp(DEFAULT_RULES.find((r) => /remote/.test(r.description) && /push/.test(r.pattern)).pattern, "i");
+  const g = await repo();
+  refuse = "fatal: Authentication failed";
+  for (const folder of ["repo", "Ada's app", "it's Ada's"]) {
+    await g.init(folder);
+    await g.remoteAdd(folder, "origin", "https://octo:old@git.example/a/b.git");
+    await assert.rejects(g.push(folder, { username: "ada", password: "x" }), e2b.GitAuthError);
+    assert.match(ran.at(-1).cmd, rule, folder);
+  }
+  refuse = undefined;
+});
+
+test("a login goes to the first of several push addresses", async () => {
+  const g = await repo();
+  await g.remoteAdd("repo", "origin", "https://git.example/a/b.git");
+  for (const url of ["https://octo:old@git.example/a/b.git", "https://other.example/c.git"]) git("repo", "config", "--add", "remote.origin.pushurl", url);
+  refuse = "fatal: Authentication failed";
+  await assert.rejects(g.push("repo", { username: "ada", password: "x" }), e2b.GitAuthError);
+  assert.match(ran.at(-1).cmd, /credential\.https:\/\/git\.example\.helper/);
+  assert.match(ran.at(-1).cmd, /url\.https:\/\/git\.example\/a\/b\.git\.insteadOf=/);
 });

@@ -60,14 +60,24 @@ const answers = (port: number) =>
   `for i in $(seq 100); do python3 -c 'import socket; socket.create_connection(("127.0.0.1", ${port}), 1)' 2>/dev/null && exit 0; sleep 0.1; done`;
 
 // Runs the VNC server again with a password, for one window only, or as qr-desktop starts it. Its web page stays up.
+// The old server must be gone first: one that still answered would show the desktop with no password.
 const startVnc = (password: string, options: string) => `s="$HOME/.local/state/qr-desktop"; mkdir -p "$s"
-[ ! -f "$s/vnc.pid" ] || kill "$(cat "$s/vnc.pid")" 2>/dev/null || true
-for i in $(seq 50); do pgrep -x x11vnc >/dev/null || break; sleep 0.1; done
+up() { python3 -c 'import socket; socket.create_connection(("127.0.0.1", 5900), 1)' 2>/dev/null; }
+old="$(cat "$s/vnc.pid" 2>/dev/null)"
+[ "$(cat "/proc/$old/comm" 2>/dev/null)" = x11vnc ] || old=
+[ -z "$old" ] || kill "$old" 2>/dev/null
+for i in $(seq 50); do up || break; sleep 0.1; done
+if [ -n "$old" ] && up; then kill -9 "$old" 2>/dev/null; sleep 0.2; fi
+if up; then echo "The desktop's old stream didn't stop, or another program uses port 5900" >&2; exit 1; fi
 ${password}
 setsid nohup x11vnc -display "$DISPLAY" -localhost -rfbport 5900 -forever -shared -quiet ${options} > "$s/vnc.log" 2>&1 < /dev/null &
 echo $! > "$s/vnc.pid"
 ${answers(5900)}
 cat "$s/vnc.log" >&2; exit 1`;
+
+// The server that runs on doesn't get the password in its environment.
+const setPassword = `x11vnc -storepasswd "$QR_VNC_PASSWORD" "$s/passwd" >/dev/null 2>&1 || { echo "Couldn't set the stream's password" >&2; exit 1; }
+unset QR_VNC_PASSWORD`;
 
 const startWeb = (port: number) => `setsid nohup websockify --web /usr/share/novnc 0.0.0.0:${port} 127.0.0.1:5900 > /tmp/novnc-${port}.log 2>&1 < /dev/null &
 ${answers(port)}
@@ -101,18 +111,22 @@ export class Stream {
 
   constructor(private desktop: Sandbox) {}
 
-  /** Makes the desktop's page reachable. Anyone with its address can watch and take part, unless requireAuth is set. */
+  /**
+   * Makes the desktop's page reachable. Anyone with its address can watch and take part, unless requireAuth is set.
+   * A port you made private before stays private: open the page with the share link exposePort() gave.
+   */
   async start(opts: StreamOpts = {}): Promise<void> {
     if (this.running) throw new SandboxError("Stream is already running");
     this.password = opts.requireAuth ? hex(4) : undefined; // VNC reads eight characters
-    const password = this.password ? `x11vnc -storepasswd ${this.password} "$s/passwd" >/dev/null 2>&1` : ":";
+    const password = this.password ? setPassword : ":";
     const options = (this.password ? '-rfbauth "$s/passwd"' : "-nopw") + (opts.windowId ? ` -id ${q(String(opts.windowId))}` : "");
-    await this.desktop.sh(startVnc(password, options));
+    // The password goes beside the command, not in it: your audit log keeps commands.
+    await this.desktop.sh(startVnc(password, options), this.password ? { QR_VNC_PASSWORD: this.password } : undefined);
     if (opts.port && opts.port !== this.port) {
       await this.desktop.sh(startWeb(int(opts.port)));
       this.port = int(opts.port);
     }
-    await this.desktop.exposePort(this.port);
+    await this.desktop.share(this.port);
     this.running = true;
   }
 
@@ -177,8 +191,8 @@ export class Sandbox extends BaseSandbox {
   }
 
   /** @internal */
-  async sh(cmd: string): Promise<string> {
-    return (await this.commands.run(cmd)).stdout;
+  async sh(cmd: string, envs?: Record<string, string>): Promise<string> {
+    return (await this.commands.run(cmd, { envs })).stdout;
   }
 
   private async mouse(action: string, x?: number, y?: number): Promise<void> {

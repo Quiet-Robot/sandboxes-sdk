@@ -789,12 +789,30 @@ export class Sandbox {
 
   /**
    * The preview host for a port, like E2B's: `${port}-${id}.quietrobot.dev`.
-   * The first call exposes the port publicly (it is live within a moment);
-   * await exposePort() to be sure, or to make it private.
+   * The first call exposes the port publicly (it is live within a moment); await exposePort() to be sure, or to make
+   * it private. A port that is already shared stays as it is, private ones too.
    */
   getHost(port: number): string {
-    if (!this.exposed.has(port)) this.exposed.set(port, this.raw.ports.expose(port, "public").catch(() => this.exposed.delete(port)));
+    this.share(port).catch(() => {});
     return this.raw.host(port);
+  }
+
+  /** @internal Exposes the port publicly, unless it is shared already: this or another program may have made it private. */
+  share(port: number): Promise<unknown> {
+    let shared = this.exposed.get(port);
+    if (!shared) {
+      shared = this.raw.ports.list().then((ports) => ports.find((p) => p.port === port && !p.expired) ?? this.raw.ports.expose(port, "public"));
+      this.remember(port, shared);
+    }
+    return shared;
+  }
+
+  /** Keeps what a port was last shared as, until that fails. */
+  private remember(port: number, shared: Promise<unknown>) {
+    this.exposed.set(port, shared);
+    shared.catch(() => {
+      if (this.exposed.get(port) === shared) this.exposed.delete(port);
+    });
   }
 
   /**
@@ -822,8 +840,10 @@ export class Sandbox {
 
   /** Exposes a port and returns its full URL. Private URLs need the token or the share link. */
   async exposePort(port: number, access: "public" | "private" = "public") {
-    const p = this.raw.ports.expose(port, access);
-    this.exposed.set(port, p);
+    // A getHost() before this may still be sharing the port publicly, and must not have the last word.
+    const before = this.exposed.get(port) ?? Promise.resolve();
+    const p = before.catch(() => {}).then(() => this.raw.ports.expose(port, access));
+    this.remember(port, p);
     return p;
   }
 

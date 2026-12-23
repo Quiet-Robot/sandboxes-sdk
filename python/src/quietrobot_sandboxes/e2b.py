@@ -668,9 +668,12 @@ class Sandbox:
 
     def get_host(self, port: int) -> str:
         """The preview host for a port: f"{port}-{id}.quietrobot.dev". The first
-        call exposes the port publicly; call expose_port() to make it private."""
+        call exposes the port publicly; call expose_port() to make it private. A port that is already shared
+        stays as it is, private ones too."""
         if port not in self._exposed:
-            self._exposed[port] = self.raw.ports.expose(port, "public")
+            # This or another program may have made it private.
+            shared = next((p for p in self.raw.ports.list() if p["port"] == port and not p.get("expired")), None)
+            self._exposed[port] = shared or self.raw.ports.expose(port, "public")
         return self.raw.host(port)
 
     def download_url(self, path: str, user: Optional[str] = None, use_signature_expiration: Optional[int] = None) -> str:

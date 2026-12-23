@@ -13,6 +13,16 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 - `qr template-build` takes `--files`, `--start`, `--port`, `--ready`, `--start-in`, `--cpus`, `--memory` and `--e2b`.
 - MCP tools `build_template` and `check_template`.
 
+### Moving from E2B
+- `get_host()` / `getHost()` leaves a port that is already shared as it is. It used to make a private one public, and end
+  its private links, when another program or an earlier connection had shared it.
+- **Changed:** `sandbox.git.remote_get()` / `remoteGet()` gives an http(s) address without the user name and password
+  saved in it, so they aren't in the command's kept output. `push()` and `pull()` with a login no longer print them either.
+- **Changed:** `sandbox.git.push()` and `pull()` take one branch's name. `":main"`, which git reads as
+  "delete main", `"a:b"` and `"+main"` are refused.
+- `desktop.stream.start()` with a password sends it beside the command, not in it. It fails if the old stream is still
+  up, or another program uses port 5900. On a port you made private it stays private: use its share link.
+
 ## 0.8.0
 
 A minor release, because the E2B layers changed three behaviors and the first Python cell after the upgrade starts a fresh kernel. Each is marked **Changed** below. Everything else is additive or fixes a wrong answer.

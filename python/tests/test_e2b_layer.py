@@ -28,6 +28,7 @@ class Api:
         self.answers: Dict[str, Any] = {}
         self.output: List[Dict[str, Any]] = []
         self.status = "running"
+        self.ports: List[Dict[str, Any]] = []
         self.timeout: Any = None
         self.lock = threading.Lock()
 
@@ -62,7 +63,7 @@ class Api:
         if path.startswith("/sandboxes?"):
             return {"sandboxes": [self.info(id=f"sbx_{i}") for i in range(3)]}
         if path.endswith("/ports"):
-            return {"ports": (sent or {}).get("ports", [])}
+            return {"ports": (sent or {}).get("ports", self.ports)}
         if "/files" in path and method == "GET":
             raise client.SandboxesError(404, "file_error", "open /home/sandbox/x: no such file or directory")
         if "/files" in path:
@@ -662,7 +663,8 @@ def test_a_stream_has_a_password_when_asked_for_one(api: Api) -> None:
     d.stream.start(require_auth=True)
     key = d.stream.get_auth_key()
     started = api.commands[-1]
-    assert len(key) == 8 and f'x11vnc -storepasswd {key} "$s/passwd"' in started
+    assert len(key) == 8 and key not in started
+    assert [b for _, p, b in api.calls if p.endswith("/exec")][-1]["env"]["QR_VNC_PASSWORD"] == key
     assert '-rfbauth "$s/passwd" >' in started and "-nopw" not in started
     assert f"password={key}" in d.stream.get_url(auth_key=key)
     with pytest.raises(e2b.SandboxException, match="already running"):
@@ -672,6 +674,69 @@ def test_a_stream_has_a_password_when_asked_for_one(api: Api) -> None:
     assert "-nopw" in api.commands[-1] and "-rfbauth" not in api.commands[-1] and "storepasswd" not in api.commands[-1]
     with pytest.raises(e2b.SandboxException, match="no auth key"):
         d.stream.get_auth_key()
+
+
+# Listens on the port it is given, as x11vnc does, and says how it was started. "stuck" ignores a polite stop.
+X11VNC = """#!/usr/bin/env python3
+import signal, socket, sys, time
+if "-storepasswd" in sys.argv: sys.exit()
+open("/proc/self/comm", "w").write("x11vnc")
+if "stuck" in sys.argv: signal.signal(signal.SIGTERM, signal.SIG_IGN)
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", int(sys.argv[sys.argv.index("-rfbport") + 1]))); s.listen(); time.sleep(60)
+"""
+
+
+@pytest.mark.skipif(not os.path.exists("/proc/self/comm"), reason="needs /proc")
+@pytest.mark.parametrize("ours", [True, False], ids=["our old stream", "another program"])
+def test_a_password_never_starts_beside_an_old_stream(api: Api, tmp_path: Any, ours: bool) -> None:
+    d = e2b_desktop.Sandbox.create()
+    d.stream.start(require_auth=True)
+    fake = tmp_path / "x11vnc"
+    fake.write_text(X11VNC)
+    fake.chmod(0o755)
+    state = tmp_path / ".local/state/qr-desktop"
+    state.mkdir(parents=True)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    old = subprocess.Popen([str(fake), "-rfbport", str(port), "stuck"])
+    try:
+        for _ in range(100):
+            with socket.socket() as s:
+                if s.connect_ex(("127.0.0.1", port)) == 0:
+                    break
+            time.sleep(0.05)
+        if ours:
+            (state / "vnc.pid").write_text(str(old.pid))
+        script = api.commands[-1].replace("5900", str(port)).replace("seq 50", "seq 3")
+        env = {**os.environ, "HOME": str(tmp_path), "PATH": f"{tmp_path}:{os.environ['PATH']}", "DISPLAY": ":0", "QR_VNC_PASSWORD": "x"}
+        r = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, timeout=30)
+        if ours:  # It is ended by force, and the new one takes its place.
+            assert r.returncode == 0, r.stderr
+            assert old.wait(5) == -signal.SIGKILL
+            os.kill(int((state / "vnc.pid").read_text()), signal.SIGKILL)
+        else:  # It isn't ours to end, and whoever watches would get it with no password.
+            assert r.returncode == 1 and f"another program uses port {port}" in r.stderr
+            assert old.poll() is None and not (state / "vnc.pid").exists()
+    finally:
+        old.kill()
+        old.wait()
+
+
+def test_a_stream_on_a_private_port_leaves_it_private(api: Api) -> None:
+    api.ports = [{"port": 6080, "access": "private"}]
+    e2b_desktop.Sandbox.create().stream.start()
+    assert not [c for c in api.calls if c[0] == "PUT" and c[1].endswith("/ports")]
+
+
+def test_get_host_leaves_a_port_that_is_shared_as_it_is(api: Api) -> None:
+    api.ports = [{"port": 3000, "access": "private"}, {"port": 4000, "access": "public", "expired": True}]
+    puts = lambda: [b["ports"] for m, p, b in api.calls if m == "PUT" and p.endswith("/ports")]  # noqa: E731
+    assert Sandbox.connect("sbx_1").get_host(3000).startswith("3000-sbx-1.") and puts() == []
+    Sandbox.connect("sbx_1").get_host(4000)
+    Sandbox.connect("sbx_1").get_host(5000)
+    assert [next(p for p in sent if p["port"] == n)["access"] for sent, n in zip(puts(), (4000, 5000))] == ["public", "public"]
 
 
 def test_each_e2b_package_starts_what_e2bs_does(api: Api) -> None:

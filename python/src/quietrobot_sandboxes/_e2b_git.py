@@ -173,11 +173,24 @@ def _git(*args: Any, path: Optional[str] = None) -> str:
     return " ".join(["git", *(["-C", shlex.quote(path)] if path else []), *(a if isinstance(a, _Raw) else shlex.quote(str(a)) for a in args)])
 
 
+#: Takes the user name and password out of a web address, in the sandbox: your audit log keeps what a command prints.
+_NO_LOGIN = "sed -E 's#^([Hh][Tt][Tt][Pp][Ss]?://)[^/?]*@#\\1#'"
+#: The same for the lines of `git remote -v`, where the @ stays to say that there was one.
+_NO_LOGINS = "sed -E 's#^([^[:space:]]+[[:space:]]+[Hh][Tt][Tt][Pp][Ss]?://)[^/?[:space:]]*@#\\1@#'"
+
+
 def _name_of(what: str, value: str) -> str:
     """A name for git's command line. Git would read one that starts with a dash as an option."""
     if value.startswith("-"):
         raise InvalidArgumentException(f"A {what} can't start with a dash: {value}")
     return value
+
+
+def _one_branch(branch: str) -> str:
+    """A branch to push or pull. Git would read "a:b" as another branch there, ":a" as delete a, and "+a" as force."""
+    if ":" in branch or branch.startswith("+"):
+        raise InvalidArgumentException(f"Give one branch's name, with no : in it and no + in front: {branch}")
+    return _name_of("branch", branch)
 
 
 def _split(url: str) -> Tuple[str, str, str]:
@@ -282,10 +295,10 @@ class Git:
         return self._remote("fetch", cmd, at != url, envs if at != url else {}, opts if fetch else {"timeout": 60, **opts})
 
     def remote_get(self, path: str, name: str, **opts: Any) -> Optional[str]:
-        """A remote's address, or None when there is no such remote."""
+        """A remote's address, without a user name and password saved in an http(s) one, or None when there is no such remote."""
         if not name:
             raise InvalidArgumentException("remote_get needs the remote's name")
-        return self._run(_git("remote", "get-url", _name_of("remote", name), path=path) + " || true", **opts).stdout.strip() or None
+        return self._run(_git("remote", "get-url", _name_of("remote", name), path=path) + f" | {_NO_LOGIN}", **opts).stdout.strip() or None
 
     def status(self, path: str, **opts: Any) -> GitStatus:
         return git_status(self._run(_git("-c", "core.quotePath=false", "status", "--porcelain=1", "-b", path=path), **opts).stdout)
@@ -341,41 +354,49 @@ class Git:
         **opts: Any,
     ) -> CommandResult:
         """Pushes the branch, or the current one. With a remote, set_upstream makes the branch follow it from then on."""
-        _name_of("remote", remote or ""), _name_of("branch", branch or "")
-        login, envs, only = self._to_remote("push", path, remote, username, password, opts)
+        _name_of("remote", remote or ""), _one_branch(branch or "")
+        first, login, envs, only = self._to_remote("push", path, remote, username, password, opts)
         remote = remote or only or ("origin" if branch else None)
         keep = set_upstream and bool(remote)
         # Git won't guess the name a new branch gets there: HEAD is its own.
         branch = branch or ("HEAD" if keep else None)
         args = ["push", *(["--set-upstream"] if keep else []), *([remote] if remote else []), *([branch] if branch else [])]
-        return self._remote("push", _git(*login, *args, path=path), bool(username), envs, opts)
+        return self._remote("push", first + _git(*login, *args, path=path), bool(username), envs, opts)
 
     def pull(
         self, path: str, remote: Optional[str] = None, branch: Optional[str] = None, username: Optional[str] = None, password: Optional[str] = None, **opts: Any
     ) -> CommandResult:
-        _name_of("remote", remote or ""), _name_of("branch", branch or "")
-        login, envs, only = self._to_remote("fetch", path, remote, username, password, opts)
+        _name_of("remote", remote or ""), _one_branch(branch or "")
+        first, login, envs, only = self._to_remote("fetch", path, remote, username, password, opts)
         args = ["pull", *([remote or only or "origin"] if remote or branch else []), *([branch] if branch else [])]
-        return self._remote("pull", _git(*login, *args, path=path), bool(username), envs, opts)
+        return self._remote("pull", first + _git(*login, *args, path=path), bool(username), envs, opts)
 
     def _to_remote(
         self, way: str, path: str, remote: Optional[str], username: Optional[str], password: Optional[str], opts: Dict[str, Any]
-    ) -> Tuple[List[Any], Dict[str, str], Optional[str]]:
-        """What to add to a push or pull so the remote gets this user name and password, and the remote's name."""
+    ) -> Tuple[str, List[Any], Dict[str, str], Optional[str]]:
+        """What to run before a push or pull and what to add to it, so the remote gets this user name and password, and
+        the remote's name."""
         if not username and not password:
-            return [], {}, None
-        rows = [r.split() for r in self._run(_git("remote", "-v", path=path), **opts).stdout.splitlines()]
-        found = {r[0]: r[1] for r in rows if len(r) > 2 and r[2] == f"({way})" and remote in (None, r[0])}
+            return "", [], {}, None
+        listed = f'all="$({_git("remote", "-v", path=path)})" && printf "%s\\n" "$all" | {_NO_LOGINS}'
+        rows = [r.split() for r in self._run(listed, **opts).stdout.splitlines()]
+        found: Dict[str, str] = {}
+        for r in rows:
+            if len(r) > 2 and r[2] == f"({way})" and remote in (None, r[0]):
+                found.setdefault(r[0], r[1])  # the first of several, as get-url below gives it
         if len(found) != 1:
             raise InvalidArgumentException(f"There is no remote {remote}" if remote else f"Name the remote: this repository has {len(found)}")
         name, url = next(iter(found.items()))
         clean = _split(url)[0]
         login, envs = _login(clean, username, password)
+        first = ""
         if clean != url:
-            # One saved in the address would be used before ours.
-            envs["QR_GIT_SAVED"] = url
+            # One saved in the address would be used before ours. The sandbox reads it, so no command or output has it.
+            saved = _git("remote", "get-url", *(["--push"] if way == "push" else []), name, path=path)
+            # Read before, not inside the push: a rule that holds `git ... push` has to know it for one.
+            first = f'QR_GIT_SAVED="$({saved})" && '
             login += ["-c", _Raw(shlex.quote(f"url.{clean}.insteadOf=") + '"$QR_GIT_SAVED"')]
-        return login, envs, name
+        return first, login, envs, name
 
     def set_config(self, key: str, value: str, scope: str = "global", path: Optional[str] = None, **opts: Any) -> CommandResult:
         """scope: global, system, or local with the repository's path."""

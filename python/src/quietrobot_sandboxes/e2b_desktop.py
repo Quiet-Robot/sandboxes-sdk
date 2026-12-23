@@ -67,14 +67,24 @@ fi
 QR_DESKTOP_SIZE=$size qr-desktop start"""
 
 # Runs the VNC server again with a password, for one window only, or as qr-desktop starts it. Its web page stays up.
+# The old server must be gone first: one that still answered would show the desktop with no password.
 _VNC = """s="$HOME/.local/state/qr-desktop"; mkdir -p "$s"
-[ ! -f "$s/vnc.pid" ] || kill "$(cat "$s/vnc.pid")" 2>/dev/null || true
-for i in $(seq 50); do pgrep -x x11vnc >/dev/null || break; sleep 0.1; done
+up() {{ python3 -c 'import socket; socket.create_connection(("127.0.0.1", 5900), 1)' 2>/dev/null; }}
+old="$(cat "$s/vnc.pid" 2>/dev/null)"
+[ "$(cat "/proc/$old/comm" 2>/dev/null)" = x11vnc ] || old=
+[ -z "$old" ] || kill "$old" 2>/dev/null
+for i in $(seq 50); do up || break; sleep 0.1; done
+if [ -n "$old" ] && up; then kill -9 "$old" 2>/dev/null; sleep 0.2; fi
+if up; then echo "The desktop's old stream didn't stop, or another program uses port 5900" >&2; exit 1; fi
 {password}
 setsid nohup x11vnc -display "$DISPLAY" -localhost -rfbport 5900 -forever -shared -quiet {options} > "$s/vnc.log" 2>&1 < /dev/null &
 echo $! > "$s/vnc.pid"
 for i in $(seq 100); do python3 -c 'import socket; socket.create_connection(("127.0.0.1", 5900), 1)' 2>/dev/null && exit 0; sleep 0.1; done
 cat "$s/vnc.log" >&2; exit 1"""
+
+# The server that runs on doesn't get the password in its environment.
+_VNC_PASSWORD = """x11vnc -storepasswd "$QR_VNC_PASSWORD" "$s/passwd" >/dev/null 2>&1 || { echo "Couldn't set the stream's password" >&2; exit 1; }
+unset QR_VNC_PASSWORD"""
 
 _WEB = """setsid nohup websockify --web /usr/share/novnc 0.0.0.0:{port} 127.0.0.1:5900 > /tmp/novnc-{port}.log 2>&1 < /dev/null &
 for i in $(seq 100); do python3 -c 'import socket; socket.create_connection(("127.0.0.1", {port}), 1)' 2>/dev/null && exit 0; sleep 0.1; done
@@ -92,15 +102,17 @@ class Stream:
 
     def start(self, vnc_port: Optional[int] = None, port: Optional[int] = None, require_auth: bool = False, window_id: Optional[str] = None) -> None:
         """Makes the desktop's page reachable: anyone with its address can watch and take part, so pass
-        require_auth=True to put a password on it. window_id shows one window only."""
+        require_auth=True to put a password on it. window_id shows one window only. A port you made private before
+        stays private: open the page with the share link expose_port() gave."""
         if self._running:
             raise SandboxException("Stream is already running")
         self._password = secrets.token_hex(4) if require_auth else None  # VNC reads eight characters
-        password = f'x11vnc -storepasswd {self._password} "$s/passwd" >/dev/null 2>&1' if require_auth else ":"
+        password = _VNC_PASSWORD if require_auth else ":"
         options = '-rfbauth "$s/passwd"' if require_auth else "-nopw"
         if window_id:
             options += f" -id {shlex.quote(str(window_id))}"
-        self._desktop._sh(_VNC.format(password=password, options=options))
+        # The password goes beside the command, not in it: your audit log keeps commands.
+        self._desktop._sh(_VNC.format(password=password, options=options), {"QR_VNC_PASSWORD": self._password} if self._password else None)
         if port and port != self._port:
             self._desktop._sh(_WEB.format(port=int(port)))
             self._port = int(port)
@@ -166,8 +178,8 @@ class Sandbox(_Sandbox):
         """Starts a sandbox with its desktop running. See the constructor."""
         return cls(template, timeout, metadata, envs, resolution, dpi, display, **opts)
 
-    def _sh(self, cmd: str) -> str:
-        return self.commands.run(cmd).stdout  # type: ignore[union-attr]
+    def _sh(self, cmd: str, envs: Optional[Dict[str, str]] = None) -> str:
+        return self.commands.run(cmd, envs=envs).stdout  # type: ignore[union-attr]
 
     def _mouse(self, action: str, x: Optional[int] = None, y: Optional[int] = None) -> None:
         if (x is None) != (y is None):

@@ -454,8 +454,8 @@ class AsyncSandbox:
         await _run(self._sync.update_network, network)
 
     def get_host(self, port: int) -> str:
-        """The preview host for a port. Like E2B's this isn't awaited, so the first call for a port, which
-        makes it public, blocks for one short request. `await expose_port(port)` before it avoids that."""
+        """The preview host for a port. Like E2B's this isn't awaited, so the first call for a port blocks
+        for a few short requests: it makes the port public, unless it is shared already. `await expose_port(port)` before it avoids that."""
         return self._sync.get_host(port)
 
     def download_url(self, path: str, user: Optional[str] = None, use_signature_expiration: Optional[int] = None) -> str:

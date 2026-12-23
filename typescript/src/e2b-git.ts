@@ -6,7 +6,7 @@
  */
 
 import type { CommandStartOpts, Commands } from "./e2b.js";
-import { AuthenticationError, CommandExitError, type CommandResult, InvalidArgumentError, SandboxError, q } from "./e2b-types.js";
+import { AuthenticationError, CommandExitError, type CommandResult, InvalidArgumentError, SandboxError } from "./e2b-types.js";
 
 /** The git server asked for a user name and password, or refused the ones it got. */
 export class GitAuthError extends AuthenticationError {
@@ -207,13 +207,27 @@ const ASK = '!f() { test "$1" = get && printf "username=%s\\npassword=%s\\n" "$Q
 /** Quoted only where the shell needs it: an approval rule about "git push" has to see those words. */
 const word = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : q(s));
 const git = (path: string | undefined, ...args: Arg[]) => ["git", ...(path ? ["-C", word(path)] : []), ...args.map((a) => (typeof a === "string" ? word(a) : a.raw))].join(" ");
+/** Quoted for a shell, in the form the approval rules read as one word ('\'' ends it for them). */
+const q = (s: string) => `'${s.replaceAll("'", `'"'"'`)}'`;
+
 /** These arguments when there is a value for them. */
 const when = (value: unknown, ...args: string[]) => (value ? args : []);
+
+/** Takes the user name and password out of a web address, in the sandbox: your audit log keeps what a command prints. */
+const NO_LOGIN = "sed -E 's#^([Hh][Tt][Tt][Pp][Ss]?://)[^/?]*@#\\1#'";
+/** The same for the lines of `git remote -v`, where the @ stays to say that there was one. */
+const NO_LOGINS = "sed -E 's#^([^[:space:]]+[[:space:]]+[Hh][Tt][Tt][Pp][Ss]?://)[^/?[:space:]]*@#\\1@#'";
 
 /** A name for git's command line. Git would read one that starts with a dash as an option. */
 function nameOf<T extends string | undefined>(what: string, value: T): T {
   if (value?.startsWith("-")) throw new InvalidArgumentError(`A ${what} can't start with a dash: ${value}`);
   return value;
+}
+
+/** A branch to push or pull. Git would read "a:b" as another branch there, ":a" as delete a, and "+a" as force. */
+function oneBranch(branch: string | undefined): void {
+  if (branch && (branch.includes(":") || branch.startsWith("+"))) throw new InvalidArgumentError(`Give one branch's name, with no : in it and no + in front: ${branch}`);
+  nameOf("branch", branch);
 }
 
 const isWeb = (url: string) => /^https?:\/\//i.test(url);
@@ -293,10 +307,10 @@ export class Git {
     return this.remote("fetch", cmd, secret, secret ? { QR_GIT_URL: url } : {}, opts.fetch ? opts : { timeoutMs: 60_000, ...opts });
   }
 
-  /** A remote's address, or undefined when there is no such remote. */
+  /** A remote's address, without a user name and password saved in an http(s) one, or undefined when there is no such remote. */
   async remoteGet(path: string, name: string, opts?: GitRequestOpts): Promise<string | undefined> {
     if (!name) throw new InvalidArgumentError("remoteGet needs the remote's name");
-    return (await this.run(`${git(path, "remote", "get-url", nameOf("remote", name))} || true`, opts)).stdout.trim() || undefined;
+    return (await this.run(`${git(path, "remote", "get-url", nameOf("remote", name))} | ${NO_LOGIN}`, opts)).stdout.trim() || undefined;
   }
 
   async status(path: string, opts?: GitRequestOpts): Promise<GitStatus> {
@@ -350,39 +364,44 @@ export class Git {
   /** Pushes the branch, or the current one. */
   async push(path: string, opts: GitPushOpts = {}): Promise<CommandResult> {
     nameOf("remote", opts.remote);
-    nameOf("branch", opts.branch);
+    oneBranch(opts.branch);
     const to = await this.toRemote("push", path, opts);
     const remote = opts.remote ?? to.name ?? (opts.branch ? "origin" : undefined);
     const keep = remote && (opts.setUpstream ?? true);
     // Git won't guess the name a new branch gets there: HEAD is its own.
     const branch = opts.branch ?? (keep ? "HEAD" : undefined);
-    return this.remote("push", git(path, ...to.args, "push", ...when(keep, "--set-upstream"), ...when(remote, remote!), ...when(branch, branch!)), !!opts.username, to.envs, opts);
+    return this.remote("push", to.first + git(path, ...to.args, "push", ...when(keep, "--set-upstream"), ...when(remote, remote!), ...when(branch, branch!)), !!opts.username, to.envs, opts);
   }
 
   async pull(path: string, opts: GitPullOpts = {}): Promise<CommandResult> {
     nameOf("remote", opts.remote);
-    nameOf("branch", opts.branch);
+    oneBranch(opts.branch);
     const to = await this.toRemote("fetch", path, opts);
     const { branch } = opts;
     const remote = opts.remote ?? (branch ? (to.name ?? "origin") : undefined);
-    return this.remote("pull", git(path, ...to.args, "pull", ...when(remote, remote!), ...when(branch, branch!)), !!opts.username, to.envs, opts);
+    return this.remote("pull", to.first + git(path, ...to.args, "pull", ...when(remote, remote!), ...when(branch, branch!)), !!opts.username, to.envs, opts);
   }
 
-  /** What to add to a push or pull so the remote gets this user name and password, and the remote's name. */
-  private async toRemote(way: "push" | "fetch", path: string, opts: GitPullOpts): Promise<{ args: Arg[]; envs: Env; name?: string }> {
-    if (!opts.username && !opts.password) return { args: [], envs: {} };
-    const rows = (await this.run(git(path, "remote", "-v"), opts)).stdout.split("\n").map((r) => r.split(/\s+/));
+  /** What to run before a push or pull and what to add to it, so the remote gets this user name and password, and the remote's name. */
+  private async toRemote(way: "push" | "fetch", path: string, opts: GitPullOpts): Promise<{ first: string; args: Arg[]; envs: Env; name?: string }> {
+    if (!opts.username && !opts.password) return { first: "", args: [], envs: {} };
+    const listed = `all="$(${git(path, "remote", "-v")})" && printf '%s\\n' "$all" | ${NO_LOGINS}`;
+    const rows = (await this.run(listed, opts)).stdout.split("\n").map((r) => r.split(/\s+/));
     const found = rows.filter((r) => r[2] === `(${way})` && (!opts.remote || r[0] === opts.remote));
-    if (found.length !== 1) throw new InvalidArgumentError(opts.remote ? `There is no remote ${opts.remote}` : `Name the remote: this repository has ${found.length}`);
+    // A remote with several push addresses has a line for each. The first is the one get-url gives below.
+    if (new Set(found.map((r) => r[0])).size !== 1) throw new InvalidArgumentError(opts.remote ? `There is no remote ${opts.remote}` : `Name the remote: this repository has ${new Set(found.map((r) => r[0])).size}`);
     const [[name, url]] = found;
     const { clean } = split(url);
     const { args, envs } = login(clean, opts);
+    let first = "";
     if (clean !== url) {
-      // One saved in the address would be used before ours.
-      envs.QR_GIT_SAVED = url;
+      // One saved in the address would be used before ours. The sandbox reads it, so no command or output has it.
+      const saved = git(path, "remote", "get-url", ...when(way === "push", "--push"), name);
+      // Read before, not inside the push: a rule that holds `git ... push` has to know it for one.
+      first = `QR_GIT_SAVED="$(${saved})" && `;
       args.push("-c", { raw: `${q(`url.${clean}.insteadOf=`)}"$QR_GIT_SAVED"` });
     }
-    return { args, envs, name };
+    return { first, args, envs, name };
   }
 
   async setConfig(key: string, value: string, opts: GitConfigOpts = {}): Promise<CommandResult> {

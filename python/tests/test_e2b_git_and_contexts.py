@@ -29,6 +29,7 @@ class Shell:
     def __init__(self, home: Path):
         self.home = home
         self.ran: List[Dict[str, Any]] = []
+        self.printed: List[str] = []
         self.bodies: Dict[str, Any] = {}
         self.clone: Dict[str, Any] = {}
 
@@ -43,6 +44,7 @@ class Shell:
             self.ran.append(body)
             env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "GIT_CONFIG_NOSYSTEM": "1", **(body.get("env") or {})}
             p = subprocess.run(["bash", "-c", body["cmd"]], cwd=self.home, env=env, input=body.get("stdin") or "", capture_output=True, text=True, timeout=30)
+            self.printed.append(p.stdout)
             self.last = {"id": f"ex_{uuid.uuid4().hex}", "status": "completed" if p.returncode == 0 else "failed", "exitCode": p.returncode, "stdout": p.stdout, "stderr": p.stderr}
             return dict(self.last, status="running") if body.get("background") else self.last
         if "/output" in path:
@@ -238,8 +240,11 @@ def test_a_password_that_is_meant_to_stay(repo: Any, shell: Shell, server: str) 
     with pytest.raises(e2b.GitAuthException):
         git.pull("kept")
     git.pull("kept", username=USER, password=TOKEN)
-    assert git.remote_get("kept", "origin") == stale
+    # What a command prints is kept too, so asking for the address leaves them out.
+    assert shell.git("remote", "get-url", "origin", cwd="kept") == stale
+    assert git.remote_get("kept", "origin") == server
     assert not any("s3cret" in x["cmd"] or ":old@" in x["cmd"] for x in shell.ran)
+    assert not any("s3cret" in out or ":old@" in out for out in shell.printed)
 
 
 def test_git_says_what_is_missing(repo: Any, server: str) -> None:
@@ -262,6 +267,19 @@ def test_git_says_what_is_missing(repo: Any, server: str) -> None:
     ):
         with pytest.raises(e2b.InvalidArgumentException):
             bad()
+
+
+def test_a_login_goes_to_the_first_of_several_push_addresses(repo: Any, server: str, shell: Shell, tmp_path: Path) -> None:
+    git = repo.git
+    git.commit("repo", "one", allow_empty=True)
+    git.remote_add("repo", "origin", server)
+    second = tmp_path / "second.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(second)], check=True)
+    for url in (server.replace("://", "://ada:old@"), str(second)):
+        shell.git("config", "--add", "remote.origin.pushurl", url, cwd="repo")
+    git.push("repo", branch="main", username=USER, password=TOKEN)
+    one = shell.git("rev-parse", "main", cwd="repo")
+    assert [shell.git("ls-remote", str(d), "refs/heads/main").split()[0] for d in (tmp_path / "served/team/app.git", second)] == [one, one]
 
 
 def test_a_file_both_sides_added_is_a_conflict(repo: Any, shell: Shell) -> None:
@@ -396,4 +414,14 @@ def test_a_name_that_git_would_read_as_an_option_is_refused(shell: Shell, call: 
     before = len(shell.ran)
     with pytest.raises(e2b.InvalidArgumentException, match="can't start with a dash"):
         call(git)
+    assert len(shell.ran) == before
+
+
+@pytest.mark.parametrize("branch", [":main", "main:other", "+main"])
+def test_push_and_pull_take_one_branch(shell: Shell, branch: str) -> None:
+    git = Sandbox.create().git
+    before = len(shell.ran)
+    for call in (git.push, git.pull):
+        with pytest.raises(e2b.InvalidArgumentException, match="one branch's name"):
+            call("repo", branch=branch)
     assert len(shell.ran) == before
