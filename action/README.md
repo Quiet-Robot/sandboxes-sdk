@@ -47,8 +47,12 @@ can call the model but never sees the key, then:
           api-key: ${{ secrets.QR_API_KEY }}
           secrets: ANTHROPIC_API_KEY
           allow: api.anthropic.com, registry.npmjs.org
-          setup: npm ci
-          run: npx tsx scripts/fix-lint.ts && git diff > agent.patch
+          # The copy in the sandbox has no .git, so commit a starting point to diff against.
+          setup: |
+            npm ci
+            git init -q && git add -A
+            git -c user.name=ci -c user.email=ci@example.com commit -qm start
+          run: npx tsx scripts/fix-lint.ts && git add -A && git diff --cached > agent.patch
           download: work/agent.patch:agent.patch
           timeout: 1800
       - run: git apply agent.patch && git diff --stat

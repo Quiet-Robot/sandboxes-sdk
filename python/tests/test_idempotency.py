@@ -24,7 +24,7 @@ class _Api(http.server.BaseHTTPRequestHandler):
         elif self.path.endswith("/batch"):
             out = {"sandboxes": [{"id": "sbx_1", "status": "running"}]}
         elif self.path.endswith("/fork"):
-            out = {"snapshot": {"id": "snap_1"}, "sandboxes": [], "errors": []}
+            out = {"snapshot": None, "sandboxes": [], "errors": []}
         else:
             out = {"id": "sbx_1", "status": "running"}
         data = json.dumps(out).encode()
@@ -48,7 +48,7 @@ def test_the_key_travels_as_a_header(monkeypatch: pytest.MonkeyPatch) -> None:
         s = qr.create(name="a", idempotency_key="k-create")
         qr.create_many(2, name="b", idempotency_key="k-batch")
         s.exec("echo hi", idempotency_key="k-exec")
-        s.fork(2, idempotency_key="k-fork")
+        assert s.fork(2, idempotency_key="k-fork")["snapshot"] is None  # no snapshot_id was named
         qr.create(name="c")
     finally:
         srv.shutdown()

@@ -824,12 +824,13 @@ class AsyncSandbox(_Twin):
         return self._sync.host(port)
 
     async def fork(self, count: Optional[int]=None, *, snapshot_id: Optional[str]=None, name: Optional[str]=None, env: Optional[Dict[str, str]]=None, timeout_sec: Optional[int]=None, cpu_class: Optional[str]=None, cpus: Optional[int]=None, memory_mb: Optional[int]=None, disk_gb: Optional[int]=None, egress: Optional[Json]=None, idempotency_key: Optional[str]=None) -> Json:
-        """Snapshots this sandbox (or uses snapshot_id) and starts up to 10 copies. idempotency_key: a key
+        """Copies this sandbox's files as they are now (or uses snapshot_id) and starts up to 10 copies. idempotency_key: a key
         you make up so a retry after a timeout gets the first answer back, not more copies.
         cpu_class, cpus, memory_mb and disk_gb give the copies a different size: this is how a
         sandbox is resized (fork, then destroy the original). egress replaces the network
         rules, for example wider than a locked original allows.
-        Returns {"snapshot", "sandboxes": [Sandbox, ...], "errors"}."""
+        Returns {"snapshot", "sandboxes": [Sandbox, ...], "errors"}. snapshot is the one you named with
+        snapshot_id, and None without it: there is nothing to delete."""
         return _wrap(await _threads.run(self._sync.fork, count, snapshot_id=snapshot_id, name=name, env=env, timeout_sec=timeout_sec, cpu_class=cpu_class, cpus=cpus, memory_mb=memory_mb, disk_gb=disk_gb, egress=egress, idempotency_key=idempotency_key))
 
     async def clone(self, count: Optional[int]=None, *, name: Optional[str]=None, timeout_sec: Optional[int]=None) -> Json:

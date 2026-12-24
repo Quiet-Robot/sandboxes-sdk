@@ -3928,7 +3928,8 @@ export class Sandbox {
   }
 
   /**
-   * Snapshots this sandbox (or uses snapshotId) and starts up to 10 copies of it.
+   * Copies this sandbox's files as they are now (or uses snapshotId) and starts up to 10 copies of it.
+   * snapshot is the one you named with snapshotId, and null without it: there is nothing to delete.
    * cpuClass, cpus and memoryMb give the copies a different size: this is how a
    * sandbox is resized (fork, then destroy the original). egress replaces the
    * network rules, for example wider than a locked original allows.
@@ -3948,9 +3949,9 @@ export class Sandbox {
       /** A key you make up so a retry after a timeout gets the first answer back, not more copies. */
       idempotencyKey?: string;
     } = {},
-  ): Promise<{ snapshot: SnapshotInfo; sandboxes: Sandbox[]; errors: unknown[] }> {
+  ): Promise<{ snapshot: SnapshotInfo | null; sandboxes: Sandbox[]; errors: unknown[] }> {
     const { idempotencyKey, ...forkBody } = opts;
-    const r = await this.client.request<{ snapshot: SnapshotInfo; sandboxes: SandboxInfo[]; errors: unknown[] }>("POST", this.path("/fork"), forkBody, false, undefined, idemHeader(idempotencyKey));
+    const r = await this.client.request<{ snapshot: SnapshotInfo | null; sandboxes: SandboxInfo[]; errors: unknown[] }>("POST", this.path("/fork"), forkBody, false, undefined, idemHeader(idempotencyKey));
     return { snapshot: r.snapshot, sandboxes: r.sandboxes.map((s) => new Sandbox(this.client, s)), errors: r.errors ?? [] };
   }
 

@@ -2467,12 +2467,13 @@ class Sandbox:
         egress: Optional[Json] = None,
         idempotency_key: Optional[str] = None,
     ) -> Json:
-        """Snapshots this sandbox (or uses snapshot_id) and starts up to 10 copies. idempotency_key: a key
+        """Copies this sandbox's files as they are now (or uses snapshot_id) and starts up to 10 copies. idempotency_key: a key
         you make up so a retry after a timeout gets the first answer back, not more copies.
         cpu_class, cpus, memory_mb and disk_gb give the copies a different size: this is how a
         sandbox is resized (fork, then destroy the original). egress replaces the network
         rules, for example wider than a locked original allows.
-        Returns {"snapshot", "sandboxes": [Sandbox, ...], "errors"}."""
+        Returns {"snapshot", "sandboxes": [Sandbox, ...], "errors"}. snapshot is the one you named with
+        snapshot_id, and None without it: there is nothing to delete."""
         r = self._client.request(
             "POST",
             f"/sandboxes/{_q(self.id)}/fork",

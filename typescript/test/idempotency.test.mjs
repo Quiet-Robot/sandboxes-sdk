@@ -14,7 +14,7 @@ function fake() {
       : path === "/sandboxes/batch"
         ? { sandboxes: [{ id: "sbx_1", status: "running" }] }
         : path.endsWith("/fork")
-          ? { snapshot: { id: "snap_1" }, sandboxes: [], errors: [] }
+          ? { snapshot: null, sandboxes: [], errors: [] }
           : { id: "sbx_1", status: "running" };
     return new Response(JSON.stringify(out), { status: 201, headers: { "content-type": "application/json" } });
   };
@@ -26,7 +26,8 @@ test("the key travels as a header, not in the body", async () => {
   const s = await client.create({ name: "a", idempotencyKey: "k-create" });
   await client.createMany(2, { name: "b", idempotencyKey: "k-batch" });
   await s.exec("echo hi", { idempotencyKey: "k-exec" });
-  await s.fork({ count: 2, idempotencyKey: "k-fork" });
+  const fork = await s.fork({ count: 2, idempotencyKey: "k-fork" });
+  assert.equal(fork.snapshot, null); // no snapshotId was named, so there is none to hand back
   assert.deepEqual(calls.map((c) => [c.path, c.key]), [
     ["/sandboxes", "k-create"],
     ["/sandboxes/batch", "k-batch"],

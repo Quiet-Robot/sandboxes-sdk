@@ -4,6 +4,10 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+- `fork()` is typed and described as it answers: `snapshot` is null (`None`) unless you name one with `snapshotId`
+  (`snapshot_id`). TypeScript code that reads `fork.snapshot.id` without a check no longer compiles; it threw before.
+- The GitHub Action's agent example commits a starting point first. The sandbox's copy has no `.git`, so `git diff` failed.
+
 ## 0.9.0
 
 A minor release, because `destroy()` can now refuse a sandbox whose volumes can't be saved, four templates are archived, and the E2B layers' git calls changed two behaviors. Each is marked **Changed** below. Everything else is additive or fixes a wrong answer.
