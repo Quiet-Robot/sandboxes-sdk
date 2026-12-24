@@ -3,8 +3,9 @@
 #
 #   tools.sh AGENT...        claude, codex (default: what the original has)
 #
-# They go outside the home folder. A fork copies the home folder, and more than a gigabyte of programs in it would take
-# longer to copy than to install. The versions are written down in the home folder, so every fork gets the original's.
+# The template has the agents and T3 Code already. What it lacks is installed here, outside the home folder: a fork
+# copies the home folder, and more than a gigabyte of programs in it would take longer to copy than to install. The
+# versions installed here are written down in the home folder, so every fork gets the original's.
 set -euo pipefail
 dir=/var/tmp/ten-agents
 bin="$HOME/.local/bin"
@@ -21,13 +22,18 @@ trap 'rm -rf "$npm_config_cache"' EXIT
 
 pinned() { jq -r --arg p "$1" '.[$p] // "latest"' "$versions"; }
 
+# in_template NAME: the template's own copy is there. A link left from before it came with one would hide it.
+in_template() { [ -d "/opt/coding-agents/$1" ] && rm -f "$bin/$1"; }
+
 # add COMMAND PACKAGE: each in a folder of its own, so they can install side by side.
 add() {
+  in_template "$1" && return
   npm install -g --prefix "$dir/$1" --no-fund --no-audit --loglevel=error "$2@$(pinned "$2")" >/dev/null
   ln -sfn "$dir/$1/bin/$1" "$bin/$1"
 }
 
 add_t3() {
+  in_template t3 && return
   add t3 t3
   mkdir -p "$dir/t3-runtime" "$HOME/.t3"
   # T3 Code downloads the rest of itself here the first time it runs.

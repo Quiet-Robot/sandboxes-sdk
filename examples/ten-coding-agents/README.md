@@ -57,7 +57,7 @@ has the policy to paste. Without `TS_AUTHKEY`, each fork gets a private link tha
 |---|---|
 | `ten_agents.py` | The command you run. |
 | `setup.sh` | Runs once in the original: installs the tools, points the agents at your saved keys and gets your project. |
-| `tools.sh` | Installs T3 Code, Tailscale and the agents, in the original and in each fork. They stay outside the home folder, which is what a fork copies, so forks start quickly. Every fork gets the versions the original has. |
+| `tools.sh` | Installs Tailscale, and T3 Code and the agents if the template doesn't have them, in the original and in each fork. They stay outside the home folder, which is what a fork copies, so forks start quickly. Every fork gets the versions the original has. |
 | `agent.sh` | Runs in each fork: installs the tools, starts T3 Code with an identity of its own and joins your tailnet. |
 | `test_ten_agents.py` | Tests that need no key and start nothing. |
 

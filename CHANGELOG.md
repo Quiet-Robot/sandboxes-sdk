@@ -7,6 +7,8 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 - `fork()` is typed and described as it answers: `snapshot` is null (`None`) unless you name one with `snapshotId`
   (`snapshot_id`). TypeScript code that reads `fork.snapshot.id` without a check no longer compiles; it threw before.
 - The GitHub Action's agent example commits a starting point first. The sandbox's copy has no `.git`, so `git diff` failed.
+- `examples/ten-coding-agents` uses the Claude Code, Codex and T3 Code of the `coding-agent` template when it has them, and
+  installs only what is missing.
 
 ## 0.9.0
 

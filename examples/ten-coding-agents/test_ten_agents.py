@@ -4,6 +4,11 @@ import contextlib
 import io
 import json
 import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -179,6 +184,69 @@ class TenAgents(unittest.TestCase):
         api.add("agent-abc-1")
         self.assertEqual(self.go(api, "delete", "--yes")[0], 0)
         self.assertEqual({s.info["status"] for s in api.all}, {"stopped"})
+
+
+NPM = """#!/bin/sh
+echo "$*" >> "$HOME/npm.log"
+name=$(basename "$4")
+for package in "$@"; do :; done
+mkdir -p "$4/bin" "$4/lib/node_modules/${package%@*}"
+printf '#!/bin/sh\\necho installed\\n' > "$4/bin/$name"
+chmod +x "$4/bin/$name"
+echo '{"version": "1.0.0"}' > "$4/lib/node_modules/${package%@*}/package.json"
+"""
+# Tailscale's download: its list of builds, the archive, or the archive's checksum.
+CURL = """#!/bin/sh
+case "$2" in
+  *mode=json) echo '{"Tarballs": {"amd64": "ts.tgz", "arm64": "ts.tgz"}}' ;;
+  *.sha256) sha256sum "$HOME/ts.tgz" | cut -d' ' -f1 ;;
+  *) cp "$HOME/ts.tgz" "$4" ;;
+esac
+"""
+
+
+@unittest.skipUnless(sys.platform == "linux" and shutil.which("jq"), "tools.sh runs in a Linux sandbox, with jq")
+class ToolsScript(unittest.TestCase):
+    """Runs tools.sh in a folder of its own, with a stand-in for npm and for Tailscale's site."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        self.bin = self.root / ".local/bin"
+        self.bin.mkdir(parents=True)
+        for name, text in {"npm": NPM, "curl": CURL}.items():
+            self.program(self.root / "stubs" / name, text)
+        for name in ("tailscale", "tailscaled"):
+            self.program(self.root / "ts" / name, "#!/bin/sh\n")
+        subprocess.run(["tar", "-czf", self.root / "ts.tgz", "-C", self.root, "ts"], check=True)
+
+    def program(self, path, text):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        path.chmod(0o755)
+
+    def run_tools(self):
+        script = pathlib.Path(__file__).with_name("tools.sh").read_text()
+        script = script.replace("/opt/coding-agents", f"{self.root}/opt").replace("/var/tmp/ten-agents", f"{self.root}/tools")
+        env = {"HOME": str(self.root), "PATH": f"{self.root}/stubs:{os.environ['PATH']}"}
+        done = subprocess.run(["bash", "-s", "claude", "codex"], input=script, env=env, capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        log = self.root / "npm.log"
+        return log.read_text() if log.exists() else ""
+
+    def test_uses_what_the_template_has(self):
+        for name in ("claude", "codex", "t3"):
+            self.program(self.root / "opt" / name / "bin" / name, "#!/bin/sh\n")
+            (self.bin / name).symlink_to(self.root / "gone" / name)  # an original from before the template had it
+        self.assertEqual(self.run_tools(), "")
+        self.assertEqual(sorted(p.name for p in self.bin.iterdir()), ["tailscale", "tailscaled"])
+
+    def test_installs_what_the_template_lacks(self):
+        log = self.run_tools()
+        for package in ("@anthropic-ai/claude-code@latest", "@openai/codex@latest", "t3@latest"):
+            self.assertIn(package, log)
+        self.assertEqual(sorted(p.name for p in self.bin.iterdir()), ["claude", "codex", "t3", "tailscale", "tailscaled"])
 
 
 if __name__ == "__main__":
