@@ -284,10 +284,14 @@ export interface Reservation {
 export interface SnapshotInfo {
   id: string;
   name: string | null;
+  /** manual: files. memory: a running sandbox with its memory and programs (startSnapshot). */
+  kind?: "manual" | "memory" | "checkpoint" | "step";
   status: "creating" | "ready";
   sizeBytes: number;
   sourceSandboxId: string | null;
   createdAt: string;
+  /** When a memory snapshot is deleted. null for the others. */
+  expiresAt?: string | null;
 }
 
 /** A message in a channel. */
@@ -2838,6 +2842,19 @@ export class Sandboxes {
     return this.request<SnapshotInfo>("DELETE", `/snapshots/${enc(id)}`);
   }
 
+  /**
+   * Starts up to 100 running sandboxes from a memory snapshot
+   * (sbx.snapshot(name, { memory: true })). Each carries on from the moment of
+   * the save, with its memory, running programs, env and files, its own id and
+   * no ports. Copies that didn't start are in errors. A few start at a time,
+   * so a large count can take minutes; idempotencyKey makes a retry safe.
+   */
+  async startSnapshot(id: string, opts: { count?: number; name?: string; timeoutSec?: number; idempotencyKey?: string } = {}): Promise<{ sandboxes: Sandbox[]; errors: { code: string; message: string }[]; totalMs?: number }> {
+    const { idempotencyKey, ...body } = opts;
+    const r = await this.request<{ sandboxes: SandboxInfo[]; errors?: { code: string; message: string }[]; totalMs?: number }>("POST", `/snapshots/${enc(id)}/start`, body, false, undefined, idemHeader(idempotencyKey));
+    return { ...r, sandboxes: r.sandboxes.map((s) => new Sandbox(this, s)), errors: r.errors ?? [] };
+  }
+
   async reservations(): Promise<Reservation[]> {
     return (await this.request<{ reservations: Reservation[] }>("GET", "/reservations")).reservations;
   }
@@ -3787,9 +3804,14 @@ export class Sandbox {
    * Saves a copy of the sandbox's files (its home folder, including packages
    * installed there). The sandbox keeps running. Start new sandboxes from it
    * with create({ snapshotId }).
+   *
+   * memory: true saves the running sandbox whole, its memory and programs too.
+   * Start copies of it with qr.startSnapshot(id), within 7 days and also after
+   * this sandbox is gone. Not yet for sandboxes with secrets, channels,
+   * wallets or volumes.
    */
-  async snapshot(name?: string): Promise<SnapshotInfo> {
-    return this.client.request<SnapshotInfo>("POST", this.path("/snapshots"), { name });
+  async snapshot(name?: string, opts: { memory?: boolean } = {}): Promise<SnapshotInfo> {
+    return this.client.request<SnapshotInfo>("POST", this.path("/snapshots"), { name, ...opts });
   }
 
   /**

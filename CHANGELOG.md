@@ -17,6 +17,12 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 - `qr template-build` takes `--files`, `--start`, `--port`, `--ready`, `--start-in`, `--cpus`, `--memory` and `--e2b`.
 - MCP tools `build_template` and `check_template`.
 
+### Memory snapshots
+- `sbx.snapshot(name, { memory: true })` saves a running sandbox with its memory and programs, and
+  `qr.startSnapshot(id, { count })` starts up to 100 running copies of it within 7 days, also after the original is gone.
+  Python: `snapshot(memory=True)` and `start_snapshot`; `qr snapshot --memory` and `qr start-snapshot`; MCP: `memory` on
+  `snapshot_sandbox`, and `start_snapshot`. It is being opened to organizations step by step.
+
 ### Moving from E2B
 - `get_host()` / `getHost()` leaves a port that is already shared as it is. It used to make a private one public, and end
   its private links, when another program or an earlier connection had shared it.

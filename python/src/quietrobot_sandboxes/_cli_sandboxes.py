@@ -106,14 +106,18 @@ def cmd_timeout(qr: Sandboxes, a: argparse.Namespace) -> int:
 
 
 def cmd_snapshot(qr: Sandboxes, a: argparse.Namespace) -> int:
-    snap = qr.get(a.id).snapshot(a.name)
+    snap = qr.get(a.id).snapshot(a.name, memory=a.memory or None)
     _print(a, snap, snap["id"])
     return 0
 
 
+def cmd_start_snapshot(qr: Sandboxes, a: argparse.Namespace) -> int:
+    return _print_copies(a, qr.start_snapshot(a.id, a.count, name=a.name, timeout_sec=a.timeout))
+
+
 def cmd_snapshots(qr: Sandboxes, a: argparse.Namespace) -> int:
     rows = qr.snapshots()
-    text = "\n".join(f"{s['id']:<28} {s['status']:<9} {s['sizeBytes'] / 1e6:.1f} MB  {s.get('name') or ''}" for s in rows)
+    text = "\n".join(f"{s['id']:<28} {s['status']:<9} {s['sizeBytes'] / 1e6:.1f} MB  {s.get('name') or ''}{'  (with memory)' if s.get('kind') == 'memory' else ''}" for s in rows)
     _print(a, rows, text or "No snapshots.")
     return 0
 
@@ -128,7 +132,10 @@ def cmd_fork(qr: Sandboxes, a: argparse.Namespace) -> int:
 
 
 def cmd_clone(qr: Sandboxes, a: argparse.Namespace) -> int:
-    r = qr.get(a.id).clone(a.count, name=a.name, timeout_sec=a.timeout)
+    return _print_copies(a, qr.get(a.id).clone(a.count, name=a.name, timeout_sec=a.timeout))
+
+
+def _print_copies(a: argparse.Namespace, r: Any) -> int:
     ids = [s.id for s in r["sandboxes"]]
     for err in r.get("errors") or []:
         print(f"qr: a copy failed: {err}", file=sys.stderr)
@@ -269,6 +276,12 @@ def add_lifecycle_and_snapshot_parsers(add: Any) -> None:
     s = add("snapshot", cmd_snapshot, "save a sandbox's files as a snapshot")
     s.add_argument("id")
     s.add_argument("--name")
+    s.add_argument("--memory", action="store_true", help="save its memory and running programs too, to start copies with qr start-snapshot")
+    st = add("start-snapshot", cmd_start_snapshot, "start running copies from a snapshot saved with --memory")
+    st.add_argument("id", help="the snapshot's id")
+    st.add_argument("--count", type=int, default=1, help="1 to 100")
+    st.add_argument("--name", help="copies are named NAME-1, NAME-2, ...")
+    st.add_argument("--timeout", type=int, help="each copy's time limit in seconds from now")
     add("snapshots", cmd_snapshots, "list snapshots")
 
 

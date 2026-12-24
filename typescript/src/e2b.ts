@@ -896,7 +896,8 @@ export class Sandbox {
 function snapshots(client: () => ClientType, opts: SnapshotListOpts): SnapshotPaginator {
   return new SnapshotPaginator(async () => {
     const rows = await client().snapshots();
-    return rows.filter((s) => !opts.sandboxId || s.sourceSandboxId === opts.sandboxId).map(snapshotInfo);
+    // One with memory can't be given to Sandbox.create, which starts from files.
+    return rows.filter((s) => s.kind !== "memory" && (!opts.sandboxId || s.sourceSandboxId === opts.sandboxId)).map(snapshotInfo);
   }, opts.limit);
 }
 

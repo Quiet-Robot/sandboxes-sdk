@@ -95,6 +95,7 @@ and run the tests".
 | `snapshot_sandbox` / `rewind_sandbox` | Saves the sandbox's files, or puts them back as a snapshot had them |
 | `list_snapshots` / `delete_snapshot` | Lists your saved snapshots (they outlive their sandbox), or deletes one you no longer need |
 | `resize_sandbox` | More or fewer vCPUs or memory, running or paused: a copy at the new size replaces it |
+| `start_snapshot` | Up to 100 running copies from a snapshot saved with `memory` (memory, programs, files), also after the original is gone |
 | `clone_sandbox` | Up to 10 running copies of a sandbox as it is this instant (memory, programs, files), to try several approaches from the same state |
 | `pause_sandbox` / `resume_sandbox` | Freezes it (paused time isn't billed) and picks up again |
 | `sandbox_report` | What happened in a sandbox, from its audit log: approvals, hosts reached and blocked, files, timeline |

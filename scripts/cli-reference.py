@@ -22,7 +22,7 @@ GROUPS = [
     ("Files", ["cp", "cat", "put", "files", "file-link"]),
     ("Ports and links", ["ports", "expose", "link", "unexpose", "token", "editor"]),
     ("Agent Browser", ["browser-look", "browser-act", "logins", "proxies", "fill", "fill-card", "ask-help", "buy", "receipt", "budget", "identity", "captcha"]),
-    ("Snapshots and volumes", ["snapshot", "snapshots", "volumes"]),
+    ("Snapshots and volumes", ["snapshot", "snapshots", "start-snapshot", "volumes"]),
     ("Keys (secrets)", ["secrets", "secret-limits", "spend"]),
     ("Approvals", ["approvals"]),
     ("Channels", ["channels"]),

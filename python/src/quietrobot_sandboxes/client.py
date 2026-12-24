@@ -1381,6 +1381,31 @@ class Sandboxes:
     def delete_snapshot(self, snapshot_id: str) -> Json:
         return self.request("DELETE", f"/snapshots/{_q(snapshot_id)}")
 
+    def start_snapshot(
+        self,
+        snapshot_id: str,
+        count: Optional[int] = None,
+        *,
+        name: Optional[str] = None,
+        timeout_sec: Optional[int] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> Json:
+        """Starts up to 100 running sandboxes from a memory snapshot (sbx.snapshot(name, memory=True)).
+        Each carries on from the moment of the save, with its memory, running programs, env and files,
+        its own id and no ports. A few start at a time, so a large count can take minutes;
+        idempotency_key makes a retry safe. Copies are named <name>-1, <name>-2, ...
+        Returns {"sandboxes": [Sandbox, ...], "errors", "totalMs"}."""
+        r = self.request(
+            "POST",
+            f"/snapshots/{_q(snapshot_id)}/start",
+            {"count": count, "name": name, "timeoutSec": timeout_sec},
+            timeout=max(self.timeout, _BATCH_TIMEOUT),
+            idempotency_key=idempotency_key,
+        )
+        r["sandboxes"] = [Sandbox(self, s) for s in r.get("sandboxes") or []]
+        r.setdefault("errors", [])
+        return r
+
     def wallets(self) -> List[Json]:
         """The organization's wallets: name, address, rules. The private key never comes back."""
         return self.request("GET", "/wallets")["wallets"]
@@ -2696,9 +2721,12 @@ class Sandbox:
         body: Json = {"executionId": execution_id} if execution_id else {}
         return self._client.request("POST", f"/sandboxes/{_q(self.id)}/editor", body)
 
-    def snapshot(self, name: Optional[str] = None) -> Json:
-        """Saves a copy of the sandbox's home folder. Start new sandboxes from it with create(snapshot_id=...)."""
-        return self._client.request("POST", f"/sandboxes/{_q(self.id)}/snapshots", {"name": name})
+    def snapshot(self, name: Optional[str] = None, *, memory: Optional[bool] = None) -> Json:
+        """Saves a copy of the sandbox's home folder. Start new sandboxes from it with create(snapshot_id=...).
+        memory=True saves the running sandbox whole, its memory and programs too: start copies of it with
+        start_snapshot(id), within 7 days and also after this sandbox is gone. Not yet for sandboxes with
+        secrets, channels, wallets or volumes."""
+        return self._client.request("POST", f"/sandboxes/{_q(self.id)}/snapshots", {"name": name, "memory": memory})
 
     def executions(self) -> List[Json]:
         return self._client.request("GET", f"/sandboxes/{_q(self.id)}/executions")["executions"]

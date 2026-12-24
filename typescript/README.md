@@ -331,6 +331,9 @@ if (job) {
   `qr.supportRequest(id)` (with the conversation), `qr.replyToSupport(id, message)`.
 - Live clones: `await sbx.clone({ count: 3 })` starts running copies with
   memory and programs as they are this instant; the original keeps running.
+- Memory snapshots: `await sbx.snapshot("ready", { memory: true })` saves a running
+  sandbox whole, and `await qr.startSnapshot(snap.id, { count: 20 })` starts running
+  copies of it any time in the next 7 days, also after the original is gone.
 - Flow triggers: `qr.flows.triggers(id)`, `qr.flows.addTrigger(id, { kind:
   "schedule", schedule: { every: "day", hour: 9 } })` (or `"webhook"`,
   `"github"`), `updateTrigger`, `deleteTrigger`. Needs Pay as you go with a card.

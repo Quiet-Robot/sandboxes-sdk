@@ -37,7 +37,7 @@ const server = createServer((req, res) => {
       );
     if (req.method === "POST" && path === "/sandboxes/sbx_1/snapshots") return res.end(JSON.stringify(snap("snp_1", "sbx_1", body.name)));
     if (req.method === "GET" && path === "/snapshots")
-      return res.end(JSON.stringify({ snapshots: [snap("snp_1", "sbx_1", "one"), snap("snp_2", "sbx_2", null), snap("snp_3", "sbx_1", "three")] }));
+      return res.end(JSON.stringify({ snapshots: [{ ...snap("snp_0", "sbx_1", "with memory"), kind: "memory" }, snap("snp_1", "sbx_1", "one"), snap("snp_2", "sbx_2", null), snap("snp_3", "sbx_1", "three")] }));
     if (req.method === "DELETE" && path === "/snapshots/snp_1") return res.end(JSON.stringify(snap("snp_1", "sbx_1", "one")));
     if (req.method === "POST" && path === "/volumes") return res.end(JSON.stringify(vol));
     if (req.method === "GET" && path === "/volumes") return res.end(JSON.stringify({ volumes: [vol] }));

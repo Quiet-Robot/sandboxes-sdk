@@ -643,12 +643,12 @@ class Sandbox:
 
     def _list_snapshots_cls(cls, sandbox_id: Optional[str] = None, limit: Optional[int] = None, api_key: Optional[str] = None, domain: Optional[str] = None, **_: Any) -> SandboxPaginator:
         rows = connect_client(api_key, domain).snapshots()
-        return SandboxPaginator([_t.snapshot_info(s) for s in rows if not sandbox_id or s.get("sourceSandboxId") == sandbox_id], limit)
+        return SandboxPaginator([_t.snapshot_info(s) for s in rows if s.get("kind") != "memory" and (not sandbox_id or s.get("sourceSandboxId") == sandbox_id)], limit)
 
     def _list_snapshots_inst(self, limit: Optional[int] = None, **_: Any) -> SandboxPaginator:
         """This sandbox's snapshots."""
         rows = self.raw._client.snapshots()
-        return SandboxPaginator([_t.snapshot_info(s) for s in rows if s.get("sourceSandboxId") == self.sandbox_id], limit)
+        return SandboxPaginator([_t.snapshot_info(s) for s in rows if s.get("kind") != "memory" and s.get("sourceSandboxId") == self.sandbox_id], limit)
 
     list_snapshots = _either(_list_snapshots_cls, _list_snapshots_inst)
 

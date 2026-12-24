@@ -158,6 +158,8 @@ Other calls: `qr.get(id)` / `qr.connect(id)`, `qr.list(status, metadata=..., lim
 support requests (`qr.contact_support(message, topic=..., sandbox_id=...)`, `qr.support_requests()`,
 `qr.support_request(id)`, `qr.reply_to_support(id, message)`),
 `sbx.clone(count)` (running copies with memory and programs as they are this instant),
+memory snapshots (`sbx.snapshot("ready", memory=True)`, then `qr.start_snapshot(snap["id"], 20)` within 7 days, also after
+the original is gone),
 flow triggers (`qr.flows.triggers()`, `qr.flows.add_trigger(flow_id, "schedule", schedule={"every": "day", "hour": 9})`,
 `update_trigger()`, `delete_trigger()`), GitHub Actions runner pools (`qr.github_runners.create(token, repository="owner/name")`
 and `list`, `get`, `update`, `delete`, `rotate_secret`), `qr.snapshots()`, `qr.reservations()`, secrets

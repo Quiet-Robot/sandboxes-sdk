@@ -243,7 +243,8 @@ export const quietrobot = defineProvider<Sandbox, QuietRobotConfig>({
         snapshotOf(await client(config).request<SnapshotInfo>("POST", `/sandboxes/${encodeURIComponent(id)}/snapshots`, { name: options?.name })),
       list: async (config, options) => {
         const of = options?.instanceId ?? options?.sandboxId;
-        const rows = (await client(config).snapshots()).filter((s) => !of || s.sourceSandboxId === of);
+        // One saved with its memory can't be created from, only started (client.startSnapshot), so it isn't listed here.
+        const rows = (await client(config).snapshots()).filter((s) => s.kind !== "memory" && (!of || s.sourceSandboxId === of));
         return (options?.limit ? rows.slice(0, options.limit) : rows).map(snapshotOf);
       },
       delete: async (config, id) => {

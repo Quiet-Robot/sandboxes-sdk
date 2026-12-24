@@ -19,6 +19,7 @@ function fake() {
     if (p.startsWith("/github-runners")) return json({ id: "ghr_1", webhookSecret: "w" });
     if (p === "/policy") return json({ defaults: { egressMode: "open" }, approvalRules: [] });
     if (p === "/outbound-check") return json({ url: null });
+    if (p === "/snapshots/snp_1/start") return json({ sandboxes: [{ id: "sbx_c1", status: "running" }], totalMs: 40 });
     if (p.endsWith("/clone")) return json({ sandboxes: [{ id: "sbx_c1", status: "running" }], freezeMs: 40 });
     if (p.startsWith("/sandboxes/")) return json({ id: "sbx_1", status: "running" });
     return json({ id: "x", deleted: true });
@@ -91,4 +92,19 @@ test("policy, outbound check and clone", async () => {
   assert.equal(r.freezeMs, 40);
   const clone = calls.find((c) => c.path.endsWith("/clone"));
   assert.deepEqual(clone.body, { count: 2, name: "try" });
+});
+
+test("a snapshot with memory, and copies started from it", async () => {
+  const { calls, client } = fake();
+  const s = await client.get("sbx_1");
+  await s.snapshot("ready");
+  await s.snapshot("ready", { memory: true });
+  const r = await client.startSnapshot("snp_1", { count: 3, name: "try", idempotencyKey: "k1" });
+  assert.equal(r.sandboxes[0].id, "sbx_c1");
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(calls.slice(1).map((c) => [c.path, c.body]), [
+    ["/sandboxes/sbx_1/snapshots", { name: "ready" }],
+    ["/sandboxes/sbx_1/snapshots", { name: "ready", memory: true }],
+    ["/snapshots/snp_1/start", { count: 3, name: "try" }],
+  ]);
 });

@@ -175,6 +175,37 @@ async function untrackDestroyedSandboxes(ctx: McpToolContext, ids: string[]) {
   }
 }
 
+const copyTimeoutSec = z
+  .number()
+  .int()
+  .refine((n) => n === 0 || n >= 10, "0, or at least 10")
+  .optional()
+  .describe("Each copy's time limit from now, in seconds; 0 is no time limit (plans with a card)");
+
+function registerStartSnapshotTool(ctx: McpToolContext) {
+  const { server, qr } = ctx;
+  server.registerTool(
+    "start_snapshot",
+    {
+      title: "Start copies of a memory snapshot",
+      description:
+        "Starts up to 100 running sandboxes from a snapshot saved with memory (snapshot_sandbox with memory true). Each carries on from the moment of the save, with its memory, running programs, env and files, its own id and no open ports. Works after the original sandbox is gone. Each copy is billed as a sandbox, so start only as many as the task needs.",
+      inputSchema: {
+        snapshotId: z.string(),
+        count: z.number().int().min(1).max(100).optional().describe("How many copies (default 1)"),
+        name: z.string().optional().describe("Copies are named <name>-1, <name>-2, ..."),
+        timeoutSec: copyTimeoutSec,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    },
+    async (a) => {
+      const r = await qr().startSnapshot(a.snapshotId, { count: a.count, name: a.name, timeoutSec: a.timeoutSec });
+      trackSandboxes(ctx, r.sandboxes);
+      return json({ snapshotId: a.snapshotId, ids: r.sandboxes.map((c) => c.id), errors: r.errors, totalMs: r.totalMs });
+    },
+  );
+}
+
 function registerCloneSandboxTool(ctx: McpToolContext) {
   const { server, load, sandbox, sid } = ctx;
   server.registerTool(
@@ -187,12 +218,7 @@ function registerCloneSandboxTool(ctx: McpToolContext) {
         sandboxId: sid,
         count: z.number().int().min(1).max(10).optional().describe("How many copies (default 1)"),
         name: z.string().optional().describe("Copies are named <name>-1, <name>-2, ..."),
-        timeoutSec: z
-          .number()
-          .int()
-          .refine((n) => n === 0 || n >= 10, "0, or at least 10")
-          .optional()
-          .describe("Each copy's time limit from now, in seconds; 0 is no time limit (plans with a card)"),
+        timeoutSec: copyTimeoutSec,
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
@@ -538,13 +564,14 @@ function registerWorkspaceTools(ctx: McpToolContext) {
 
   server.registerTool(
     "snapshot_sandbox",
-    { title: "Save a snapshot", description: "Saves a copy of the sandbox's files. Start new sandboxes from it, or rewind to it.", inputSchema: { sandboxId: sid, name: z.string().optional() }, annotations: { readOnlyHint: false, destructiveHint: false } },
-    async (a) => json(await (await sandbox(a.sandboxId)).snapshot(a.name)),
+    { title: "Save a snapshot", description: "Saves a copy of the sandbox's files. Start new sandboxes from it, or rewind to it. With memory true, saves its memory and running programs too: start running copies of that with start_snapshot.", inputSchema: { sandboxId: sid, name: z.string().optional(), memory: z.boolean().optional() }, annotations: { readOnlyHint: false, destructiveHint: false } },
+    async (a) => json(await (await sandbox(a.sandboxId)).snapshot(a.name, a.memory ? { memory: true } : {})),
   );
 }
 
 export function registerSandboxCoreTools(ctx: McpToolContext) {
   registerCloneSandboxTool(ctx);
+  registerStartSnapshotTool(ctx);
   registerSandboxInspectionTools(ctx);
   registerCreateAndListTools(ctx);
   registerCreateSandboxesTool(ctx);

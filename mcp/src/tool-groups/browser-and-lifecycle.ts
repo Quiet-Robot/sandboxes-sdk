@@ -351,7 +351,7 @@ function registerSnapshotTools(ctx: McpToolContext) {
       const rows = a.sandboxId ? all.filter((x) => x.sourceSandboxId === a.sandboxId) : all;
       const limit = a.limit ?? 20;
       return json({
-        snapshots: rows.slice(0, limit).map((x) => ({ id: x.id, name: x.name, status: x.status, sizeBytes: x.sizeBytes, sourceSandboxId: x.sourceSandboxId, createdAt: x.createdAt })),
+        snapshots: rows.slice(0, limit).map((x) => ({ id: x.id, name: x.name, kind: x.kind, status: x.status, sizeBytes: x.sizeBytes, sourceSandboxId: x.sourceSandboxId, createdAt: x.createdAt, expiresAt: x.expiresAt ?? undefined })),
         shown: Math.min(limit, rows.length),
         total: rows.length,
         note: rows.length > limit ? `${rows.length - limit} more; raise limit to see them` : undefined,

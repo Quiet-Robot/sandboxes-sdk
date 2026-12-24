@@ -106,6 +106,20 @@ def test_policy_outbound_audit_clone() -> None:
     ]
 
 
+def test_memory_snapshot() -> None:
+    qr, calls = client()
+    sbx = Sandbox(qr, {"id": "sbx_1", "status": "running"})
+    sbx.snapshot("ready")
+    sbx.snapshot("ready", memory=True)
+    r = qr.start_snapshot("snp_1", 3, name="try")
+    assert r["errors"] == [] and isinstance(r["sandboxes"], list)
+    assert calls == [
+        ("POST", "/sandboxes/sbx_1/snapshots", {"name": "ready"}),
+        ("POST", "/sandboxes/sbx_1/snapshots", {"name": "ready", "memory": True}),
+        ("POST", "/snapshots/snp_1/start", {"count": 3, "name": "try"}),
+    ]
+
+
 def test_browser_logins() -> None:
     qr, calls = client()
     qr.request = lambda m, p, b=None, **_: (calls.append((m, p, {k: v for k, v in (b or {}).items() if v is not None})), {"logins": [], "id": "sbx_1", "status": "running"})[1]  # type: ignore[method-assign]
