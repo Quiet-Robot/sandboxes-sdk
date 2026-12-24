@@ -4,6 +4,11 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+### Four templates archived
+- `fullstack-js`, `rust`, `agent-frameworks` and `documents` are no longer offered. Starting one, or building on
+  `quietrobot/<one of them>`, answers with an error that names what to use instead: `coding-agent` for `rust`, `base` for
+  the other three. They are gone from the `OfficialTemplate` type, from `list_templates` and from the n8n node.
+
 ## 0.9.0
 
 A minor release, because `destroy()` can now refuse a sandbox whose volumes can't be saved, and the E2B layers' git calls changed two behaviors. Each is marked **Changed** below. Everything else is additive or fixes a wrong answer.

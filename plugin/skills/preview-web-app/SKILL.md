@@ -13,9 +13,9 @@ network rules and approvals.
 
 ## Steps
 
-1. **Start a sandbox** with a template that fits: `fullstack-js` for Node and
-   most front ends, `base` for Python, `go` or `rust` for those, `postgres`
-   when the app needs a database. Allow only the package registries and git
+1. **Start a sandbox** with a template that fits: `base` for Node.js and
+   Python (add pnpm or Bun with `npm install -g pnpm bun`), `coding-agent` when
+   something has to compile, `postgres` when the app needs a database. Allow only the package registries and git
    hosts the install needs.
 2. **Get the app in**: clone it, write its files, or scaffold it in place.
 3. **Install dependencies** (in the background if they're slow).

@@ -21,7 +21,8 @@ CI pins.
 
 ## 2. Start the right sandbox
 
-- Template: `fullstack-js` for Node, `go`, `rust`, `postgres` when the tests
+- Template: `base` for Node.js and Python, `coding-agent` when
+  something has to compile (for Rust, see below), `postgres` when the tests
   need a database, `browser` for Playwright or Cypress suites, otherwise
   `base`. Check `list_templates` if unsure.
 - Egress: `allowlist` with only what the install needs. Common sets:
@@ -29,7 +30,11 @@ CI pins.
   - npm: `registry.npmjs.org`
   - Python: `pypi.org`, `files.pythonhosted.org`
   - Go: `proxy.golang.org`, `sum.golang.org`
-  - Rust: `crates.io`, `index.crates.io`, `static.crates.io`
+  - Rust: `sh.rustup.rs`, `static.rust-lang.org`, `crates.io`, `index.crates.io`,
+    `static.crates.io`
+- Rust: install it with
+  `curl -fsSL https://sh.rustup.rs | sh -s -- -y && mkdir -p ~/.local/bin && ln -sf ~/.cargo/bin/* ~/.local/bin/`
+  (the links put `cargo` on the PATH every command gets).
 - Size: 2 vCPUs and 4096 MB is a good start for builds; ask for more only if
   the build runs out of memory.
 

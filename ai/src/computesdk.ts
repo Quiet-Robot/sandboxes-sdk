@@ -42,9 +42,15 @@ const client = (c: QuietRobotConfig) => {
  * every provider alike) is left to `create.template`, which is also where a template you built goes.
  */
 const OURS: ReadonlySet<unknown> = new Set<OfficialTemplate | "docker">([
-  "base", "minimal", "code-interpreter", "browser", "desktop", "coding-agent", "fullstack-js", "rust", "postgres",
-  "github-runner", "agent-frameworks", "documents", "browser-agent", "ubuntu", "docker",
+  "base", "minimal", "code-interpreter", "browser", "desktop", "coding-agent", "postgres",
+  "github-runner", "browser-agent", "ubuntu", "docker",
 ]);
+
+/**
+ * Templates of ours archived on 2026-12-24. One is still sent, so the API answers with what to use
+ * instead (`template_archived`) and a create never starts another template without saying so.
+ */
+const ARCHIVED: ReadonlySet<unknown> = new Set(["fullstack-js", "rust", "agent-frameworks", "documents"]);
 
 /**
  * Images we have as a template, by their name on Docker Hub. `image` is used only when it names one of
@@ -155,7 +161,7 @@ export const quietrobot = defineProvider<Sandbox, QuietRobotConfig>({
           name: o.name,
           timeoutSec: o.timeout ? Math.max(10, Math.round(o.timeout / 1000)) : config.create?.timeoutSec,
           snapshotId: o.snapshotId ?? config.create?.snapshotId,
-          template: OURS.has(o.templateId) ? o.templateId : (IMAGES.get(o.image) ?? config.create?.template),
+          template: OURS.has(o.templateId) || ARCHIVED.has(o.templateId) ? o.templateId : (IMAGES.get(o.image) ?? config.create?.template),
           env: { ...config.create?.env, ...o.envs },
           metadata: { ...config.create?.metadata, ...o.metadata },
           cpuClass: o.cpuClass ?? config.create?.cpuClass,

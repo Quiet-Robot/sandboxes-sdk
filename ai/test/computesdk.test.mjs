@@ -80,6 +80,7 @@ test("the provider's defaults reach a create, and the create's own options win",
 test("a templateId that names one of our templates is used; any other is left to the provider's own", async () => {
   assert.equal((await created({}, { templateId: "docker" })).template, "docker");
   assert.equal((await created({}, { templateId: "ubuntu" })).template, "ubuntu");
+  assert.equal((await created({}, { templateId: "rust" })).template, "rust", "an archived one is sent, so the API can say what to use instead");
   assert.equal((await created({}, { templateId: "node-20" })).template, undefined);
   assert.equal((await created({ create: { template: "my-own" } }, { templateId: "node-20" })).template, "my-own");
   assert.equal((await created({ create: { template: "my-own" } }, { templateId: "base" })).template, "base");

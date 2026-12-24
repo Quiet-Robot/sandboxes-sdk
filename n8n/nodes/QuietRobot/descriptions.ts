@@ -49,16 +49,8 @@ const OFFICIAL_TEMPLATES = [
 	},
 	{ name: 'Coding Agent', value: 'coding-agent' },
 	{ name: 'Desktop', value: 'desktop' },
-	{
-		name: 'Documents',
-		value: 'documents',
-		description: 'LibreOffice, pandoc, OCR and file conversion tools',
-	},
-	{ name: 'Full-Stack JavaScript', value: 'fullstack-js' },
-	{ name: 'Go', value: 'go' },
 	{ name: 'Minimal', value: 'minimal' },
 	{ name: 'Postgres', value: 'postgres' },
-	{ name: 'Rust', value: 'rust' },
 ];
 
 /* -------------------------------------------------------------------------- */

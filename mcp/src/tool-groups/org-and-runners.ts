@@ -15,7 +15,7 @@ function registerTemplateAndWalletTools(ctx: McpToolContext) {
     "list_templates",
     {
       title: "List templates",
-      description: "Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, fullstack-js, rust, postgres, github-runner, github-runner-slim, github-runner-full, agent-frameworks, documents, browser-agent, docker, ubuntu, base, minimal) and the organization's own. Pass a name as create_sandbox's template.",
+      description: "Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, postgres, github-runner, github-runner-slim, github-runner-full, browser-agent, docker, ubuntu, base, minimal) and the organization's own. Pass a name as create_sandbox's template.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },

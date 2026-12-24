@@ -343,12 +343,11 @@ if (job) {
 - Recipes carry `links` (`open`, `simulate`, `run`): pages to hand a person
   that open the recipe in their Playground.
 - Templates: start from one of ours with `template: "code-interpreter"` (or
-  `browser`, `desktop`, `coding-agent`, `fullstack-js`, `rust`,
-  `postgres`, `github-runner`, `agent-frameworks`, `documents`,
+  `browser`, `desktop`, `coding-agent`, `postgres`, `github-runner`,
   `browser-agent`, `ubuntu`), or build your own
   from a Dockerfile. `ubuntu` is Ubuntu 24.04 LTS with what `base` has
-  (`ubuntu:24.04` also works); the rest are Debian. `go`, `mcp-toolbox` and `reverse-engineering` are archived
-  (December 2026) and answer with an error that names what to use instead. Build your own:
+  (`ubuntu:24.04` also works); the rest are Debian. `go`, `mcp-toolbox`, `reverse-engineering`,
+  `fullstack-js`, `rust`, `agent-frameworks` and `documents` are archived (December 2026) and answer with an error that names what to use instead. Build your own:
   `await qr.createTemplate({ name: "my-agent", dockerfile })` waits for the
   build, on one of ours or any public Linux image (`FROM node:24`).
   `files: "./app"` is the folder `COPY` takes from (Node.js 20.16 or later),

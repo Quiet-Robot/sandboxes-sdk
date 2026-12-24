@@ -48,10 +48,11 @@ The home folder is `/home/sandbox`; relative paths are inside it.
 
 Call `list_templates` (or `qr templates`) when unsure. Ours: `base` (default),
 `minimal`, `code-interpreter` (Python data stack), `browser` (Chromium and
-Playwright), `desktop` (a graphical desktop), `coding-agent`, `fullstack-js`,
-`rust`, `postgres`, `github-runner`, `agent-frameworks`, `documents`,
+Playwright), `desktop` (a graphical desktop), `coding-agent`,
+`postgres`, `github-runner`,
 `browser-agent`, and `ubuntu` (Ubuntu 24.04 LTS, like `base`; `ubuntu:24.04` also
-works). The rest are Debian. `go`, `mcp-toolbox` and `reverse-engineering` are
+works). The rest are Debian. `go`, `mcp-toolbox`, `reverse-engineering`,
+`fullstack-js`, `rust`, `agent-frameworks` and `documents` are
 archived: asking for one returns an error that names what to use instead. The organization may have its own templates too;
 `build_template` makes one from a Dockerfile and `check_template` says when it is ready.
 Starting from the right template beats installing everything yourself.

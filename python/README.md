@@ -192,10 +192,9 @@ if job:
 hands each one to one caller. Messages are any JSON up to 64 KB, kept 7 days.
 
 Templates: `qr.create(template="code-interpreter")` (or `browser`, `desktop`,
-`coding-agent`, `fullstack-js`, `rust`, `postgres`, `github-runner`,
-`agent-frameworks`, `documents`, `browser-agent`, `ubuntu`) starts from one of ours. `ubuntu` is Ubuntu
-24.04 LTS with what `base` has (`ubuntu:24.04` also works); the rest are Debian. `go`, `mcp-toolbox` and `reverse-engineering` are
-archived (December 2026) and answer with an error that names what to use instead. `qr.create_template("my-agent", dockerfile)` builds your own and waits
+`coding-agent`, `postgres`, `github-runner`, `browser-agent`, `ubuntu`) starts from one of ours. `ubuntu` is Ubuntu
+24.04 LTS with what `base` has (`ubuntu:24.04` also works); the rest are Debian. `go`, `mcp-toolbox`, `reverse-engineering`,
+`fullstack-js`, `rust`, `agent-frameworks` and `documents` are archived (December 2026) and answer with an error that names what to use instead. `qr.create_template("my-agent", dockerfile)` builds your own and waits
 for it, on one of ours or any public Linux image (`FROM node:24`). `files="./app"` is the folder `COPY` takes from,
 `start={"cmd": "npm start", "port": 3000}` is what every new sandbox runs, and `cpus` and `memory_mb` are the size of a
 sandbox that names none; also `qr.templates()`, `qr.template()`, `qr.rebuild_template()`,
