@@ -4,6 +4,16 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+## 0.9.0
+
+A minor release, because `destroy()` can now refuse a sandbox whose volumes can't be saved, and the E2B layers' git calls changed two behaviors. Each is marked **Changed** below. Everything else is additive or fixes a wrong answer.
+
+### Volumes
+- **Changed:** `destroy()` saves a sandbox's volumes first, and is refused when they can't be saved (`files_unreadable`,
+  `volume_save_failed`), where it used to lose the changes. `discardVolumeChanges` (`discard_volume_changes`,
+  `qr rm --discard-volume-changes`, and on the MCP tool `destroy_sandbox`) destroys it either way. Cleanup code that
+  ignores errors, Python's `with` included, leaves a refused sandbox running until its time limit, where it is paused.
+
 ### Examples
 - `examples/ten-coding-agents` sets up one sandbox with T3 Code, Claude Code and Codex, forks it for up to ten agents,
   and opens each one through your tailnet or a private link.
@@ -60,12 +70,6 @@ A minor release, because the E2B layers changed three behaviors and the first Py
   `upload_url` / `uploadUrl`).
 - `files.link(path)`, `qr file-link` and the MCP tool `share_file` make a link that downloads or uploads one file
   without a key. Making one needs a card on file.
-
-### Volumes
-- `destroy()` saves a sandbox's volumes first, and is refused when they can't be saved (`files_unreadable`,
-  `volume_save_failed`), where it used to lose the changes. `discardVolumeChanges` (`discard_volume_changes`,
-  `qr rm --discard-volume-changes`, and on the MCP tool `destroy_sandbox`) destroys it either way. Cleanup code that
-  ignores errors, Python's `with` included, leaves a refused sandbox running until its time limit, where it is paused.
 
 ### Python
 - `AsyncSandboxes` has the calls of `Sandboxes` to await.
