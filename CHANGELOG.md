@@ -9,6 +9,8 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 - The GitHub Action's agent example commits a starting point first. The sandbox's copy has no `.git`, so `git diff` failed.
 - `examples/ten-coding-agents` uses the Claude Code, Codex and T3 Code of the `coding-agent` template when it has them, and
   installs only what is missing.
+- The `coding-agent` template has Claude Code, Codex and T3 Code preinstalled. They use the API keys you pass as secrets with
+  nothing to set. `qr-agents install claude` still works; `qr-agents update claude codex` gets the newest versions.
 
 ## 0.9.0
 
