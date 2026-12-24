@@ -16,9 +16,10 @@ const ANSWERS = [
   [/./, { id: "sbx_new", status: "running", durable: true }],
 ];
 
-async function connect() {
+async function connect({ failing } = {}) {
   const fetch = async (url) => {
     const { pathname } = new URL(url);
+    if (failing?.test(pathname)) return new Response(JSON.stringify({ error: { code: "not_found", message: "No such file" } }), { status: 404 });
     const [, body] = ANSWERS.find(([path]) => path.test(pathname));
     return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
   };
@@ -41,6 +42,12 @@ test("run_code names the sandbox it started, once", async () => {
 test("write_file names the sandbox it started, and stays quiet when given one", async () => {
   assert.match((await (await connect())("write_file", { path: "a.txt", content: "hello" })).join("\n"), /sbx_new/);
   assert.doesNotMatch((await (await connect())("write_file", { sandboxId: "sbx_new", path: "a.txt", content: "hello" })).join("\n"), /Started a new sandbox/);
+});
+
+test("a call that fails after starting a sandbox still names it", async () => {
+  const [error, started] = await (await connect({ failing: /\/files$/ }))("read_file", { path: "missing.txt" });
+  assert.match(error, /not_found/);
+  assert.match(started, /Started a new sandbox for this call: sbx_new\./);
 });
 
 test("github_runners_report leaves out each job's steps", async () => {
