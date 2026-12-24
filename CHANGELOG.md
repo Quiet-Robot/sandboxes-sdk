@@ -4,6 +4,10 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+### Examples
+- `examples/ten-coding-agents` sets up one sandbox with T3 Code, Claude Code and Codex, forks it for up to ten agents,
+  and opens each one through your tailnet or a private link.
+
 ### Templates
 - `Template` in the E2B layers builds a template from Python or TypeScript, as in E2B: `Template.build`,
   `buildInBackground` (`build_in_background`), copied files, a start command and a ready check.

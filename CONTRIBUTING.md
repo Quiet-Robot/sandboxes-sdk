@@ -26,6 +26,8 @@ sh -n install/install.sh
 bash -n action/run.sh
 python3 scripts/cli-reference.py > /dev/null
 python3 -m unittest discover -s examples/cross-chain-arb-scanner -p "test_chain.py" -v
+PYTHONPATH=python/src python3 -m unittest discover -s examples/ten-coding-agents -p "test_ten_agents.py" -v
+for f in examples/ten-coding-agents/*.sh; do bash -n "$f"; done
 ```
 
 When you touch `python/`, `langgraph/`, or `managed-agents/`, install `build`,
