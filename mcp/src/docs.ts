@@ -238,6 +238,16 @@ export const INTENTS: Intent[] = [
     docs: [D("sandboxes/errors")],
   },
   {
+    id: "logs",
+    title: "Find why something failed in the logs",
+    words: ["logs", "log", "search logs", "why did it fail", "failed", "trace", "timeline", "exit code", "what happened", "debug", "output", "opentelemetry"],
+    tools: ["search_logs", "get_trace", "get_command"],
+    steps: ["search_logs with failed: true lists what went wrong, with the end of each command's output.", "get_trace lays out the sandbox or run it happened in, in time order. get_command has a command's whole output."],
+    example: { tool: "search_logs", arguments: { failed: true } },
+    cli: "qr search-logs --failed",
+    docs: [D("sandboxes/logs")],
+  },
+  {
     id: "get-help",
     title: "Ask a person at Quiet Robot",
     words: ["support", "help", "contact", "human", "bug report", "billing problem", "talk to someone", "issue with account"],

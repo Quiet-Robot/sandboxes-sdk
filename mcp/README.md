@@ -99,6 +99,8 @@ and run the tests".
 | `clone_sandbox` | Up to 10 running copies of a sandbox as it is this instant (memory, programs, files), to try several approaches from the same state |
 | `pause_sandbox` / `resume_sandbox` | Freezes it (paused time isn't billed) and picks up again |
 | `sandbox_report` | What happened in a sandbox, from its audit log: approvals, hosts reached and blocked, files, timeline |
+| `search_logs` | Searches what happened in every sandbox: words in a command or its output, one sandbox, a time, or only what failed. Secrets we recognize are hidden |
+| `get_trace` | One sandbox or Playground run laid out in time: its commands, how long each took, which failed, and blocked connections |
 | `storage_report` | What the organization stores, item by item with size and monthly cost, plus this month's storage bill |
 | `get_policy` | The organization's rules, read-only: defaults for new sandboxes, approval rules, Undo checkpoints, the outbound check |
 | `github_runners_report` | GitHub Actions jobs on Sandboxes: connections, 30-day jobs, minutes, cost, GitHub-hosted price for the same jobs and the saving, and the latest jobs |

@@ -157,6 +157,50 @@ def cmd_audit(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def _log_line(e: Dict[str, Any]) -> str:
+    c = e.get("command")
+    where = e["sandbox"].get("name") or e["sandbox"]["id"]
+    line = f"{e['at'][:19]}Z  {where:<20} {'FAILED ' if e['failed'] else ''}"
+    if not c:
+        return line + e["text"]
+    said = "\n".join(x.rstrip("\n") for x in (c["stdout"], c["stderr"]) if x)
+    ended = "timed out" if c["timedOut"] else f"exit {c['exitCode']}"
+    return "\n".join([f"{line}{c['cmd']}  ({ended}, {c['executionId']})", *(f"    {x}" for x in said.splitlines())])
+
+
+def cmd_search_logs(qr: Sandboxes, a: argparse.Namespace) -> int:
+    r = qr.search_logs(
+        " ".join(a.words) or None, sandbox_id=a.sandbox, kind=a.kind, failed=a.failed, from_time=a.from_time, to_time=a.to_time,
+        before=a.before, limit=a.limit, output_chars=a.output,
+    )
+    text = "\n".join(_log_line(e) for e in r["entries"]) or f"Nothing found since {r['from']}. --from looks further back."
+    if r["next"]:
+        text += f"\nolder: --before {r['next']}"
+    _print(a, r, text)
+    return 0
+
+
+def _seconds(start: str, end: Optional[str]) -> str:
+    from datetime import datetime
+
+    if not end:
+        return "running"
+    t0, t1 = (datetime.fromisoformat(t.replace("Z", "+00:00")) for t in (start, end))
+    return f"{(t1 - t0).total_seconds():.1f} s"
+
+
+def cmd_trace(qr: Sandboxes, a: argparse.Namespace) -> int:
+    t = qr.trace(a.id)
+    rows = [
+        (s["startedAt"], f"{s['startedAt'][11:19]}  {_seconds(s['startedAt'], s['endedAt']):>10}  {'FAILED' if s['failed'] else 'ok':<6}  "
+         f"{'  ' if s['parentId'] else ''}{(s.get('cmd') or s['name']).splitlines()[0]}")
+        for s in t["spans"]
+    ] + [(e["at"], f"{e['at'][11:19]}  {'':>10}  {'FAILED' if e['failed'] else '':<6}  {e['text']}") for e in t["events"]]
+    head = f"{t['name']} ({t['id']}), started {t['startedAt'][:19]}Z" + (", the oldest are left out" if t["cut"] else "")
+    _print(a, t, "\n".join([head, *(line for _, line in sorted(rows, key=lambda r: r[0]))]))
+    return 0
+
+
 def cmd_usage(qr: Sandboxes, a: argparse.Namespace) -> int:
     _print(a, qr.usage(a.days))
     return 0
@@ -351,6 +395,17 @@ def add_governance_and_wallet_parsers(sub: Any, add: Any, common: argparse.Argum
 
 
 def add_org_and_template_parsers(add: Any) -> None:
+    sl = add("search-logs", cmd_search_logs, "search what happened in every sandbox: commands, their output, connections and errors")
+    sl.add_argument("words", nargs="*", help="words in a command, its output or a host; leave out for everything")
+    sl.add_argument("--sandbox", metavar="ID", help="only this sandbox, by id or name")
+    sl.add_argument("--failed", action="store_true", help="only what failed")
+    sl.add_argument("--kind", choices=["activity", "commands", "network", "all"], help="default activity: all but allowed connections")
+    sl.add_argument("--from", dest="from_time", metavar="TIME", help="such as 2027-01-15T09:00:00Z (default: the last 24 hours)")
+    sl.add_argument("--to", dest="to_time", metavar="TIME", help="up to this time")
+    sl.add_argument("--limit", type=int, help="1 to 200 entries, default 50")
+    sl.add_argument("--before", type=int, metavar="N", help="older entries: the number the last answer ended with")
+    sl.add_argument("--output", type=int, metavar="CHARS", help="how much of each command's output, up to 16000 characters (default 2000)")
+    add("trace", cmd_trace, "one sandbox or Playground run laid out in time: its commands, how long each took and what failed").add_argument("id", help="a sandbox's id or name, or run_...")
     au = add("audit", cmd_audit, "show the audit log (for one sandbox, or the organization)")
     au.add_argument("id", nargs="?")
     au.add_argument("--limit", type=int)

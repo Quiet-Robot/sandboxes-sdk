@@ -1837,6 +1837,49 @@ class Sandboxes:
     def redeliver_webhook(self, webhook_id: str, delivery_id: str) -> Json:
         return self.request("POST", f"/webhooks/{_q(webhook_id)}/deliveries/{_q(delivery_id)}/redeliver")
 
+    # -- logs ------------------------------------------------------------
+
+    def search_logs(
+        self,
+        q: Optional[str] = None,
+        *,
+        sandbox_id: Optional[str] = None,
+        kind: Optional[str] = None,
+        failed: bool = False,
+        from_time: Any = None,
+        to_time: Any = None,
+        before: Optional[int] = None,
+        limit: Optional[int] = None,
+        output_chars: Optional[int] = None,
+    ) -> Json:
+        """What happened in your sandboxes, newest first: {"entries", "next", "from"}.
+        q is words in a command, what it printed, or a host it connected to. kind
+        is activity (the default), commands, network or all. The last 24 hours
+        unless from_time says otherwise. Pass "next" back as before for older
+        entries; it is None when there are none. Secrets we recognize are hidden."""
+        params = {
+            "q": q, "sandboxId": sandbox_id, "kind": kind, "failed": "true" if failed else None, "from": _iso(from_time),
+            "to": _iso(to_time), "before": before, "limit": limit, "outputChars": output_chars,
+        }
+        sent = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
+        return self.request("GET", f"/logs{'?' + sent if sent else ''}")
+
+    def trace(self, ref: str) -> Json:
+        """One sandbox (id or name) or one Playground run (run_...) laid out in
+        time: {"spans", "events", ...}, its commands, their results and what went wrong."""
+        return self.request("GET", f"/traces/{_q(ref)}")
+
+    # -- OpenTelemetry ---------------------------------------------------
+
+    def telemetry_export(self) -> Json:
+        """Where sandbox activity is sent ({"export": {...} or None, "usage": {...}}).
+        An owner or admin sets the address in the dashboard, under OpenTelemetry."""
+        return self.request("GET", "/telemetry-export")
+
+    def test_telemetry_export(self) -> Json:
+        """Sends one test record of each signal that is on, and says what your tool answered to each."""
+        return self.request("POST", "/telemetry-export/test")
+
     # -- approvals -------------------------------------------------------
 
     def _settle(

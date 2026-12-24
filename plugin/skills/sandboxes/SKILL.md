@@ -40,6 +40,7 @@ commands wait for a person to approve them.
 | Save a point to go back to | `snapshot_sandbox`, later `rewind_sandbox` | `qr snapshot <id>`, `qr rewind <id>` |
 | Stop paying while you wait | `pause_sandbox`, `resume_sandbox` | `qr pause <id>`, `qr resume <id>` |
 | What happened | `sandbox_report` | `qr report <id>` |
+| Why something failed | `search_logs`, then `get_trace` | `qr search-logs --failed`, `qr trace <id>` |
 | Done | `destroy_sandbox` | `qr rm <id>` |
 
 The home folder is `/home/sandbox`; relative paths are inside it.

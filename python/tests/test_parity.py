@@ -5,6 +5,7 @@ goes to the API route the OpenAPI spec names, with only the fields given.
     pip install -e python pytest && pytest python/tests
 """
 
+from datetime import datetime, timezone
 from typing import Any, List, Tuple
 
 from quietrobot_sandboxes import Sandboxes
@@ -304,3 +305,15 @@ def test_browser_look_and_act() -> None:
     assert calls[-1] == ("POST", "/sandboxes/sbx_1/browser-look", {"maxChars": 500})
     sbx.browser_act("click", id=12)
     assert calls[-1] == ("POST", "/sandboxes/sbx_1/browser-act", {"action": "click", "id": 12})
+
+
+def test_logs() -> None:
+    qr, calls = client()
+    qr.search_logs()
+    qr.search_logs("not found", sandbox_id="sbx_1", failed=True, from_time=datetime(2027, 1, 15, 9, tzinfo=timezone.utc), before=7, output_chars=0)
+    qr.trace("my box")
+    assert [c[1] for c in calls] == [
+        "/logs",
+        "/logs?q=not+found&sandboxId=sbx_1&failed=true&from=2027-01-15T09%3A00%3A00%2B00%3A00&before=7&outputChars=0",
+        "/traces/my%20box",
+    ]

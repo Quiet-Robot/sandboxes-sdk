@@ -31,7 +31,7 @@ GROUPS = [
     ("Flows and runs", ["flows", "agents", "recipes", "graph"]),
     ("Templates", ["templates", "template-build", "template", "template-rm"]),
     ("Spending", ["spend-cap"]),
-    ("Looking around", ["docs", "metrics", "audit", "report", "usage", "ai-usage", "policy"]),
+    ("Looking around", ["docs", "metrics", "search-logs", "trace", "audit", "report", "usage", "ai-usage", "policy"]),
     ("Support", ["support"]),
 ]
 

@@ -4,6 +4,16 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+### Logs and timelines
+- `qr.logs.search()` (`search_logs()`, `qr search-logs`) searches what happened in every sandbox: by words, sandbox,
+  time, or only what failed. `qr.logs.trace(id)` (`trace()`, `qr trace`) lays one sandbox or Playground run out in time.
+- MCP tools `search_logs` and `get_trace`, so an agent can find why something failed.
+- They work with a "Logs only" API key, which can do nothing else.
+
+### OpenTelemetry
+- `qr.telemetryExport.get()` and `.test()` (`telemetry_export()`, `test_telemetry_export()`) read and test the
+  OpenTelemetry address your sandbox activity is sent to.
+
 ### Four templates archived
 - `fullstack-js`, `rust`, `agent-frameworks` and `documents` are no longer offered. Starting one, or building on
   `quietrobot/<one of them>`, answers with an error that names what to use instead: `coding-agent` for `rust`, `base` for

@@ -682,6 +682,97 @@ export interface SandboxTokenInfo {
 
 const isoTime = (t: string | Date | null | undefined) => (t instanceof Date ? t.toISOString() : t);
 
+/** What logs.search() looks for. */
+export interface LogSearch {
+  /** One sandbox, by id or name. Every sandbox when left out. */
+  sandboxId?: string;
+  /** Words in a command, what it printed, or a host it connected to, matched as written in any case. */
+  q?: string;
+  /** "activity" (the default) is everything but allowed connections. */
+  kind?: "activity" | "commands" | "network" | "all";
+  /** Only what failed: commands that exited with an error, sandbox errors, blocked connections. */
+  failed?: boolean;
+  /** The last 24 hours when left out. */
+  from?: string | Date;
+  to?: string | Date;
+  /** The `next` of the answer before, for older entries. */
+  before?: number;
+  /** 1 to 200, 50 when left out. */
+  limit?: number;
+  /** How much of each command's output to answer with, 0 to 16000 characters, 2000 when left out. */
+  outputChars?: number;
+}
+
+/** One thing that happened in a sandbox. Secrets we recognize are hidden. */
+export interface LogEntry {
+  id: number;
+  at: string;
+  action: string;
+  text: string;
+  failed: boolean;
+  actor: string | null;
+  sandbox: { id: string; name: string | null };
+  /** On a command that ended. */
+  command?: {
+    executionId: string;
+    cmd: string;
+    exitCode: number | null;
+    timedOut: boolean;
+    durationMs: number | null;
+    stdout: string;
+    stderr: string;
+    outputCut: boolean;
+    outputDeletedAt: string | null;
+  };
+}
+
+/** One sandbox or Playground run laid out in time. */
+export interface Trace {
+  id: string;
+  kind: "sandbox" | "run";
+  name: string;
+  /** Its trace id in the OpenTelemetry tool you send to; null for a run, whose sandboxes are a trace each. */
+  traceId: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  spans: {
+    id: string;
+    parentId: string | null;
+    kind: "sandbox" | "step" | "command";
+    name: string;
+    cmd?: string;
+    sandboxId: string | null;
+    startedAt: string;
+    endedAt: string | null;
+    status: string;
+    failed: boolean;
+    exitCode?: number | null;
+    executionId?: string;
+  }[];
+  events: { at: string; action: string; text: string; failed: boolean; sandboxId: string }[];
+  /** True when the oldest commands or events were left out. */
+  cut: boolean;
+}
+
+/** Where the organization's sandbox activity is sent, and how much was sent this month. */
+export interface TelemetryExportStatus {
+  /** null when no address is set. Header values are never returned. */
+  export: {
+    endpoint: string;
+    headerNames: string[];
+    signals: ("traces" | "logs" | "metrics")[];
+    includeOutput: boolean;
+    enabled: boolean;
+    lastSentAt: string | null;
+    failingSince: string | null;
+    lastError: string | null;
+    refusedRecords: number;
+    createdAt: string;
+    updatedAt: string;
+  } | null;
+  usage: { month: string; sentBytes: number; searchedBytes: number; allowanceBytes: number; stopped: boolean };
+}
+
 export interface WebhookInfo {
   id: string;
   url: string;
@@ -2481,6 +2572,23 @@ export class Sandboxes {
     deliveries: (id: string): Promise<unknown> => this.request("GET", `/webhooks/${enc(id)}/deliveries`),
     redeliver: (id: string, deliveryId: string): Promise<unknown> =>
       this.request("POST", `/webhooks/${enc(id)}/deliveries/${enc(deliveryId)}/redeliver`),
+  };
+
+  /** What happened in your sandboxes. A "Logs only" API key can call these and nothing else. */
+  readonly logs = {
+    /** Searches every sandbox, newest first. Pass `next` back as `before` for older entries; it is null when there are none. */
+    search: (opts: LogSearch = {}): Promise<{ entries: LogEntry[]; next: number | null; from: string }> =>
+      this.request("GET", `/logs${query({ ...opts, from: isoTime(opts.from), to: isoTime(opts.to) })}`),
+    /** One sandbox (id or name) or one Playground run (run_...) laid out in time: its commands, their results and what went wrong. */
+    trace: (id: string): Promise<Trace> => this.request("GET", `/traces/${enc(id)}`),
+  };
+
+  /** Sandbox activity sent to your OpenTelemetry tool. An owner or admin sets the address in the dashboard, under OpenTelemetry; a key can read it and test it. */
+  readonly telemetryExport = {
+    get: (): Promise<TelemetryExportStatus> => this.request("GET", "/telemetry-export"),
+    /** Sends one test record of each signal that is on, and says what the tool answered to each. */
+    test: (): Promise<{ ok: boolean; results: { signal: string; ok: boolean; status: number | null; error: string | null }[] }> =>
+      this.request("POST", "/telemetry-export/test"),
   };
 
   /** Loops and graphs: what a graph will do and cost before it runs. */

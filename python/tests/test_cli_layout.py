@@ -324,3 +324,27 @@ def test_audit_prints_where_a_connection_was_going(monkeypatch: pytest.MonkeyPat
     assert cli.main(["audit"]) == 0
     blocked, paused = capsys.readouterr().out.splitlines()
     assert blocked.endswith("example.com:443") and paused.endswith("egress proxy")
+
+
+def test_search_logs_and_trace(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
+    asked: list = []
+    command = {"executionId": "exe_1", "cmd": "npm test", "exitCode": 1, "timedOut": False, "stdout": "1 failed\n", "stderr": "", "outputCut": False}
+    entry = {"id": 9, "at": "2027-01-15T09:00:00.000Z", "text": "", "failed": True, "sandbox": {"id": "sbx_1", "name": "web"}, "command": command}
+    trace = {
+        "id": "sbx_1", "name": "web", "startedAt": "2027-01-15T09:00:00.000Z", "cut": False,
+        "spans": [{"startedAt": "2027-01-15T09:00:02.000Z", "endedAt": "2027-01-15T09:00:04.500Z", "failed": True, "parentId": "sbx_1", "cmd": "npm test", "name": "npm"}],
+        "events": [{"at": "2027-01-15T09:00:01.000Z", "failed": True, "text": "Blocked outbound connection to example.com:443"}],
+    }
+
+    def search(q: Any, **kw: Any) -> dict:
+        asked.append((q, kw["failed"], kw["sandbox_id"]))
+        return {"entries": [entry], "next": 9, "from": "2027-01-14T09:00:00.000Z"}
+
+    monkeypatch.setattr(cli, "Sandboxes", lambda **_: SimpleNamespace(search_logs=search, trace=lambda ref: trace))
+    assert cli.main(["search-logs", "npm", "test", "--failed", "--sandbox", "web"]) == 0
+    assert asked == [("npm test", True, "web")]
+    out = capsys.readouterr().out
+    assert "FAILED npm test  (exit 1, exe_1)\n    1 failed\n" in out and "--before 9" in out
+    assert cli.main(["trace", "sbx_1"]) == 0
+    head, blocked, ran = capsys.readouterr().out.splitlines()
+    assert head.startswith("web (sbx_1)") and "example.com" in blocked and "2.5 s" in ran and ran.endswith("npm test")

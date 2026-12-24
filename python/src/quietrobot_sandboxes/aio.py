@@ -1531,6 +1531,28 @@ class AsyncSandboxes(_Twin):
     async def redeliver_webhook(self, webhook_id: str, delivery_id: str) -> Json:
         return _wrap(await _threads.run(self._sync.redeliver_webhook, webhook_id, delivery_id))
 
+    async def search_logs(self, q: Optional[str]=None, *, sandbox_id: Optional[str]=None, kind: Optional[str]=None, failed: bool=False, from_time: Any=None, to_time: Any=None, before: Optional[int]=None, limit: Optional[int]=None, output_chars: Optional[int]=None) -> Json:
+        """What happened in your sandboxes, newest first: {"entries", "next", "from"}.
+        q is words in a command, what it printed, or a host it connected to. kind
+        is activity (the default), commands, network or all. The last 24 hours
+        unless from_time says otherwise. Pass "next" back as before for older
+        entries; it is None when there are none. Secrets we recognize are hidden."""
+        return _wrap(await _threads.run(self._sync.search_logs, q, sandbox_id=sandbox_id, kind=kind, failed=failed, from_time=from_time, to_time=to_time, before=before, limit=limit, output_chars=output_chars))
+
+    async def trace(self, ref: str) -> Json:
+        """One sandbox (id or name) or one Playground run (run_...) laid out in
+        time: {"spans", "events", ...}, its commands, their results and what went wrong."""
+        return _wrap(await _threads.run(self._sync.trace, ref))
+
+    async def telemetry_export(self) -> Json:
+        """Where sandbox activity is sent ({"export": {...} or None, "usage": {...}}).
+        An owner or admin sets the address in the dashboard, under OpenTelemetry."""
+        return _wrap(await _threads.run(self._sync.telemetry_export))
+
+    async def test_telemetry_export(self) -> Json:
+        """Sends one test record of each signal that is on, and says what your tool answered to each."""
+        return _wrap(await _threads.run(self._sync.test_telemetry_export))
+
     async def __aenter__(self) -> "AsyncSandboxes":
         return self
 
