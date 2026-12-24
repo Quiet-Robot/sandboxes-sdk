@@ -56,6 +56,11 @@ A minor release, because `destroy()` can now refuse a sandbox whose volumes can'
 - `qr.telemetryExport.get()` and `.test()` (`telemetry_export()`, `test_telemetry_export()`) read and test the
   OpenTelemetry address your sandbox activity is sent to.
 
+### GitHub Actions runners
+- `qr.githubRunners.recordedHosts()` and `keepRecordedHosts()` (`recorded_hosts()`, `keep_recorded_hosts()`) list the hosts
+  a runner connection's jobs reached, and keep the ones that block should allow on a restricted connection.
+- MCP tools `github_runners_recorded_hosts` and `github_runners_keep_recorded_hosts`.
+
 ### Moving from E2B
 - `get_host()` / `getHost()` leaves a port that is already shared as it is. It used to make a private one public, and end
   its private links, when another program or an earlier connection had shared it.
