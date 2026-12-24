@@ -4,30 +4,20 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
-### Logs and timelines
-- `qr.logs.search()` (`search_logs()`, `qr search-logs`) searches what happened in every sandbox: by words, sandbox,
-  time, or only what failed. `qr.logs.trace(id)` (`trace()`, `qr trace`) lays one sandbox or Playground run out in time.
-- MCP tools `search_logs` and `get_trace`, so an agent can find why something failed.
-- They work with a "Logs only" API key, which can do nothing else.
-
-### OpenTelemetry
-- `qr.telemetryExport.get()` and `.test()` (`telemetry_export()`, `test_telemetry_export()`) read and test the
-  OpenTelemetry address your sandbox activity is sent to.
-
-### Four templates archived
-- `fullstack-js`, `rust`, `agent-frameworks` and `documents` are no longer offered. Starting one, or building on
-  `quietrobot/<one of them>`, answers with an error that names what to use instead: `coding-agent` for `rust`, `base` for
-  the other three. They are gone from the `OfficialTemplate` type, from `list_templates` and from the n8n node.
-
 ## 0.9.0
 
-A minor release, because `destroy()` can now refuse a sandbox whose volumes can't be saved, and the E2B layers' git calls changed two behaviors. Each is marked **Changed** below. Everything else is additive or fixes a wrong answer.
+A minor release, because `destroy()` can now refuse a sandbox whose volumes can't be saved, four templates are archived, and the E2B layers' git calls changed two behaviors. Each is marked **Changed** below. Everything else is additive or fixes a wrong answer.
 
 ### Volumes
 - **Changed:** `destroy()` saves a sandbox's volumes first, and is refused when they can't be saved (`files_unreadable`,
   `volume_save_failed`), where it used to lose the changes. `discardVolumeChanges` (`discard_volume_changes`,
   `qr rm --discard-volume-changes`, and on the MCP tool `destroy_sandbox`) destroys it either way. Cleanup code that
   ignores errors, Python's `with` included, leaves a refused sandbox running until its time limit, where it is paused.
+
+### Four templates archived
+- **Changed:** `fullstack-js`, `rust`, `agent-frameworks` and `documents` are no longer offered. Starting one, or building on
+  `quietrobot/<one of them>`, answers with an error that names what to use instead: `coding-agent` for `rust`, `base` for
+  the other three. They are gone from the `OfficialTemplate` type, from `list_templates` and from the n8n node.
 
 ### Agent adapters
 - `@quietrobot/sandboxes-ai/computesdk` works with ComputeSDK 4.1.40 and later, which refused it ("extendLifetime needs getExpiresAt").
@@ -51,6 +41,16 @@ A minor release, because `destroy()` can now refuse a sandbox whose volumes can'
   `qr.startSnapshot(id, { count })` starts up to 100 running copies of it within 7 days, also after the original is gone.
   Python: `snapshot(memory=True)` and `start_snapshot`; `qr snapshot --memory` and `qr start-snapshot`; MCP: `memory` on
   `snapshot_sandbox`, and `start_snapshot`. It is being opened to organizations step by step.
+
+### Logs and timelines
+- `qr.logs.search()` (`search_logs()`, `qr search-logs`) searches what happened in every sandbox: by words, sandbox,
+  time, or only what failed. `qr.logs.trace(id)` (`trace()`, `qr trace`) lays one sandbox or Playground run out in time.
+- MCP tools `search_logs` and `get_trace`, so an agent can find why something failed.
+- They work with a "Logs only" API key, which can do nothing else.
+
+### OpenTelemetry
+- `qr.telemetryExport.get()` and `.test()` (`telemetry_export()`, `test_telemetry_export()`) read and test the
+  OpenTelemetry address your sandbox activity is sent to.
 
 ### Moving from E2B
 - `get_host()` / `getHost()` leaves a port that is already shared as it is. It used to make a private one public, and end
