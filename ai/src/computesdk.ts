@@ -216,8 +216,15 @@ export const quietrobot = defineProvider<Sandbox, QuietRobotConfig>({
         await s.resume();
       },
       pauseCapabilities: { memory: true },
+      // ComputeSDK refuses, from 4.1.40, a provider that extends a lifetime and can't say when it ends.
+      getExpiresAt: async (s: Sandbox) => {
+        const { deadlineAt, noTimeLimit } = await s.refresh();
+        return noTimeLimit ? null : new Date(deadlineAt);
+      },
       extendLifetime: async (s, ms) => {
-        const left = new Date(s.info.deadlineAt).getTime() - Date.now();
+        const { deadlineAt, noTimeLimit } = await s.refresh();
+        if (noTimeLimit) return;
+        const left = Math.max(0, new Date(deadlineAt).getTime() - Date.now());
         await s.setTimeout(Math.max(10, Math.round((left + ms) / 1000)));
       },
       getInstance: (s) => s,

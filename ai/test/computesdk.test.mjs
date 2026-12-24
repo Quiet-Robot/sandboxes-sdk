@@ -9,6 +9,7 @@ const calls = [];
 let refuseDestroy = false;
 let holder = "running";
 let baseUrl = "";
+let noTimeLimit = false;
 const info = { id: "sbx_1", status: "running", createdAt: new Date().toISOString(), deadlineAt: new Date(Date.now() + 6e5).toISOString(), metadata: {} };
 const snap = (id, from, name) => ({ id, name: name ?? null, status: "ready", sizeBytes: 12, sourceSandboxId: from, createdAt: "2026-12-10T00:00:00.000Z" });
 const vol = { id: "vol_1", name: "cache", sizeBytes: null, createdAt: "2026-12-10T00:00:00.000Z" };
@@ -26,6 +27,8 @@ const server = createServer((req, res) => {
     }
     if (req.method === "POST" && path === "/sandboxes") return res.end(JSON.stringify(info));
     if (req.method === "GET" && path === "/volumes/taken") return res.end(JSON.stringify({ ...vol, name: "taken", attachedTo: "sbx_2" }));
+    if (req.method === "GET" && path === "/sandboxes/sbx_1") return res.end(JSON.stringify({ ...info, noTimeLimit }));
+    if (req.method === "POST" && path === "/sandboxes/sbx_1/timeout") return res.end(JSON.stringify(info));
     if (req.method === "GET" && path === "/sandboxes/sbx_2") return res.end(JSON.stringify({ ...info, id: "sbx_2", status: holder }));
     if (req.method === "POST" && path === "/sandboxes/destroy")
       return res.end(
@@ -101,6 +104,23 @@ test("a sandbox is ephemeral unless it is asked to be saved, and only one of the
 
 test("a timeout in milliseconds becomes the session length in seconds", async () => {
   assert.equal((await created({}, { timeout: 240_000 })).timeoutSec, 240);
+});
+
+test("a sandbox says when it ends, and is extended from there; one with no time limit is left alone", async () => {
+  const sandbox = await quietrobot({ apiKey: "qr_test", baseUrl }).sandbox.create();
+  assert.equal((await sandbox.getExpiresAt()).toISOString(), info.deadlineAt);
+  calls.length = 0;
+  await sandbox.extendLifetime(60_000);
+  const set = calls.filter((c) => c.method !== "GET");
+  assert.equal(set.length, 1);
+  // The 600 seconds it had left, less what the tests before took, and 60 more.
+  assert.ok(set[0].body.timeoutSec > 600 && set[0].body.timeoutSec <= 660, JSON.stringify(set[0]));
+  noTimeLimit = true;
+  assert.equal(await sandbox.getExpiresAt(), null);
+  calls.length = 0;
+  await sandbox.extendLifetime(60_000);
+  noTimeLimit = false;
+  assert.deepEqual(calls.map((c) => c.method), ["GET"]);
 });
 
 test("a command is one call, and so is a destroy; a destroy that fails says why", async () => {

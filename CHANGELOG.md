@@ -29,6 +29,10 @@ A minor release, because `destroy()` can now refuse a sandbox whose volumes can'
   `qr rm --discard-volume-changes`, and on the MCP tool `destroy_sandbox`) destroys it either way. Cleanup code that
   ignores errors, Python's `with` included, leaves a refused sandbox running until its time limit, where it is paused.
 
+### Agent adapters
+- `@quietrobot/sandboxes-ai/computesdk` works with ComputeSDK 4.1.40 and later, which refused it ("extendLifetime needs getExpiresAt").
+  A sandbox now says when it ends with `getExpiresAt()`, null when it has no time limit.
+
 ### Examples
 - `examples/ten-coding-agents` sets up one sandbox with T3 Code, Claude Code and Codex, forks it for up to ten agents,
   and opens each one through your tailnet or a private link.

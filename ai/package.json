@@ -50,7 +50,7 @@
     "@mastra/core": "^1.86.0",
     "@openai/agents": "^0.23.1",
     "ai": "^7.0.0",
-    "computesdk": "^4.1.27",
+    "computesdk": "^4.2.0",
     "typescript": "~5.9.0",
     "zod": "^4.0.0"
   },
