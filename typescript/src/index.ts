@@ -2788,6 +2788,11 @@ export class Sandboxes {
     /** Removes every cache of one repository (owner/name). The next job starts without one. */
     purgeCache: (id: string, repository: string): Promise<{ repository: string; deleted: number; freedBytes: number }> =>
       this.request("DELETE", `/github-runners/${enc(id)}/cache${query({ repository })}`),
+    /** Audit, then block: the hosts each repository's jobs were seen to reach. `status` is allowed, approved or needs_review (block refuses it on a restricted connection until kept). */
+    recordedHosts: (id: string, opts: { repository?: string } = {}): Promise<Record<string, unknown>> => this.request("GET", `/github-runners/${enc(id)}/baselines${query({ repository: opts.repository })}`),
+    /** Keeps (approved: true, the default) or un-keeps recorded hosts of one repository, so block allows them. A host must already be recorded. */
+    keepRecordedHosts: (id: string, repository: string, hosts: string[], opts: { approved?: boolean } = {}): Promise<{ repository: string; rules: string[]; approved: boolean }> =>
+      this.request("POST", `/github-runners/${enc(id)}/baselines`, { repository, rules: hosts, approved: opts.approved ?? true }),
   };
 
   /**

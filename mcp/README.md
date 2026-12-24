@@ -108,6 +108,8 @@ and run the tests".
 | `github_runners_rerun` | Re-runs a finished job on GitHub (needs the app's Actions: Read and write) |
 | `github_runners_cache` | What a runner connection's Actions cache holds: size per repository, newest entries, limits |
 | `github_runners_cache_purge` | Clears one repository's runner cache (destructive) |
+| `github_runners_recorded_hosts` | The hosts a runner connection recorded per repository and whether block allows each |
+| `github_runners_keep_recorded_hosts` | Keeps or un-keeps recorded hosts, so block allows them on a restricted connection |
 | `ai_key_usage` | What your own Claude and OpenAI keys were used for (Playground, flow drafting, sandboxes, hosted Kip): calls, tokens and estimated cost by key, use, model and day |
 | `contact_support` | Asks a person at Quiet Robot for help (account, billing, something not working); we answer by email |
 | `support_requests` | Your support requests, or one with its conversation, our answers included |

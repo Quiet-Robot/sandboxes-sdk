@@ -477,6 +477,15 @@ class AsyncGitHubRunners(_Twin):
         """Removes every cache of one repository (owner/name). The next job starts without one."""
         return _wrap(await _threads.run(self._sync.purge_cache, pool_id, repository))
 
+    async def recorded_hosts(self, pool_id: str, *, repository: Optional[str]=None) -> Json:
+        """Audit, then block: the hosts each repository's jobs were seen to reach. Each rule's status is allowed,
+        approved or needs_review (block refuses it on a restricted connection until it is kept)."""
+        return _wrap(await _threads.run(self._sync.recorded_hosts, pool_id, repository=repository))
+
+    async def keep_recorded_hosts(self, pool_id: str, repository: str, hosts: List[str], *, approved: bool=True) -> Json:
+        """Keeps (or, with approved=False, un-keeps) recorded hosts of one repository, so block allows them. A host must already be recorded."""
+        return _wrap(await _threads.run(self._sync.keep_recorded_hosts, pool_id, repository, hosts, approved=approved))
+
 
 class AsyncRuns(_Twin):
     """Runs, to await."""

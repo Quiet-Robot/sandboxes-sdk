@@ -769,6 +769,16 @@ class GitHubRunners:
         """Removes every cache of one repository (owner/name). The next job starts without one."""
         return self._c.request("DELETE", f"/github-runners/{_q(pool_id)}/cache?{urllib.parse.urlencode({'repository': repository})}")
 
+    def recorded_hosts(self, pool_id: str, *, repository: Optional[str] = None) -> Json:
+        """Audit, then block: the hosts each repository's jobs were seen to reach. Each rule's status is allowed,
+        approved or needs_review (block refuses it on a restricted connection until it is kept)."""
+        q = f"?{urllib.parse.urlencode({'repository': repository})}" if repository else ""
+        return self._c.request("GET", f"/github-runners/{_q(pool_id)}/baselines{q}")
+
+    def keep_recorded_hosts(self, pool_id: str, repository: str, hosts: List[str], *, approved: bool = True) -> Json:
+        """Keeps (or, with approved=False, un-keeps) recorded hosts of one repository, so block allows them. A host must already be recorded."""
+        return self._c.request("POST", f"/github-runners/{_q(pool_id)}/baselines", {"repository": repository, "rules": hosts, "approved": approved})
+
 
 class Runs:
     """Runs play a graph on real sandboxes and stop themselves at a guard (loops,

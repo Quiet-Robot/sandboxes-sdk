@@ -276,6 +276,43 @@ function registerRunnerActionTools(ctx: McpToolContext) {
 function registerAiKeyAndContactSupportTools(ctx: McpToolContext) {
   const { server, qr } = ctx;
   server.registerTool(
+    "github_runners_recorded_hosts",
+    {
+      title: "See the hosts a runner connection recorded",
+      description:
+        "Audit, then block: for each repository and job of a runner connection, the hosts its successful jobs reached, and whether block allows each. status is allowed (the connection is open or its list covers it), approved (someone kept it) or needs_review (a restricted connection blocks it until it is kept with github_runners_keep_recorded_hosts). Get the connection id from github_runners_report.",
+      inputSchema: {
+        connection: z.string().describe("The runner connection's id"),
+        repo: z.string().optional().describe("Only one repository, owner/name"),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      const t = a.repo ? `?repository=${encodeURIComponent(a.repo)}` : "";
+      return json(await qr().request("GET", `/github-runners/${encodeURIComponent(a.connection)}/baselines${t}`));
+    },
+  );
+
+  server.registerTool(
+    "github_runners_keep_recorded_hosts",
+    {
+      title: "Keep or un-keep recorded hosts",
+      description:
+        "Decides recorded hosts of one repository on a runner connection. keep: true lets block on a restricted connection allow those hosts (they must already be recorded, see github_runners_recorded_hosts); keep: false un-keeps them. To forget a host entirely use the API's DELETE on baselines. Ask the person before keeping a host: it widens what the repository's jobs may reach.",
+      inputSchema: {
+        connection: z.string().describe("The runner connection's id"),
+        repo: z.string().describe("The repository, owner/name"),
+        hosts: z.array(z.string()).min(1).max(200).describe("Recorded hosts, as github_runners_recorded_hosts lists them"),
+        keep: z.boolean().optional().describe("true (default) keeps them, false un-keeps"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    async (a) => {
+      return json(await qr().request("POST", `/github-runners/${encodeURIComponent(a.connection)}/baselines`, { repository: a.repo, rules: a.hosts, approved: a.keep !== false }));
+    },
+  );
+
+  server.registerTool(
     "ai_key_usage",
     {
       title: "Report on your own AI keys",
