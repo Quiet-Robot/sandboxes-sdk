@@ -31,6 +31,11 @@ test("a template is built, built again under the same name, and followed", async
   assert.deepEqual(calls.at(-1), ["POST /templates", asked]);
   assert.equal((await call("build_template", asked)).rebuilding, true);
   assert.deepEqual(calls.slice(-2), [["PATCH /templates/mine", { cpus: 2 }], ["POST /templates/mine/builds", { dockerfile: "FROM node:24", start: asked.start }]]);
+  const before = calls.length;
+  for (const name of ["3d-render", "a", "a".repeat(49)]) {
+    const refused = await client.callTool({ name: "build_template", arguments: { ...asked, name } }).catch((e) => ({ isError: true, content: [{ text: e.message }] }));
+    assert.ok(refused.isError && /Invalid|pattern/i.test(refused.content[0].text) && calls.length === before, name);
+  }
   const r = await call("check_template", { name: "mine" });
   assert.deepEqual([r.from, r.build.status, r.build.error, r.build.log.length, r.build.log.endsWith("end")], ["node:24", "failed", "npm: exit code 1", 4000, true]);
   await client.close();

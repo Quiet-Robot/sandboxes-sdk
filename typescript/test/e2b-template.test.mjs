@@ -314,3 +314,31 @@ test("our own client sends a folder, a start command and a size", async () => {
   await qr.rebuildTemplate("x", { files: null, start: null });
   assert.deepEqual(bodyOf("POST /templates/x/builds"), { files: null, start: null });
 });
+
+test("the steps that are one command", () => {
+  const t = Template().fromPythonImage();
+  t.pipInstall().pipInstall(["flask", "click"], { g: false }).bunInstall("tsx", { g: true }).bunInstall("vite", { dev: true });
+  t.gitClone("https://x.dev/a.git", "/srv/a", { branch: "main", depth: 1 }).gitClone("https://x.dev/b.git", undefined, { user: "root" });
+  t.makeDir(["/a", "/b"], { mode: 0o755 }).makeSymlink("/a", "/c", { force: true }).remove("/a", { recursive: true, force: true }).rename("/b", "/d", { force: true, user: "root" });
+  const steps = [...Template.toDockerfile(t).matchAll(/USER (\S+)\nRUN <<'QR_RUN'\nexport HOME=\S+\n.*\nexec \$S -c '(.*)'\nQR_RUN/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(steps, [
+    ["0:0", "pip install ."],
+    ["1000:1000", "pip install --user flask click"],
+    ["0:0", "bun install -g tsx"],
+    ["1000:1000", "bun install --dev vite"],
+    ["1000:1000", "git clone https://x.dev/a.git --branch main --single-branch --depth 1 /srv/a"],
+    ["0:0", "git clone https://x.dev/b.git"],
+    ["1000:1000", "mkdir -p -m 0755 /a /b"],
+    ["1000:1000", "ln -s -f /a /c"],
+    ["1000:1000", "rm -r -f /a"],
+    ["0:0", "mv -f /b /d"],
+  ]);
+});
+
+test("an error that isn't the build's keeps its own", async () => {
+  for (const [status, code] of [[401, "unauthorized"], [403, "plan_limit"]]) {
+    globalThis.fetch = async () => Response.json({ error: { code, message: code } }, { status });
+    for (const call of [() => Template.exists("x"), () => Template.build(Template(), "x")])
+      await assert.rejects(call, (e) => e.code === code && !(e instanceof e2b.BuildError));
+  }
+});

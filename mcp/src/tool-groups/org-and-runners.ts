@@ -35,7 +35,7 @@ function registerTemplateAndWalletTools(ctx: McpToolContext) {
       description:
         "Builds the organization's own template from a Dockerfile, so new sandboxes start with your tools already in them. A template of the same name is built again, and its old image is used until the new one is ready. FROM is one of ours (quietrobot/base, quietrobot/browser, ...) or any public Linux image (node:24, ubuntu:24.04). There are no files to COPY from here: write small ones with COPY <<EOF, or clone and download with RUN. It returns at once; follow it with check_template. A build takes minutes and is billed at Eco rates.",
       inputSchema: {
-        name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).max(63).describe("Lowercase letters, digits and dashes. Pass it as create_sandbox's template once it is ready"),
+        name: z.string().regex(/^[a-z][a-z0-9-]{1,47}$/).describe("2 to 48 lowercase letters, digits or dashes, starting with a letter. Pass it as create_sandbox's template once it is ready"),
         dockerfile: z.string().min(1).describe("The Dockerfile's text"),
         start: z
           .object({

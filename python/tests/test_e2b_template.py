@@ -6,6 +6,7 @@ import asyncio
 import io
 import json
 import os
+import re
 import tarfile
 from pathlib import Path
 from typing import Any, Dict, List
@@ -395,3 +396,37 @@ def test_the_cli_keeps_what_is_not_given_when_it_builds_again(api: Api, folder: 
     assert cli.main(["template-build", "x", str(folder / "Dockerfile"), "--e2b"]) == 0
     body = api.body("POST", "/templates/x/builds")
     assert (body["files"], body["start"]) == (None, None)
+
+
+def test_the_steps_that_are_one_command():
+    t = Template().from_python_image()
+    t.pip_install().pip_install(["flask", "click"], g=False).bun_install("tsx", g=True).bun_install("vite", dev=True)
+    t.git_clone("https://x.dev/a.git", "/srv/a", branch="main", depth=1).git_clone("https://x.dev/b.git", user="root")
+    t.make_dir(["/a", "/b"], mode=0o755).make_symlink("/a", "/c", force=True).remove("/a", recursive=True, force=True).rename("/b", "/d", force=True, user="root")
+    steps = re.findall(r"USER (\S+)\nRUN <<'QR_RUN'\nexport HOME=\S+\n.*\nexec \$S -c '(.*)'\nQR_RUN", Template.to_dockerfile(t))
+    assert steps == [
+        ("0:0", "pip install ."),
+        ("1000:1000", "pip install --user flask click"),
+        ("0:0", "bun install -g tsx"),
+        ("1000:1000", "bun install --dev vite"),
+        ("1000:1000", "git clone https://x.dev/a.git --branch main --single-branch --depth 1 /srv/a"),
+        ("0:0", "git clone https://x.dev/b.git"),
+        ("1000:1000", "mkdir -p -m 0755 /a /b"),
+        ("1000:1000", "ln -s -f /a /c"),
+        ("1000:1000", "rm -r -f /a"),
+        ("0:0", "mv -f /b /d"),
+    ]
+
+
+def test_an_error_that_is_not_the_builds_keeps_its_own(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("QR_API_KEY", "qr_test")
+    for status, code in ((401, "unauthorized"), (403, "plan_limit")):
+
+        def refuse(*_: Any, **__: Any) -> Any:
+            raise SandboxesError(status, code, code)
+
+        monkeypatch.setattr(client.Sandboxes, "request", refuse)
+        for call in (lambda: Template.exists("x"), lambda: Template.build(Template(), "x")):
+            with pytest.raises(SandboxesError) as e:
+                call()
+            assert (e.value.code, isinstance(e.value, BuildException)) == (code, False)
