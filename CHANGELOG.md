@@ -23,7 +23,8 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 - The `coding-agent` template has Claude Code, Codex and T3 Code preinstalled.
 - Fixes for the E2B layers (`PATH` for `root` and other users) and the GitHub Action's agent example.
 - GitHub runners have an Ultra size: `runs-on: quietrobot-ultra`, 4 vCPUs and 16 GB at $0.010 a minute. The runners setup
-  (`qr runners setup`, `githubRunners.setup()`, `github_runners.setup()`) takes `ultra-4`.
+  (`qr runners setup`, `githubRunners.setup()`, `github_runners.setup()`) takes `ultra-4`. `quietrobot-ultra-disk32gb` is
+  the same runner with a 32 GB disk, at the same price.
 
 ## 0.9.0
 

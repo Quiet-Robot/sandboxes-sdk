@@ -93,7 +93,8 @@ and the `github_runners_report` tool in the MCP server.
 | `quietrobot-2cpu`, `-4cpu`, `-8cpu`, `-16cpu` | that many vCPUs, 4 GB of memory each where the CPU class allows |
 | `quietrobot-performance` | performance CPUs, the pool's default count |
 | `quietrobot-performance-4cpu` | 4 performance vCPUs, 16 GB |
-| `quietrobot-ultra` | the fastest: 4 vCPUs, 16 GB, one size |
+| `quietrobot-ultra` | the fastest: 4 vCPUs, 16 GB, a 16 GB disk |
+| `quietrobot-ultra-disk32gb` | the same with a 32 GB disk, at the same price |
 
 Performance CPUs are the ones to use for builds and test suites, and new
 pools use them when your plan includes them. How many vCPUs you can use
