@@ -470,7 +470,8 @@ class AsyncGitHubRunners(_Twin):
 
     async def cache(self, pool_id: str, *, repository: Optional[str]=None, limit: Optional[int]=None) -> Json:
         """What the connection's Actions cache holds (actions/cache, setup-node cache:, Buildx type=gha):
-        enabled, limitBytes, orgLimitBytes, unusedDays, totalBytes, repositories and the newest entries."""
+        enabled, limitBytes, orgLimitBytes, unusedDays, totalBytes, use (how often jobs found what they asked for), repositories and the
+        newest entries."""
         return _wrap(await _threads.run(self._sync.cache, pool_id, repository=repository, limit=limit))
 
     async def purge_cache(self, pool_id: str, repository: str) -> Json:

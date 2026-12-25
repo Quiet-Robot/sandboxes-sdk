@@ -67,7 +67,7 @@ class _FakeRunners:
 
     def cache(self, conn: str, repository: Any = None) -> dict:
         self._calls.append(("runners.cache", conn, repository))
-        return {"enabled": True, "totalBytes": 5_000_000, "limitBytes": 5_000_000_000, "orgLimitBytes": 50_000_000_000, "unusedDays": 7, "repositories": []}
+        return {"enabled": True, "totalBytes": 5_000_000, "limitBytes": 5_000_000_000, "orgLimitBytes": 50_000_000_000, "unusedDays": 7, "repositories": [], "use": {"days": 30, "docker": {"hits": 41, "misses": 9, "hitRate": 0.82}, "actions": {"hits": 0, "misses": 0, "hitRate": None}, "repositories": []}}
 
     def purge_cache(self, conn: str, repo: str) -> dict:
         self._calls.append(("runners.purge_cache", conn, repo))
@@ -167,6 +167,7 @@ def test_runners_cli_actions_dispatch_cleanly(monkeypatch: pytest.MonkeyPatch, c
     assert cli.main(["runners", "app"]) == 0
     out = capsys.readouterr().out
     assert "$1.2500" in out and "Started again." in out
+    assert "hits in the last 30 days: Docker builds: 41 of 50 (82%); Actions caches: none yet" in out
     assert _FakeClient.calls == [
         ("runners.list",),
         ("runners.list",),

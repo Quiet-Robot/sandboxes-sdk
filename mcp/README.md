@@ -106,7 +106,7 @@ and run the tests".
 | `github_runners_report` | GitHub Actions jobs on Sandboxes: connections, 30-day jobs, minutes, cost, GitHub-hosted price for the same jobs and the saving, and the latest jobs |
 | `github_runners_job` | One runner job: status, why it failed, steps with times, size, cost; with `log` GitHub's own log split into steps |
 | `github_runners_rerun` | Re-runs a finished job on GitHub (needs the app's Actions: Read and write) |
-| `github_runners_cache` | What a runner connection's Actions cache holds: size per repository, newest entries, limits |
+| `github_runners_cache` | What a runner connection's Actions cache holds and how often it helps: size per repository, newest entries, limits, hit rates |
 | `github_runners_cache_purge` | Clears one repository's runner cache (destructive) |
 | `github_runners_recorded_hosts` | The hosts a runner connection recorded per repository and whether block allows each |
 | `github_runners_keep_recorded_hosts` | Keeps or un-keeps recorded hosts, so block allows them on a restricted connection |

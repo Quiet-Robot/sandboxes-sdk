@@ -1888,7 +1888,15 @@ export interface GitHubRunnerJob {
   [k: string]: unknown;
 }
 
-/** Runner totals over the last days. */
+/** How often a cache had what a job asked for. */
+export interface GitHubRunnerCacheRate {
+  hits: number;
+  misses: number;
+  /** From 0 to 1; null while nothing was asked for. */
+  hitRate: number | null;
+}
+
+/** What a runner connection's Actions cache holds, and how often it helps. */
 export interface GitHubRunnerCache {
   /** False while the cache is off: jobs use GitHub's own cache. */
   enabled: boolean;
@@ -1899,10 +1907,18 @@ export interface GitHubRunnerCache {
   /** An entry nobody restored for this many days is removed. */
   unusedDays: number;
   totalBytes: number;
+  /** The last `days` days. `docker`: jobs that started from their saved Docker builder. `actions`: `actions/cache` and the setup actions. */
+  use?: {
+    days: number;
+    docker: GitHubRunnerCacheRate;
+    actions: GitHubRunnerCacheRate;
+    repositories: { repository: string; docker: GitHubRunnerCacheRate; actions: GitHubRunnerCacheRate }[];
+  };
   repositories: { repository: string; sizeBytes: number; entries: number; lastUsedAt: string }[];
   entries: { id: number; repository: string; scope: string; key: string; version: string; sizeBytes: number; createdAt: string | null; lastUsedAt: string }[];
 }
 
+/** Runner totals over the last days. */
 export interface GitHubRunnerSummary {
   days: number;
   running: number;
@@ -2782,7 +2798,7 @@ export class Sandboxes {
     /** An app pool's repositories and which ones run jobs. Change them with update(id, { repositories }). */
     repos: (id: string): Promise<{ all: boolean; more: boolean; repos: { fullName: string; private: boolean; archived: boolean; chosen: boolean }[] }> =>
       this.request("GET", `/github-runners/${enc(id)}/repos`),
-    /** What the connection's Actions cache holds (actions/cache, setup-node cache:, Buildx type=gha): size per repository, the newest entries and the limits. */
+    /** What the connection's Actions cache holds (actions/cache, setup-node cache:, Buildx type=gha): size per repository, the newest entries, the limits and how often jobs found what they asked for (`use`). */
     cache: (id: string, opts: { repository?: string; limit?: number } = {}): Promise<GitHubRunnerCache> =>
       this.request<GitHubRunnerCache>("GET", `/github-runners/${enc(id)}/cache${query({ repository: opts.repository, limit: opts.limit })}`),
     /** Removes every cache of one repository (owner/name). The next job starts without one. */

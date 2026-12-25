@@ -181,6 +181,11 @@ def _runners_setup(gr: Any, a: argparse.Namespace) -> int:
     return 0
 
 
+def _hit_rate(name: str, n: dict[str, Any]) -> str:
+    asked = n["hits"] + n["misses"]
+    return f"{name}: {n['hits']} of {asked} ({100 * n['hitRate']:.0f}%)" if asked else f"{name}: none yet"
+
+
 def _runners_cache(gr: Any, a: argparse.Namespace) -> int:
     if a.purge:
         if not a.repo:
@@ -191,6 +196,9 @@ def _runners_cache(gr: Any, a: argparse.Namespace) -> int:
     c = gr.cache(a.connection, repository=a.repo)
     text = "\n".join(f"{r['repository']:<36} {r['sizeBytes'] / 1e6:>9.1f} MB  {r['entries']} entries" for r in c["repositories"])
     head = f"{'on' if c['enabled'] else 'off'}: {c['totalBytes'] / 1e6:.1f} MB; limit {c['limitBytes'] / 1e9:.0f} GB per repository, {c['orgLimitBytes'] / 1e9:.0f} GB in all; unused {c['unusedDays']} days are removed"
+    use = c.get("use")
+    if use:
+        head += f"\nhits in the last {use['days']} days: {_hit_rate('Docker builds', use['docker'])}; {_hit_rate('Actions caches', use['actions'])}"
     _print(a, c, head + ("\n" + text if text else ""))
     return 0
 

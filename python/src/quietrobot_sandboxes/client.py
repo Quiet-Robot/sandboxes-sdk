@@ -761,7 +761,8 @@ class GitHubRunners:
 
     def cache(self, pool_id: str, *, repository: Optional[str] = None, limit: Optional[int] = None) -> Json:
         """What the connection's Actions cache holds (actions/cache, setup-node cache:, Buildx type=gha):
-        enabled, limitBytes, orgLimitBytes, unusedDays, totalBytes, repositories and the newest entries."""
+        enabled, limitBytes, orgLimitBytes, unusedDays, totalBytes, use (how often jobs found what they asked for), repositories and the
+        newest entries."""
         q = {k: v for k, v in {"repository": repository, "limit": limit}.items() if v is not None}
         return self._c.request("GET", f"/github-runners/{_q(pool_id)}/cache" + (f"?{urllib.parse.urlencode(q)}" if q else ""))
 

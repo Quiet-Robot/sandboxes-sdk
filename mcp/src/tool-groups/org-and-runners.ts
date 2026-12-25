@@ -247,7 +247,7 @@ function registerRunnerActionTools(ctx: McpToolContext) {
     {
       title: "See what the runners' Actions cache holds",
       description:
-        "What the Actions cache of a GitHub runner connection holds (actions/cache, setup-node cache:, Buildx type=gha on runs-on: quietrobot jobs): bytes and entries per repository, the newest entries, the per-repository and per-organization limits and how many days an unused entry is kept. Get the connection id from github_runners_report.",
+        "What the Actions cache of a GitHub runner connection holds (actions/cache, setup-node cache:, Buildx type=gha on runs-on: quietrobot jobs): bytes and entries per repository, the newest entries, the per-repository and per-organization limits, how many days an unused entry is kept, and how often jobs found what they asked for in the last 30 days (use: Docker builders and Actions caches, hits, misses and hitRate). Get the connection id from github_runners_report.",
       inputSchema: {
         connection: z.string().describe("The runner connection's id"),
         repo: z.string().optional().describe("Only one repository, owner/name"),
