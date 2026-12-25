@@ -2561,7 +2561,8 @@ class Sandbox:
         return self._client.request("GET", f"/sandboxes/{_q(self.id)}/check")
 
     def metrics(self, hours: Optional[int] = None) -> Json:
-        """CPU, memory, disk, runtime, storage and egress, with readings over the last hours (default 24, up to 168)."""
+        """CPU, memory, disk, runtime, storage and egress, with readings over the last hours (default 24, up to 168,
+        or 720 on Pro and up)."""
         return self._client.request("GET", f"/sandboxes/{_q(self.id)}/metrics" + (f"?hours={int(hours)}" if hours else ""))
 
     def sync_volumes(self) -> List[Json]:

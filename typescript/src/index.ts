@@ -771,6 +771,8 @@ export interface TelemetryExportStatus {
     updatedAt: string;
   } | null;
   usage: { month: string; sentBytes: number; searchedBytes: number; allowanceBytes: number; stopped: boolean };
+  /** False when your plan doesn't send activity: what you saved is kept, and nothing is sent. Pro and up send it. */
+  available: boolean;
 }
 
 export interface WebhookInfo {
@@ -4079,7 +4081,7 @@ export class Sandbox {
     return this.client.request("GET", this.path("/check"));
   }
 
-  /** CPU, memory, disk, runtime, storage and egress, with readings over the last `hours` (default 24, up to 168). */
+  /** CPU, memory, disk, runtime, storage and egress, with readings over the last `hours` (default 24, up to 168, or 720 on Pro and up). */
   async metrics(hours?: number): Promise<Record<string, unknown>> {
     return this.client.request("GET", this.path(`/metrics${query({ hours })}`));
   }

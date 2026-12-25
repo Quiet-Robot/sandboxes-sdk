@@ -863,7 +863,8 @@ class AsyncSandbox(_Twin):
         return _wrap(await _threads.run(self._sync.check))
 
     async def metrics(self, hours: Optional[int]=None) -> Json:
-        """CPU, memory, disk, runtime, storage and egress, with readings over the last hours (default 24, up to 168)."""
+        """CPU, memory, disk, runtime, storage and egress, with readings over the last hours (default 24, up to 168,
+        or 720 on Pro and up)."""
         return _wrap(await _threads.run(self._sync.metrics, hours))
 
     async def sync_volumes(self) -> List[Json]:
