@@ -689,7 +689,7 @@ class Flows:
 class GitHubRunners:
     """GitHub Actions runner pools: each queued job in the repository or organization
     whose runs-on asks for quietrobot (or quietrobot-4cpu, quietrobot-performance-8cpu,
-    ...) gets a fresh sandbox for that one job, destroyed when the job ends and billed
+    quietrobot-ultra, ...) gets a fresh sandbox for that one job, destroyed when the job ends and billed
     by the second."""
 
     def __init__(self, client: "Sandboxes"):

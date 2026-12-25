@@ -186,7 +186,7 @@ export const INTENTS: Intent[] = [
     title: "Run GitHub Actions jobs on Quiet Robot",
     words: ["github actions", "ci", "runner", "runs-on", "continuous integration", "ci cost", "ci failed", "ci job", "rerun job", "on every push"],
     tools: ["github_runners_setup", "github_runners_report", "github_runners_job", "github_runners_rerun", "github_runners_cache", "github_runners_cache_purge", "github_runners_recorded_hosts", "github_runners_keep_recorded_hosts"],
-    steps: ["github_runners_setup says the next step (install the app, repositories, credit, workflow change) and gives agent instructions.", "The workflow change is one line: runs-on: quietrobot.", "github_runners_report shows cost and savings; github_runners_job shows why one job failed."],
+    steps: ["github_runners_setup says the next step (install the app, repositories, credit, workflow change) and gives agent instructions.", "The workflow change is one line: runs-on: quietrobot (or quietrobot-ultra, the fastest: 4 vCPU, 16 GB, $0.010 a minute).", "github_runners_report shows cost and savings; github_runners_job shows why one job failed."],
     example: { tool: "github_runners_setup", arguments: {} },
     cli: "qr runners setup",
     docs: [D("sandboxes/github-runners"), D("sandboxes/move-github-actions")],
