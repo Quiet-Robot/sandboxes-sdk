@@ -4,7 +4,7 @@
 
 Official clients and tools for [Quiet Robot Sandboxes](https://quietrobot.ai/sandboxes):
 governed sandboxes for AI agents. Each sandbox is its own microVM that
-starts in about a second. Your policy decides what a sandbox may run and
+starts in about half a second. Your policy decides what a sandbox may run and
 reach, and commands your rules hold wait for a person to approve them.
 
 **New here? [QUICKSTART.md](QUICKSTART.md) gets you to a running sandbox in 5 minutes.**

@@ -1,6 +1,6 @@
 # Quickstart: your first sandbox in 5 minutes
 
-A sandbox is a small Linux computer that starts in about a second. Your agent
+A sandbox is a small Linux computer that starts in about half a second. Your agent
 can run code in it, install packages, start a web server and read files, all
 under your organization's policy: the policy decides which commands run, which
 sites the sandbox can reach, and which commands wait for a person to approve.

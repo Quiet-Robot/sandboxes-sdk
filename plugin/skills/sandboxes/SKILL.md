@@ -8,7 +8,7 @@ metadata:
 
 # Quiet Robot Sandboxes
 
-A sandbox is a Linux microVM that starts in about a second. Anything you run
+A sandbox is a Linux microVM that starts in about half a second. Anything you run
 there stays there: the user's machine, files and keys are never touched. The
 user's organization has a policy that applies to every command, and some
 commands wait for a person to approve them.
