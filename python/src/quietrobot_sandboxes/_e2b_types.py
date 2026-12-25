@@ -300,6 +300,14 @@ def path_for(path: str, user: Optional[str]) -> str:
     return f"{home}/{path}".rstrip("/")
 
 
+def sudo(user: Optional[str] = "root") -> str:
+    """What runs a command as root, or as another user, with the environment the sandbox has. sudo starts PATH afresh,
+    even with -E, so the template's own is put back, for tools in a folder of their own. The system's folders stay
+    first: a program that `sandbox` left in one of the others can't stand in for one of theirs."""
+    who = "" if user == "root" else f"-u {shlex.quote(str(user))} "
+    return f'sudo -E {who}PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"'
+
+
 def as_user(cmd: str, user: Optional[str] = None, shell: Optional[Sequence[str]] = None, cwd: Optional[str] = None) -> str:
     """The command as it has to run for that user. Root goes through sudo in plain sight, so an approval rule on sudo
     sees it. It changes folder after sudo: `sandbox` can't enter /root."""
@@ -311,8 +319,7 @@ def as_user(cmd: str, user: Optional[str] = None, shell: Optional[Sequence[str]]
         return cmd
     if cwd or user == "root":
         cmd = f"cd -- {shlex.quote(path_for(cwd or '', user))} || exit; {cmd}"
-    who = "" if user == "root" else f"-u {shlex.quote(user)} "
-    return f"sudo -E {who}bash -c {shlex.quote(cmd)}"
+    return f"{sudo(user)} bash -c {shlex.quote(cmd)}"
 
 
 # -- results -----------------------------------------------------------------

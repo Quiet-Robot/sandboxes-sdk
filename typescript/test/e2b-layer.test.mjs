@@ -13,6 +13,9 @@ import * as e2b from "../dist/e2b.js";
 import { Sandbox as Desktop } from "../dist/e2b-desktop.js";
 import { Sandbox as Native, SandboxesError } from "../dist/index.js";
 
+// How the layer runs something as root, the template's PATH kept.
+const ROOT = 'sudo -E PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"';
+
 const { Sandbox, CommandExitError } = e2b;
 const INFO = { id: "sbx_1", name: null, status: "running", template: "base", metadata: {}, cpus: 2, memoryMb: 2048, createdAt: "2026-12-01T10:00:00Z", startedAt: null, deadlineAt: "2026-12-01T10:05:00Z" };
 const real = globalThis.fetch;
@@ -207,10 +210,10 @@ test("another user's command goes through sudo, and shell picks the program", as
   answers["POST /sandboxes/sbx_1/exec"] = exec();
   const sent = async (cmd, o) => (await sbx.commands.run(cmd, o), bodyOf("POST /sandboxes/sbx_1/exec").cmd);
   assert.equal(await sent("id", { user: "user" }), "id");
-  assert.equal(await sent("echo 'a'", { user: "root" }), `sudo -E bash -c 'cd -- '\\''/root'\\'' || exit; echo '\\''a'\\'''`);
-  assert.equal(await sent("ls", { user: "root", cwd: "app" }), `sudo -E bash -c 'cd -- '\\''/root/app'\\'' || exit; ls'`);
+  assert.equal(await sent("echo 'a'", { user: "root" }), `${ROOT} bash -c 'cd -- '\\''/root'\\'' || exit; echo '\\''a'\\'''`);
+  assert.equal(await sent("ls", { user: "root", cwd: "app" }), `${ROOT} bash -c 'cd -- '\\''/root/app'\\'' || exit; ls'`);
   assert.equal(bodyOf("POST /sandboxes/sbx_1/exec").cwd, undefined);
-  assert.equal(await sent("id", { user: "bob" }), "sudo -E -u 'bob' bash -c 'id'");
+  assert.equal(await sent("id", { user: "bob" }), `sudo -E -u 'bob' PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH" bash -c 'id'`);
   assert.equal(await sent("id", { shell: ["/bin/sh", "-c"] }), "'/bin/sh' '-c' 'id'");
   await assert.rejects(sbx.commands.run("id", { shell: [] }), e2b.InvalidArgumentError);
 });
@@ -309,7 +312,7 @@ test("files for root are moved with sudo, and nothing is left behind", async () 
     const tmp = /\/home\/sandbox\/\.qr\/[0-9a-f-]{36}/g;
     return [result, calls.map((c) => `${c.at.split(" ")[0]} ${c.at === EXEC ? c.body.cmd : decodeURIComponent(c.search)}`.replace(tmp, "TMP"))];
   };
-  const sudo = (cmd) => `POST sudo -E bash -c 'cd -- '\\''/root'\\'' || exit; ${cmd.replaceAll("'", "'\\''")}'`;
+  const sudo = (cmd) => `POST ${ROOT} bash -c 'cd -- '\\''/root'\\'' || exit; ${cmd.replaceAll("'", "'\\''")}'`;
 
   assert.deepEqual(await asked(() => sbx.files.read("/etc/shadow", root)), ["secret", ["PUT ?path=TMP", sudo("cat -- '/etc/shadow' > TMP"), "GET ?path=TMP", "DELETE ?path=TMP"]]);
   const [written, steps] = await asked(() => sbx.files.write("app/x y", "secret", root));

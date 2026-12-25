@@ -19,6 +19,9 @@ from quietrobot_sandboxes.e2b import AsyncSandbox, Sandbox
 
 DONE = {"id": "exe_1", "cmd": "x", "status": "completed", "exitCode": 0, "stdout": "ok", "stderr": ""}
 
+# How the layer runs something as root, the template's PATH kept.
+ROOT = 'sudo -E PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"'
+
 
 class Api:
     """Stands in for the API: `answers` by command, everything else as a running sandbox would say it."""
@@ -208,11 +211,13 @@ def test_root_goes_through_sudo_and_user_is_ours(api: Api) -> None:
     s = Sandbox()
     s.commands.run("apt-get update && echo 'x'", user="root")
     s.commands.run("ls", user="root", cwd="app")
+    s.commands.run("id", user="bob")
     s.commands.run("ls", user="user")
     s.commands.run("ls", shell=["/bin/sh", "-c"])
     assert api.commands == [
-        "sudo -E bash -c 'cd -- /root || exit; apt-get update && echo '\"'\"'x'\"'\"''",
-        "sudo -E bash -c 'cd -- /root/app || exit; ls'",
+        ROOT + " bash -c 'cd -- /root || exit; apt-get update && echo '\"'\"'x'\"'\"''",
+        ROOT + " bash -c 'cd -- /root/app || exit; ls'",
+        "sudo -E -u bob " + ROOT[len("sudo -E ") :] + " bash -c id",
         "ls",
         "/bin/sh -c ls",
     ]
@@ -299,7 +304,7 @@ def test_a_request_past_its_timeout_raises_a_timeout() -> None:
 def test_a_file_for_root_is_moved_with_sudo(api: Api) -> None:
     Sandbox().files.write("/etc/app/x y", "1", user="root")
     (command,) = api.commands
-    assert command.startswith("sudo -E bash -c 'cd -- /root || exit; mkdir -p -- /etc/app && cat /home/sandbox/.qr/")
+    assert command.startswith(ROOT + " bash -c 'cd -- /root || exit; mkdir -p -- /etc/app && cat /home/sandbox/.qr/")
     assert [m for m, path, _ in api.calls if "/files" in path] == ["PUT", "DELETE"]
 
 
@@ -418,7 +423,7 @@ def test_a_terminal_for_root_goes_through_sudo(api: Api) -> None:
 
     Sandbox().pty.create(SIZE, user="root", cwd="app")
     _run(main)
-    assert _asked(api, "/terminal") == [{"cols": 80, "rows": 24, "cmd": "sudo -E bash -c 'cd -- /root/app || exit; exec bash -l'", "sudo": "auto"}] * 2
+    assert _asked(api, "/terminal") == [{"cols": 80, "rows": 24, "cmd": ROOT + " bash -c 'cd -- /root/app || exit; exec bash -l'", "sudo": "auto"}] * 2
 
 
 # -- watching a folder -------------------------------------------------------

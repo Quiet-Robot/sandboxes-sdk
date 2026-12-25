@@ -10,6 +10,9 @@ import * as e2b from "../dist/e2b.js";
 import { Sandboxes } from "../dist/index.js";
 import { Ignore, pack } from "../dist/pack.js";
 
+// How the layer runs something as root, the template's PATH kept.
+const ROOT = 'sudo -E PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"';
+
 const { Sandbox, Template } = e2b;
 const real = globalThis.fetch;
 const env = { ...process.env };
@@ -186,7 +189,7 @@ test("the start command and what says it is ready", () => {
   const start = (t) => t.startCommand();
   assert.deepEqual(start(Template().setWorkdir("/home/user/app").setStartCmd("npm run dev", e2b.waitForPort(3000))), { cmd: "npm run dev", port: 3000, timeoutSec: 75, cwd: "/home/user/app" });
   const root = start(Template().setUser("root").setStartCmd("nginx", e2b.waitForURL("http://localhost:80/x")));
-  assert.ok(root.cmd === "sudo -E sh -c nginx" && root.readyCmd.includes("localhost:80/x"));
+  assert.ok(root.cmd === `${ROOT} sh -c nginx` && root.readyCmd.includes("localhost:80/x"));
   assert.equal(start(Template().setReadyCmd(e2b.waitForTimeout(2500))).readyCmd, "sleep 2");
   assert.equal(start(Template()), undefined);
 });
@@ -222,7 +225,7 @@ test("what a Dockerfile starts, and where", () => {
     ['ENTRYPOINT ./run.sh\nCMD ["x"]', "./run.sh", "/home/user"],
     ['CMD ["x"]\nENTRYPOINT ["tini", "--"]', "tini -- x", "/home/user"],
     ['ENTRYPOINT ["tini", "--"]\nCMD a && b', "tini -- /bin/sh -c 'a && b'", "/home/user"],
-    ["WORKDIR /app\nUSER root\nCMD serve", "sudo -E sh -c serve", "/app"],
+    ["WORKDIR /app\nUSER root\nCMD serve", `${ROOT} sh -c serve`, "/app"],
   ]) assert.deepEqual(Template().fromDockerfile(`FROM node:24\n${dockerfile}`).startCommand(), { cmd, cwd });
 });
 

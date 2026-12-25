@@ -3,7 +3,7 @@
  * command, and Template.build() has them built here. Import it from "@quietrobot/sandboxes/e2b".
  */
 
-import { type ConnectionOpts, InvalidArgumentError, connectClient, ownTemplate } from "./e2b-types.js";
+import { type ConnectionOpts, InvalidArgumentError, connectClient, ownTemplate, sudo } from "./e2b-types.js";
 import { SandboxesError, type TemplateStart } from "./index.js";
 import { nodeModules, pack } from "./pack.js";
 
@@ -616,7 +616,7 @@ export class TemplateBuilder {
   startCommand(): TemplateStart | undefined {
     if (!this.start) return undefined;
     // Root goes through sudo in plain sight, so an approval rule on sudo sees it.
-    return { ...this.start, cmd: this.user === "root" ? `sudo -E sh -c ${sh(this.start.cmd)}` : this.start.cmd, cwd: this.workdir };
+    return { ...this.start, cmd: this.user === "root" ? `${sudo()} sh -c ${sh(this.start.cmd)}` : this.start.cmd, cwd: this.workdir };
   }
 
   /** @internal */

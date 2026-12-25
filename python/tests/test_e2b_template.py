@@ -15,6 +15,9 @@ import pytest
 
 from quietrobot_sandboxes import cli, client
 from quietrobot_sandboxes._pack import Ignore, pack
+
+# How the layer runs something as root, the template's PATH kept.
+ROOT = 'sudo -E PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"'
 from quietrobot_sandboxes.e2b import (
     AsyncTemplate, BuildException, FileUploadException, InvalidArgumentException, LogEntryEnd, LogEntryStart, Sandbox, SandboxesError, Template, TemplateBuildStatus,
     default_build_logger, wait_for_port, wait_for_timeout, wait_for_url,
@@ -165,7 +168,7 @@ def test_the_start_command_and_what_says_it_is_ready():
     t = Template().set_workdir("/home/user/app").set_start_cmd("npm run dev", wait_for_port(3000))
     assert t._start_command() == {"cmd": "npm run dev", "port": 3000, "timeoutSec": 75, "cwd": "/home/user/app"}
     t = Template().set_user("root").set_start_cmd("nginx", wait_for_url("http://localhost:80/x"))
-    assert t._start_command()["cmd"] == "sudo -E sh -c nginx" and "localhost:80/x" in t._start_command()["readyCmd"]
+    assert t._start_command()["cmd"] == f"{ROOT} sh -c nginx" and "localhost:80/x" in t._start_command()["readyCmd"]
     assert Template().set_ready_cmd(wait_for_timeout(2500))._start_command()["readyCmd"] == "sleep 2"
     assert Template()._start_command() is None
 
@@ -203,7 +206,7 @@ def test_steps_after_a_dockerfile_run_in_its_folder():
         ("ENTRYPOINT ./run.sh\nCMD [\"x\"]", "./run.sh", "/home/user"),
         ("CMD [\"x\"]\nENTRYPOINT [\"tini\", \"--\"]", "tini -- x", "/home/user"),
         ("ENTRYPOINT [\"tini\", \"--\"]\nCMD a && b", "tini -- /bin/sh -c 'a && b'", "/home/user"),
-        ("WORKDIR /app\nUSER root\nCMD serve", "sudo -E sh -c serve", "/app"),
+        ("WORKDIR /app\nUSER root\nCMD serve", f"{ROOT} sh -c serve", "/app"),
     ],
 )
 def test_what_a_dockerfile_starts_and_where(dockerfile: str, cmd: str, cwd: str):

@@ -339,6 +339,13 @@ export function pathFor(path: string, user?: string): string {
 }
 
 /**
+ * What runs a command as root, or as another user, with the environment the sandbox has. sudo starts PATH afresh, even with -E, so the
+ * template's own is put back, for tools in a folder of their own. The system's folders stay first: a program that
+ * `sandbox` left in one of the others can't stand in for one of theirs.
+ */
+export const sudo = (user = "root") => `sudo -E ${user === "root" ? "" : `-u ${q(user)} `}PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"`;
+
+/**
  * The command as it has to run for that user. Root goes through sudo in plain sight, so an approval rule on sudo sees
  * it. It changes folder after sudo: `sandbox` can't enter /root.
  */
@@ -349,7 +356,7 @@ export function asUser(cmd: string, user?: string, shell?: readonly string[], cw
   }
   if (!otherUser(user)) return cmd;
   if (cwd || user === "root") cmd = `cd -- ${q(pathFor(cwd, user))} || exit; ${cmd}`;
-  return `sudo -E ${user === "root" ? "" : `-u ${q(user)} `}bash -c ${q(cmd)}`;
+  return `${sudo(user)} bash -c ${q(cmd)}`;
 }
 
 // -- commands -----------------------------------------------------------------

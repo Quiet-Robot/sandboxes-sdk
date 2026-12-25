@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Callable, Dict, FrozenSet, List, Optional, Sequence, Tuple, Union
 
-from ._e2b_types import InvalidArgumentException, SandboxesError, connect_client, own_template
+from ._e2b_types import InvalidArgumentException, SandboxesError, connect_client, own_template, sudo
 from ._pack import pack
 
 PathLike = Union[str, "os.PathLike[str]"]
@@ -629,7 +629,7 @@ class TemplateBase:
             return None
         cmd = self._start["cmd"]
         # Root goes through sudo in plain sight, so an approval rule on sudo sees it.
-        return {**self._start, "cmd": f"sudo -E sh -c {shlex.quote(cmd)}" if self._user == "root" else cmd, "cwd": self._workdir}
+        return {**self._start, "cmd": f"{sudo()} sh -c {shlex.quote(cmd)}" if self._user == "root" else cmd, "cwd": self._workdir}
 
     def _files(self) -> Optional[bytes]:
         if not self._whole_folder and not self._sources:

@@ -4,6 +4,8 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+- E2B layers: commands and a template's start command run as `root` (`user: "root"`) or another user now see the template's
+  `PATH`, after the system's folders. Tools a Dockerfile puts in a folder of their own, such as `/root/.cargo/bin`, weren't found.
 - `fork()` is typed and described as it answers: `snapshot` is null (`None`) unless you name one with `snapshotId`
   (`snapshot_id`). TypeScript code that reads `fork.snapshot.id` without a check no longer compiles; it threw before.
 - The GitHub Action's agent example commits a starting point first. The sandbox's copy has no `.git`, so `git diff` failed.
