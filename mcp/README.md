@@ -83,7 +83,7 @@ and run the tests".
 | `create_sandbox` | Starts a sandbox (template, including your own, region, size, CPU class, network rules, secrets, channels, or from a snapshot). Answers with what it got: template, CPU class, size, image, whether it came from the warm pool, and its deadline |
 | `create_sandboxes` | Starts up to 100 alike sandboxes in one call, with `create_sandbox`'s options and `metadata` to label them; answers the ones started and a `failed` entry for each that wasn't. Doesn't change the current sandbox. Can take up to three minutes |
 | `list_sandboxes` | Lists your running and paused sandboxes, newest first (`status: "all"` or `"stopped"` for the rest), as `{ sandboxes, shown, total }` |
-| `list_templates` | Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, postgres, github-runner, github-runner-2604, github-runner-slim, github-runner-full, browser-agent, ubuntu, base, minimal) and your own |
+| `list_templates` | Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, postgres, github-runner, github-runner-slim, github-runner-full, browser-agent, ubuntu, base, minimal) and your own |
 | `build_template` / `check_template` | Builds your own template from a Dockerfile (on one of ours or any public Linux image), with a start command and a size if you like; says when it is ready, or why it failed |
 | `run_command` | Runs a shell command and returns exit code and output; `background: true` starts a server or long job |
 | `get_command` / `stop_command` | Reads a background command's new output, or stops it and everything it started; `stop_command` waits up to 10 s and returns the final exit code, or `stopping` if it hasn't ended yet |

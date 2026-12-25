@@ -39,7 +39,7 @@ export type EgressMode = "deny" | "allowlist" | "open";
 /** Our templates. Any name you gave one of your own templates works too. */
 export type OfficialTemplate =
   | "base" | "minimal" | "code-interpreter" | "browser" | "desktop" | "coding-agent"
-  | "postgres" | "github-runner" | "github-runner-2604" | "github-runner-slim" | "github-runner-full"
+  | "postgres" | "github-runner" | "github-runner-slim" | "github-runner-full"
   | "browser-agent" | "docker" | "ubuntu";
 
 /** A template you built from a Dockerfile (POST /templates). */
@@ -1838,7 +1838,7 @@ export interface GitHubRunnerOptions {
   token?: string;
   /** Extra labels a job may ask for besides quietrobot. */
   labels?: string[];
-  /** github-runner (default), github-runner-2604 (Ubuntu 26.04), github-runner-slim, github-runner-full, or your own template built FROM one of them. */
+  /** github-runner (default, Ubuntu 26.04), github-runner-slim, github-runner-full (both Ubuntu 24.04), or your own template built FROM one of them. */
   template?: string;
   cpuClass?: "eco" | "standard" | "performance";
   cpus?: 1 | 2 | 4 | 8 | 16;

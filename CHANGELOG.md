@@ -9,6 +9,8 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 - **Changed:** `fork()` is typed to give `snapshot` as null (`None`) unless you name one with `snapshotId`. TypeScript code that reads
   `fork.snapshot.id` without a check no longer compiles.
+- **Changed:** GitHub runner jobs on `quietrobot` run on Ubuntu 26.04, as `ubuntu-latest` does. For Ubuntu 24.04, use
+  `quietrobot-full`, which needs a card: without one the job is skipped, with why.
 - New: a runner connection's cache says how often it helped in the last 30 days: `use` in `githubRunners.cache()` and in
   `qr runners cache`, for Docker builds and for Actions caches.
 - The `coding-agent` template has Claude Code, Codex and T3 Code preinstalled.
