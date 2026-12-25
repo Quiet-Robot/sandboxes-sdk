@@ -2642,20 +2642,24 @@ class Sandbox:
             body["sites"] = sites
         return self._client.request("POST", f"/sandboxes/{_q(self.id)}/browser-fill-card", body)
 
-    def browser_look(self, max_chars: Optional[int] = None, all: bool = False) -> Json:
+    def browser_look(self, max_chars: Optional[int] = None, all: bool = False, screenshot: bool = False) -> Json:
         """The Agent Browser's open page as text for an agent: one numbered line per thing it can act
         on (`[12] button "Save"`), headings, text, `*` on what is new since the last look. Password,
-        card and code fields show only dots. Returns {"snapshot"}."""
+        card and code fields show only dots. Returns {"snapshot"}. screenshot=True adds "screenshot":
+        a JPEG of what is on the screen ("data" in base64, "mimeType", "width", "height") with those
+        fields blacked out, or None with "screenshotError" when none could be taken."""
         body: Dict[str, Any] = {}
         if max_chars:
             body["maxChars"] = max_chars
         if all:
             body["all"] = True
+        if screenshot:
+            body["screenshot"] = True
         return self._client.request("POST", f"/sandboxes/{_q(self.id)}/browser-look", body)
 
     def browser_act(self, action: str, **args: Any) -> Json:
         """One action on the Agent Browser's open page: go (url=), back, click (id=), type (id=, text=),
-        press (key=), select (id=, option=), scroll (direction="up"|"down") or wait (ms=).
+        press (key=, such as "Enter" or "Control+a"), select (id=, option=), scroll (direction="up"|"down") or wait (ms=).
         dialog (accept=, text= for a prompt box),
         hover (id=), double_click (id=), right_click (id=), drag (id=, to=),
         upload (id=, path= of a file in the sandbox), save (the open PDF, into ~/Downloads), Returns

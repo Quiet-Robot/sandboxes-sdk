@@ -303,6 +303,8 @@ def test_browser_look_and_act() -> None:
     sbx = qr.get("sbx_1")
     sbx.browser_look(max_chars=500)
     assert calls[-1] == ("POST", "/sandboxes/sbx_1/browser-look", {"maxChars": 500})
+    sbx.browser_look(screenshot=True)
+    assert calls[-1] == ("POST", "/sandboxes/sbx_1/browser-look", {"screenshot": True})
     sbx.browser_act("click", id=12)
     assert calls[-1] == ("POST", "/sandboxes/sbx_1/browser-act", {"action": "click", "id": 12})
 

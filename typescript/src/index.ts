@@ -3780,9 +3780,11 @@ export class Sandbox {
    * line for each thing it can act on (`[12] button "Save"`), headings, text, and
    * a `*` on what is new since the last look. Password, card and code fields show
    * only dots, never their value. maxChars sets the size (default 3000; a long
-   * page keeps its top 80% and last 20%).
+   * page keeps its top 80% and last 20%, or what is on the screen once scrolled).
+   * screenshot: true adds a JPEG (base64) of what is on the screen, with those
+   * fields blacked out; null, with screenshotError, when none could be taken.
    */
-  async browserLook(opts: { maxChars?: number; all?: boolean } = {}): Promise<{ snapshot: string }> {
+  async browserLook(opts: { maxChars?: number; all?: boolean; screenshot?: boolean } = {}): Promise<{ snapshot: string; screenshot?: { data: string; mimeType: "image/jpeg"; width: number; height: number } | null; screenshotError?: string }> {
     return this.client.request("POST", this.path("/browser-look"), opts);
   }
 

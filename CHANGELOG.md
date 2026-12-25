@@ -13,6 +13,11 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
   `quietrobot-full`, which needs a card: without one the job is skipped, with why.
 - **Changed:** the small runner image is retired. `quietrobot-slim` and the template `github-runner-slim` still work and mean
   `quietrobot` and `github-runner`, which have Docker.
+- New: `browserLook({ screenshot: true })` adds a picture of what is on the screen, for charts, maps and images, with password,
+  card and code fields blacked out. In the CLI: `qr browser-look ID --screenshot page.jpg`. The MCP tool `browser_look` takes it too.
+- The Agent Browser reads and acts on more pages: scrolling a long page shows the part on the screen, a click that opens a new
+  tab goes on there (`back` returns), `press` takes keys held together (`Control+a`, `Shift+Tab`) and single characters, and
+  `select` works on a site's own drop-downs. These need a sandbox started after this release.
 - New: a runner connection's cache says how often it helped in the last 30 days: `use` in `githubRunners.cache()` and in
   `qr runners cache`, for Docker builds and for Actions caches.
 - The `coding-agent` template has Claude Code, Codex and T3 Code preinstalled.

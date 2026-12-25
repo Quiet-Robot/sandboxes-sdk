@@ -928,15 +928,17 @@ class AsyncSandbox(_Twin):
         409 approval_required, a refused one 403 spend_blocked."""
         return _wrap(await _threads.run(self._sync.fill_card, secret, card, sites, submit))
 
-    async def browser_look(self, max_chars: Optional[int]=None, all: bool=False) -> Json:
+    async def browser_look(self, max_chars: Optional[int]=None, all: bool=False, screenshot: bool=False) -> Json:
         """The Agent Browser's open page as text for an agent: one numbered line per thing it can act
         on (`[12] button "Save"`), headings, text, `*` on what is new since the last look. Password,
-        card and code fields show only dots. Returns {"snapshot"}."""
-        return _wrap(await _threads.run(self._sync.browser_look, max_chars, all))
+        card and code fields show only dots. Returns {"snapshot"}. screenshot=True adds "screenshot":
+        a JPEG of what is on the screen ("data" in base64, "mimeType", "width", "height") with those
+        fields blacked out, or None with "screenshotError" when none could be taken."""
+        return _wrap(await _threads.run(self._sync.browser_look, max_chars, all, screenshot))
 
     async def browser_act(self, action: str, **args: Any) -> Json:
         """One action on the Agent Browser's open page: go (url=), back, click (id=), type (id=, text=),
-        press (key=), select (id=, option=), scroll (direction="up"|"down") or wait (ms=).
+        press (key=, such as "Enter" or "Control+a"), select (id=, option=), scroll (direction="up"|"down") or wait (ms=).
         dialog (accept=, text= for a prompt box),
         hover (id=), double_click (id=), right_click (id=), drag (id=, to=),
         upload (id=, path= of a file in the sandbox), save (the open PDF, into ~/Downloads), Returns

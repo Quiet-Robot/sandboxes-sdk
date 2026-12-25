@@ -69,14 +69,19 @@ function registerBrowserPageTools(ctx: McpToolContext) {
       title: "Read the browser's page",
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
       description:
-        "Reads the page open in the sandbox's Quiet Robot Agent Browser as text: one numbered line for each thing you can act on (`[12] button \"Save\"`), headings, text, and a `*` on what is new since your last look. Password, card and code fields show only dots. Use the numbers with browser_act. Safer and cheaper than raw DevTools access, which can reveal passwords, secrets and card details.",
+        "Reads the page open in the sandbox's Quiet Robot Agent Browser as text: one numbered line for each thing you can act on (`[12] button \"Save\"`), headings, text, and a `*` on what is new since your last look. Password, card and code fields show only dots, and are blacked out in a screenshot. Use the numbers with browser_act. Ask for a screenshot only when the text isn't enough: it costs more to read. Safer and cheaper than raw DevTools access, which can reveal passwords, secrets and card details.",
       inputSchema: {
         sandboxId: sid,
         maxChars: z.number().int().min(200).max(200000).optional().describe("Size of the snapshot (default 3000)"),
         all: z.boolean().optional().describe("Mark nothing as new"),
+        screenshot: z.boolean().optional().describe("Also send a picture of what is on the screen, for charts, maps and images"),
       },
     },
-    async (a) => json(await (await sandbox(a.sandboxId)).browserLook({ ...(a.maxChars ? { maxChars: a.maxChars } : {}), ...(a.all ? { all: true } : {}) })),
+    async (a) => {
+      const { screenshot, ...page } = await (await sandbox(a.sandboxId)).browserLook({ ...(a.maxChars ? { maxChars: a.maxChars } : {}), ...(a.all ? { all: true } : {}), ...(a.screenshot ? { screenshot: true } : {}) });
+      const said = json(page);
+      return screenshot ? { ...said, content: [...said.content, { type: "image" as const, data: screenshot.data, mimeType: screenshot.mimeType }] } : said;
+    },
   );
 
   server.registerTool(
@@ -85,16 +90,16 @@ function registerBrowserPageTools(ctx: McpToolContext) {
       title: "Act on the browser's page",
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
       description:
-        "Does one thing on the page open in the sandbox's Quiet Robot Agent Browser, then answers a one-line result (navigated, page changed, no change) and the new page, so you rarely need browser_look in between. Actions: go (url), back, click (id), type (id, text), press (key), select (id, option), scroll (direction), wait (ms), dialog (accept, text: answers an alert, confirm or prompt box), hover (id), double_click (id), right_click (id), drag (id onto to), upload (id, path), save (the PDF or file the page is). ids are the numbers from browser_look. Typing into a password, card or code field is refused: use fill_login and fill_card, which never show you the value.",
+        "Does one thing on the page open in the sandbox's Quiet Robot Agent Browser, then answers a one-line result (navigated, page changed, no change) and the new page, so you rarely need browser_look in between. A click that opens a new tab goes on in that tab; back closes it. Actions: go (url), back, click (id), type (id, text), press (key), select (id, option), scroll (direction), wait (ms), dialog (accept, text: answers an alert, confirm or prompt box), hover (id), double_click (id), right_click (id), drag (id onto to), upload (id, path), save (the PDF or file the page is). ids are the numbers from browser_look. Typing into a password, card or code field is refused: use fill_login and fill_card, which never show you the value.",
       inputSchema: {
         sandboxId: sid,
         action: z.enum(["go", "back", "click", "type", "press", "select", "scroll", "wait", "dialog", "hover", "double_click", "right_click", "drag", "upload", "save"]),
         url: z.string().optional().describe("For go: an http or https address"),
         id: z.number().int().optional().describe("For the actions on an element: the number in front of a line of the page"),
         text: z.string().optional().describe("For type (a date field takes 2026-05-31, a time 18:30), and for dialog when a prompt box asks for text"),
-        key: z.enum(["Enter", "Tab", "Escape", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "PageDown", "PageUp", "Home", "End"]).optional().describe("For press"),
-        option: z.string().optional().describe("For select: the option's text or value"),
-        direction: z.enum(["up", "down"]).optional().describe("For scroll"),
+        key: z.string().max(40).optional().describe("For press: Enter, Tab, Escape, Backspace, Delete, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Space, PageDown, PageUp, Home, End or one character, with Control+, Shift+, Alt+ or Meta+ in front to hold those (Control+a, Shift+Tab). Copy, cut and paste are refused"),
+        option: z.string().optional().describe("For select: the option's text or value. Works on a site's own drop-downs too"),
+        direction: z.enum(["up", "down"]).optional().describe("For scroll. On a long page the answer shows what is on the screen after it"),
         ms: z.number().int().min(0).max(30000).optional().describe("For wait"),
         path: z.string().max(1000).optional().describe("For upload: a file in the sandbox, like report.csv"),
         to: z.number().int().optional().describe("For drag: the number of the element to drop it on"),

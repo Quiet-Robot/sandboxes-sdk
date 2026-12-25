@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import sys
 from typing import Any, Dict
 
@@ -134,8 +135,17 @@ def cmd_fill_card(qr: Sandboxes, a: argparse.Namespace) -> int:
 
 def cmd_browser_look(qr: Sandboxes, a: argparse.Namespace) -> int:
     """Prints a sandbox browser's open page as text (numbered lines to act on)."""
-    r = qr.get(a.id).browser_look(max_chars=a.max_chars, all=a.all)
+    r = qr.get(a.id).browser_look(max_chars=a.max_chars, all=a.all, screenshot=bool(a.screenshot))
+    shot = r.get("screenshot")
+    if a.screenshot and shot:
+        with open(a.screenshot, "wb") as f:
+            f.write(base64.b64decode(shot["data"]))
+        # The picture is in the file: --json says where.
+        r = {**r, "screenshot": {**{k: v for k, v in shot.items() if k != "data"}, "path": a.screenshot}}
     _print(a, r, r.get("snapshot", ""))
+    if a.screenshot and not shot:
+        print(f"no screenshot: {r.get('screenshotError') or 'the sandbox sent none'}", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -203,7 +213,7 @@ def cmd_browser_act(qr: Sandboxes, a: argparse.Namespace) -> int:
             raise ValueError
         args = parse_fn(rest)
     except ValueError:
-        print("usage: qr browser-act SANDBOX go URL | back | click ID | type ID TEXT | press KEY | select ID OPTION | scroll up|down | wait MS | upload ID PATH | save | hover ID | double-click ID | right-click ID | drag ID ID | dialog accept [TEXT] | dialog dismiss", file=sys.stderr)
+        print("usage: qr browser-act SANDBOX go URL | back | click ID | type ID TEXT | press KEY (Enter, Control+a) | select ID OPTION | scroll up|down | wait MS | upload ID PATH | save | hover ID | double-click ID | right-click ID | drag ID ID | dialog accept [TEXT] | dialog dismiss", file=sys.stderr)
         return 2
     r = qr.get(a.id).browser_act(act, **args)
     _print(a, r, f"{r.get('result')}\n\n{r.get('snapshot', '')}")
@@ -361,10 +371,11 @@ def add_browser_action_parsers(add: Any) -> None:
     bl.add_argument("id", help="the sandbox")
     bl.add_argument("--max-chars", type=int, help="size of the snapshot (default 3000)")
     bl.add_argument("--all", action="store_true", help="mark nothing as new")
+    bl.add_argument("--screenshot", metavar="FILE", help="also save a picture (JPEG) of what is on the screen to FILE, with password and card fields blacked out")
 
     ba = add("browser-act", cmd_browser_act, "do one thing on a sandbox browser's page: go, back, click, type, press, select, scroll, wait, dialog, hover, double-click, right-click, drag, upload, save")
     ba.add_argument("id", help="the sandbox")
-    ba.add_argument("action", nargs="+", help="go URL | back | click ID | type ID TEXT | press KEY | select ID OPTION | scroll up|down | wait MS | upload ID PATH | save | hover ID | double-click ID | right-click ID | drag ID ID | dialog accept [TEXT] | dialog dismiss")
+    ba.add_argument("action", nargs="+", help="go URL | back | click ID | type ID TEXT | press KEY (Enter, Control+a) | select ID OPTION | scroll up|down | wait MS | upload ID PATH | save | hover ID | double-click ID | right-click ID | drag ID ID | dialog accept [TEXT] | dialog dismiss")
 
     fc = add("fill-card", cmd_fill_card, "type a Privacy card into the checkout page in a sandbox's browser (the number is never shown)")
     fc.add_argument("id", help="the sandbox whose browser has the checkout page open")
