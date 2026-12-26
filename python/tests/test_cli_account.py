@@ -405,7 +405,9 @@ def test_a_held_question_reads_as_a_question():
     text = _cli_account._held_text(edit)
     assert "Draft to check:" in text and "    Thanks." in text
     assert _cli_account._held_text("git push") == "$ git push"
-    assert _cli_account._held_text(_cli_account._ASK_MARK + "{not json") .startswith("$ ")
+    mark = _cli_account._ASK_MARK
+    for cmd in (mark + "{not json", mark + "{not json\ntrue", mark + "[]\ntrue", mark + '{"question": 1}\ntrue', ask + "\ngit push", ask + "; git push", ask.replace("\ntrue", "\ngit push"), " " + ask):
+        assert _cli_account._held_text(cmd) == f"$ {cmd}"
 
 
 def test_metadata_naming_another_server_is_refused(monkeypatch):

@@ -604,6 +604,12 @@ class Flows:
         flow's. The run's "flowVersion" says which version it ran."""
         return self._c.request("POST", f"/flows/{_q(flow_id)}/runs", {"guards": guards, "size": size, "metadata": metadata})
 
+    def ag_ui(self, flow_id: str) -> Json:
+        """The flow as an AG-UI agent (https://docs.ag-ui.com): {"url", "headers"}
+        for the AG-UI client in your server. The headers hold your API key, so
+        never pass them to a web page."""
+        return self._c._ag_ui(f"/flows/{_q(flow_id)}/ag-ui")
+
     def runs(self, flow_id: str, limit: Optional[int] = None) -> List[Json]:
         """The flow's runs, newest first (limit up to 100)."""
         return self._c.request("GET", f"/flows/{_q(flow_id)}/runs" + (f"?limit={int(limit)}" if limit else ""))["runs"]
@@ -831,6 +837,11 @@ class Runs:
         q = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
         return self._c.request("GET", f"/runs/{_q(run_id)}/activity" + (f"?{q}" if q else ""))
 
+    def ag_ui(self, run_id: str) -> Json:
+        """A run that already started, as an AG-UI stream: like flows.ag_ui, and
+        following it changes nothing."""
+        return self._c._ag_ui(f"/runs/{_q(run_id)}/ag-ui")
+
     def cancel(self, run_id: str) -> Json:
         """Stops a run; its sandboxes are deleted as usual."""
         return self._c.request("POST", f"/runs/{_q(run_id)}/cancel")
@@ -1035,6 +1046,9 @@ class Sandboxes:
         self.github_runners = GitHubRunners(self)
         #: Messages between your sandboxes and your code (inside a sandbox: Channels.in_sandbox()).
         self.channels = Channels(lambda method, path, body=None: self.request(method, path, body if body is not None else None))
+
+    def _ag_ui(self, path: str) -> Json:
+        return {"url": self.base + path, "headers": {"Authorization": f"Bearer {self.api_key}"}}
 
     # -- transport -------------------------------------------------------
     # One connection per thread, kept alive between calls, so only the first

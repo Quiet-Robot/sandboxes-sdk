@@ -205,6 +205,10 @@ test("running a flow: flows.run, runs.create({ flow }) and flows.runs", async ()
   assert.deepEqual(calls.at(-1), { method: "POST", path: "/flows/flw_1/runs", query: "", auth: "Bearer qr_test", body: { guards: { maxLoops: 2 }, metadata: { who: "test" } } });
   await client.flows.run(f.id);
   assert.deepEqual(calls.at(-1).body, {});
+  const before = calls.length;
+  assert.deepEqual(client.flows.agUi(f.id), { url: "http://fake/api/v1/flows/flw_1/ag-ui", headers: { Authorization: "Bearer qr_test" } });
+  assert.equal(client.runs.agUi("run/1").url, "http://fake/api/v1/runs/run%2F1/ag-ui");
+  assert.equal(calls.length, before, "it only says where to connect");
   const c = await client.runs.create({ flow: f.id, size: { cpus: 2 } });
   assert.equal(c.flowId, f.id);
   assert.deepEqual(calls.at(-1), { method: "POST", path: "/runs", query: "", auth: "Bearer qr_test", body: { flow: "flw_1", size: { cpus: 2 } } });

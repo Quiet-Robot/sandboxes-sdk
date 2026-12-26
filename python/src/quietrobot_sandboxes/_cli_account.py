@@ -488,11 +488,15 @@ def _held_text(cmd: Any) -> str:
     agent's AskUser, or a flow's Ask a person step) what it asks, its choices
     and the draft to edit."""
     cmd = cmd or ""
-    if not cmd.startswith(_ASK_MARK):
+    # A question is one line of JSON, then `true`. Anything more would run, so it is shown whole, as a command.
+    line, _, rest = cmd[len(_ASK_MARK):].partition("\n")
+    if not cmd.startswith(_ASK_MARK) or rest != "true":
         return f"$ {cmd}"
     try:
-        j = json.loads(cmd[len(_ASK_MARK):].split("\n")[0])
+        j = json.loads(line)
     except ValueError:
+        return f"$ {cmd}"
+    if not isinstance(j, dict) or not isinstance(j.get("question"), str):
         return f"$ {cmd}"
     out = f"? {j.get('question', '')}"
     labels = [o.get("label") for o in j.get("options") or [] if isinstance(o, dict) and o.get("label")]

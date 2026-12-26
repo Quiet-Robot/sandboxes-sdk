@@ -2392,6 +2392,12 @@ function checkBaseUrl(raw: string, allowInsecure: boolean): void {
   );
 }
 
+/** What an AG-UI client needs to reach a flow or a run. */
+export interface AgUiEndpoint {
+  url: string;
+  headers: Record<string, string>;
+}
+
 export class Sandboxes {
   private apiKey: string;
   private base: string;
@@ -2408,6 +2414,10 @@ export class Sandboxes {
     checkBaseUrl(root, env.QR_ALLOW_INSECURE_HTTP === "1" || opts.fetch !== undefined);
     this.base = root + "/api/v1";
     this.f = opts.fetch ?? fetch;
+  }
+
+  private agUi(path: string): AgUiEndpoint {
+    return { url: this.base + path, headers: { Authorization: `Bearer ${this.apiKey}` } };
   }
 
   /** @internal Ends a request early. The E2B layer's time limits use it. */
@@ -2742,6 +2752,12 @@ export class Sandboxes {
     restore: (id: string, version: number): Promise<Flow> => this.request<Flow>("POST", `/flows/${enc(id)}/restore`, { version }),
     /** Runs the flow, like runs.create({ flow: id }). The run's flowVersion says which version it ran. */
     run: (id: string, opts: RunFlowOptions = {}): Promise<Run> => this.request<Run>("POST", `/flows/${enc(id)}/runs`, opts),
+    /**
+     * The flow as an AG-UI agent (https://docs.ag-ui.com): where an AG-UI client sends its runs, and the headers it
+     * sends. In your server: new HttpAgent(qr.flows.agUi(id)) with @ag-ui/client. The headers hold your API key, so
+     * never pass them to a web page.
+     */
+    agUi: (id: string): AgUiEndpoint => this.agUi(`/flows/${enc(id)}/ag-ui`),
     /** The flow's runs, newest first (limit up to 100). */
     runs: async (id: string, opts: { limit?: number } = {}): Promise<Run[]> =>
       (await this.request<{ runs: Run[] }>("GET", `/flows/${enc(id)}/runs${query({ limit: opts.limit })}`)).runs,
@@ -2843,6 +2859,8 @@ export class Sandboxes {
     /** Everything the run did, in time order: steps, agent turns, commands, files, checks and holds for a person. Filter by kind, tone or step. */
     activity: (id: string, opts: { kind?: RunActivityEvent["kind"][]; tone?: RunActivityEvent["tone"]; step?: string } = {}): Promise<RunActivity> =>
       this.request<RunActivity>("GET", `/runs/${enc(id)}/activity${query({ kind: opts.kind?.join(","), tone: opts.tone, step: opts.step })}`),
+    /** A run that already started, as an AG-UI stream: like flows.agUi, and following it changes nothing. */
+    agUi: (id: string): AgUiEndpoint => this.agUi(`/runs/${enc(id)}/ag-ui`),
     /** Stops a run; its sandboxes are deleted as usual. */
     cancel: (id: string): Promise<Run> => this.request<Run>("POST", `/runs/${enc(id)}/cancel`),
     /** Keeps a finished run's step outputs past your plan's run history. */

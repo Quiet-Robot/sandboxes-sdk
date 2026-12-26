@@ -346,6 +346,12 @@ class AsyncFlows(_Twin):
         flow's. The run's "flowVersion" says which version it ran."""
         return _wrap(await _threads.run(self._sync.run, flow_id, guards=guards, size=size, metadata=metadata))
 
+    async def ag_ui(self, flow_id: str) -> Json:
+        """The flow as an AG-UI agent (https://docs.ag-ui.com): {"url", "headers"}
+        for the AG-UI client in your server. The headers hold your API key, so
+        never pass them to a web page."""
+        return _wrap(await _threads.run(self._sync.ag_ui, flow_id))
+
     async def runs(self, flow_id: str, limit: Optional[int]=None) -> List[Json]:
         """The flow's runs, newest first (limit up to 100)."""
         return _wrap(await _threads.run(self._sync.runs, flow_id, limit))
@@ -513,6 +519,11 @@ class AsyncRuns(_Twin):
 
         ``kind`` is a list of kinds (``"tool.call"``, ``"check"``, ...), ``tone`` one of ``ok``, ``fail``, ``wait``, ``info``."""
         return _wrap(await _threads.run(self._sync.activity, run_id, kind, tone, step))
+
+    async def ag_ui(self, run_id: str) -> Json:
+        """A run that already started, as an AG-UI stream: like flows.ag_ui, and
+        following it changes nothing."""
+        return _wrap(await _threads.run(self._sync.ag_ui, run_id))
 
     async def cancel(self, run_id: str) -> Json:
         """Stops a run; its sandboxes are deleted as usual."""

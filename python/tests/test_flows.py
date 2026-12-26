@@ -355,6 +355,13 @@ def test_cli_flows_validate_export_update(env, tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)["title"] == "Agent Playground flow"
 
 
+def test_ag_ui_says_where_to_connect(api, qr):
+    calls = len(api.calls)
+    assert qr.flows.ag_ui("flw_1") == {"url": f"{api.url}/api/v1/flows/flw_1/ag-ui", "headers": {"Authorization": "Bearer qr_test"}}
+    assert qr.runs.ag_ui("run/1")["url"] == f"{api.url}/api/v1/runs/run%2F1/ag-ui"
+    assert len(api.calls) == calls
+
+
 def test_draft_from_plain_words(api, qr):
     d = qr.flows.draft("every Monday, summarize last week's issues")
     assert api.calls[-1] == ("POST", "/flows/draft")
