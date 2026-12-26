@@ -736,11 +736,15 @@ class GitHubRunners:
         """A new webhook secret: the old one stops working at once."""
         return self._c.request("POST", f"/github-runners/{_q(pool_id)}/rotate-secret")
 
-    def jobs(self, *, limit: Optional[int] = None, pool: Optional[str] = None, repo: Optional[str] = None, status: Optional[str] = None) -> List[Json]:
+    def jobs(self, *, limit: Optional[int] = None, pool: Optional[str] = None, repo: Optional[str] = None, status: Optional[str] = None,
+             q: Optional[str] = None, failed: Optional[bool] = None, before: Optional[str] = None) -> List[Json]:
         """Jobs across every pool, newest first, each with waitSec, billedSec, costUsd and
-        githubUsd (a GitHub-hosted runner with the same core count, rounded up to the minute)."""
-        q = {k: v for k, v in {"limit": limit, "pool": pool, "repo": repo, "status": status}.items() if v is not None}
-        return self._c.request("GET", "/github-runners/jobs" + (f"?{urllib.parse.urlencode(q)}" if q else ""))["jobs"]
+        githubUsd (a GitHub-hosted runner with the same core count, rounded up to the minute).
+        q finds words in the names of the job, its workflow and its repository, failed keeps only
+        jobs that failed, before (the last job's id) goes further back."""
+        only = {"limit": limit, "pool": pool, "repo": repo, "status": status, "q": q, "failed": None if failed is None else str(failed).lower(), "before": before}
+        params = {k: v for k, v in only.items() if v is not None}
+        return self._c.request("GET", "/github-runners/jobs" + (f"?{urllib.parse.urlencode(params)}" if params else ""))["jobs"]
 
     def job(self, job_id: str) -> Json:
         """One job in full (steps, timings, size, peak use, cost, why it failed): {"job": ..., "connection": ...}."""

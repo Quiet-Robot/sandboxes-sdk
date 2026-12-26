@@ -2906,8 +2906,11 @@ export class Sandboxes {
     delete: (id: string): Promise<{ id: string; deleted: boolean }> => this.request("DELETE", `/github-runners/${enc(id)}`),
     /** A new webhook secret: the old one stops working at once. */
     rotateSecret: (id: string): Promise<GitHubRunnerPool> => this.request<GitHubRunnerPool>("POST", `/github-runners/${enc(id)}/rotate-secret`),
-    /** Jobs across every pool, newest first, each with its cost and GitHub's price for the same. */
-    jobs: async (opts: { limit?: number; pool?: string; repo?: string; status?: string } = {}): Promise<GitHubRunnerJob[]> =>
+    /**
+     * Jobs across every pool, newest first, each with its cost and GitHub's price for the same. `q` finds words in the names of
+     * the job, its workflow and its repository, `failed` keeps only jobs that failed, `before` (the last job's id) goes further back.
+     */
+    jobs: async (opts: { limit?: number; pool?: string; repo?: string; status?: string; q?: string; failed?: boolean; before?: string } = {}): Promise<GitHubRunnerJob[]> =>
       (await this.request<{ jobs: GitHubRunnerJob[] }>("GET", `/github-runners/jobs${query(opts)}`)).jobs,
     /** One job in full: steps with their times, timings, size, peak use, cost and why it failed. `id` is the job's id from jobs(). */
     job: async (id: string): Promise<{ job: GitHubRunnerJob; connection: { id: string; name: string } | null }> => this.request("GET", `/github-runners/jobs/${enc(id)}`),

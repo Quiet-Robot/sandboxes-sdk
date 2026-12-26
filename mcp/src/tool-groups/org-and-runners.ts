@@ -190,6 +190,8 @@ function registerRunnerReadTools(ctx: McpToolContext) {
         days: z.number().int().min(1).max(90).optional().describe("How many days back for the totals (default 30)"),
         limit: z.number().int().min(1).max(200).optional().describe("How many recent jobs (default 20)"),
         repo: z.string().optional().describe("Only jobs of one repository, owner/name"),
+        q: z.string().min(1).max(200).optional().describe("Only jobs with these words in the name of the job, its workflow or its repository. github_runners_search_logs looks inside logs"),
+        failed: z.boolean().optional().describe("Only jobs that failed: a step did, or no runner could be started"),
       },
       annotations: { readOnlyHint: true },
     },
@@ -197,7 +199,7 @@ function registerRunnerReadTools(ctx: McpToolContext) {
       const c = qr();
       const [summary, jobs, connections] = await Promise.all([
         c.githubRunners.summary({ days: a.days }),
-        c.githubRunners.jobs({ limit: a.limit ?? 20, repo: a.repo }),
+        c.githubRunners.jobs({ limit: a.limit ?? 20, repo: a.repo, q: a.q, failed: a.failed }),
         c.githubRunners.list(),
       ]);
       // No indentation: with many jobs it is a quarter of the answer.

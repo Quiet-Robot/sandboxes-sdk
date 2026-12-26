@@ -9,6 +9,8 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 - New: a Playground run's timeline (`trace()`, `qr trace`, the MCP tool `get_trace`) has its AI calls with their model, tokens and
   cost, its tool calls, and the time it waited for a person or to try again. `run` adds how long it worked and waited, and what it cost.
+- New: `githubRunners.jobs()` finds jobs by name (`q`), keeps only failed ones (`failed`) and goes further back (`before`). In the
+  CLI: `qr runners jobs --find`, `--failed` and `--before`. The MCP tool `github_runners_report` takes `q` and `failed`.
 - New: search the logs of your GitHub jobs across every repository: `githubRunners.searchLogs("ECONNREFUSED")`, `qr runners search-logs`
   and the MCP tool `github_runners_search_logs`. Turn on `saveLogs` for a runner connection first.
 - New: alerts about Playground runs that need a look: no progress, one step failing again and again, or a cost far above what the

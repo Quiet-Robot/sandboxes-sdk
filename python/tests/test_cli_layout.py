@@ -23,7 +23,8 @@ class _FakeRunners:
         self._calls.append(("runners.list",))
         return [{"id": "ghr_1", "name": "acme", "cpus": 2, "cpuClass": "eco", "enabled": True}]
 
-    def jobs(self, limit: Any = None, repo: Any = None, status: Any = None) -> list:
+    def jobs(self, limit: Any = None, repo: Any = None, status: Any = None, **only: Any) -> list:
+        assert only == {"q": None, "failed": None, "before": None}
         self._calls.append(("runners.jobs", limit, repo, status))
         return [{"repo": "acme/app", "jobName": "ci", "githubJobId": 1, "status": "done", "cpus": 2, "costUsd": 0.0125, "githubUsd": 0.04}]
 

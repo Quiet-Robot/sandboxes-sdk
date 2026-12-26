@@ -52,6 +52,7 @@ test("GitHub runner pools", async () => {
   await client.githubRunners.rotateSecret("ghr_1");
   await client.githubRunners.delete("ghr_1");
   await client.githubRunners.jobs({ limit: 5, repo: "acme/app" });
+  await client.githubRunners.jobs({ q: "unit tests", failed: true, before: "ghj_9" });
   await client.githubRunners.cache("ghr_1", { repository: "acme/app" });
   await client.githubRunners.purgeCache("ghr_1", "acme/app");
   await client.githubRunners.job("ghj_1");
@@ -70,6 +71,7 @@ test("GitHub runner pools", async () => {
     "POST /github-runners/ghr_1/rotate-secret",
     "DELETE /github-runners/ghr_1",
     "GET /github-runners/jobs?limit=5&repo=acme%2Fapp",
+    "GET /github-runners/jobs?q=unit+tests&failed=true&before=ghj_9",
     "GET /github-runners/ghr_1/cache?repository=acme%2Fapp",
     "DELETE /github-runners/ghr_1/cache?repository=acme%2Fapp",
     "GET /github-runners/jobs/ghj_1",

@@ -62,6 +62,7 @@ def test_github_runners() -> None:
     qr.github_runners.rotate_secret("ghr_1")
     qr.github_runners.delete("ghr_1")
     qr.github_runners.jobs(limit=5, repo="acme/app")
+    qr.github_runners.jobs(q="unit tests", failed=True, before="ghj_9")
     qr.github_runners.cache("ghr_1", repository="acme/app")
     qr.github_runners.purge_cache("ghr_1", "acme/app")
     qr.github_runners.job("ghj_1")
@@ -80,6 +81,7 @@ def test_github_runners() -> None:
         ("POST", "/github-runners/ghr_1/rotate-secret"),
         ("DELETE", "/github-runners/ghr_1"),
         ("GET", "/github-runners/jobs?limit=5&repo=acme%2Fapp"),
+        ("GET", "/github-runners/jobs?q=unit+tests&failed=true&before=ghj_9"),
         ("GET", "/github-runners/ghr_1/cache?repository=acme%2Fapp"),
         ("DELETE", "/github-runners/ghr_1/cache?repository=acme%2Fapp"),
         ("GET", "/github-runners/jobs/ghj_1"),

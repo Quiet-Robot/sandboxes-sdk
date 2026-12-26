@@ -440,10 +440,12 @@ class AsyncGitHubRunners(_Twin):
         """A new webhook secret: the old one stops working at once."""
         return _wrap(await _threads.run(self._sync.rotate_secret, pool_id))
 
-    async def jobs(self, *, limit: Optional[int]=None, pool: Optional[str]=None, repo: Optional[str]=None, status: Optional[str]=None) -> List[Json]:
+    async def jobs(self, *, limit: Optional[int]=None, pool: Optional[str]=None, repo: Optional[str]=None, status: Optional[str]=None, q: Optional[str]=None, failed: Optional[bool]=None, before: Optional[str]=None) -> List[Json]:
         """Jobs across every pool, newest first, each with waitSec, billedSec, costUsd and
-        githubUsd (a GitHub-hosted runner with the same core count, rounded up to the minute)."""
-        return _wrap(await _threads.run(self._sync.jobs, limit=limit, pool=pool, repo=repo, status=status))
+        githubUsd (a GitHub-hosted runner with the same core count, rounded up to the minute).
+        q finds words in the names of the job, its workflow and its repository, failed keeps only
+        jobs that failed, before (the last job's id) goes further back."""
+        return _wrap(await _threads.run(self._sync.jobs, limit=limit, pool=pool, repo=repo, status=status, q=q, failed=failed, before=before))
 
     async def job(self, job_id: str) -> Json:
         """One job in full (steps, timings, size, peak use, cost, why it failed): {"job": ..., "connection": ...}."""

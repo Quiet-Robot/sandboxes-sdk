@@ -109,7 +109,7 @@ def _runners_list(gr: Any, a: argparse.Namespace) -> int:
 
 
 def _runners_jobs(gr: Any, a: argparse.Namespace) -> int:
-    rows = gr.jobs(limit=a.limit, repo=a.repo, status=a.status)
+    rows = gr.jobs(limit=a.limit, repo=a.repo, status=a.status, q=a.find, failed=a.failed or None, before=a.before)
     text = "\n".join(
         f"{j['repo']:<28} {(j.get('jobName') or str(j['githubJobId']))[:28]:<28} {j['status']:<9} {j['cpus']} vCPU "
         f"cost {_usd(j.get('costUsd')):<9} github {_usd(j.get('githubUsd'))}"
@@ -364,6 +364,9 @@ def add_runners_parser(sub: Any, common: argparse.ArgumentParser) -> None:
     rj.add_argument("--limit", type=int, help="how many jobs (up to 200)")
     rj.add_argument("--repo", help="only one repository, owner/name")
     rj.add_argument("--status", help="only one status, such as done, failed or skipped")
+    rj.add_argument("--find", metavar="WORDS", help="only jobs with these words in the name of the job, its workflow or its repository")
+    rj.add_argument("--failed", action="store_true", help="only jobs that failed: a step did, or no runner could be started")
+    rj.add_argument("--before", metavar="JOB", help="only jobs older than this one, to go further back")
     rjob = rua.add_parser("job", parents=[common], help="one job: status, steps, cost; --log adds GitHub's log split into steps")
     rjob.add_argument("job", help="the job's id (qr runners jobs --json)")
     rjob.add_argument("--log", action="store_true", help="also read GitHub's log of the job")
