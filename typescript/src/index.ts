@@ -781,7 +781,7 @@ export interface Trace {
   spans: {
     id: string;
     parentId: string | null;
-    kind: "sandbox" | "step" | "command";
+    kind: "sandbox" | "step" | "command" | "ai" | "tool" | "wait" | "approval";
     name: string;
     cmd?: string;
     sandboxId: string | null;
@@ -791,10 +791,19 @@ export interface Trace {
     failed: boolean;
     exitCode?: number | null;
     executionId?: string;
+    /** On a run's step: what its sandbox time cost. */
+    costUsd?: number;
+    /** On a step or a model call: what the AI provider charges for it, on your own key. */
+    aiCostUsd?: number;
+    ai?: { model: string | null; tokensIn: number; tokensOut: number; cachedIn?: number };
+    /** On a step, its message; on a model call, the start of its reply. */
+    text?: string;
   }[];
   events: { at: string; action: string; text: string; failed: boolean; sandboxId: string }[];
   /** True when the oldest commands or events were left out. */
   cut: boolean;
+  /** Only on a run. Waiting is time with nothing running; waitingForPersonMs is the part of it spent on approvals. */
+  run?: { status: string; workingMs: number; waitingMs: number; waitingForPersonMs: number; costUsd: number; aiCostUsd: number; error: string | null };
 }
 
 /** Where the organization's sandbox activity is sent, and how much was sent this month. */

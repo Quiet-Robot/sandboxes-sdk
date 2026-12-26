@@ -201,6 +201,10 @@ def cmd_trace(qr: Sandboxes, a: argparse.Namespace) -> int:
         for s in t["spans"]
     ] + [(e["at"], f"{e['at'][11:19]}  {'':>10}  {'FAILED' if e['failed'] else '':<6}  {e['text']}") for e in t["events"]]
     head = f"{t['name']} ({t['id']}), started {t['startedAt'][:19]}Z" + (", the oldest are left out" if t["cut"] else "")
+    if run := t.get("run"):
+        minutes = lambda ms: f"{ms / 60_000:.1f} min"
+        head += (f"\n{run['status']}: worked {minutes(run['workingMs'])}, waited {minutes(run['waitingMs'])}"
+                 f" ({minutes(run['waitingForPersonMs'])} for a person). Quiet Robot charges ${run['costUsd']:.2f}, AI provider usage ${run['aiCostUsd']:.2f}")
     _print(a, t, "\n".join([head, *(line for _, line in sorted(rows, key=lambda r: r[0]))]))
     return 0
 

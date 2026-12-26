@@ -100,7 +100,7 @@ and run the tests".
 | `pause_sandbox` / `resume_sandbox` | Freezes it (paused time isn't billed) and picks up again |
 | `sandbox_report` | What happened in a sandbox, from its audit log: approvals, hosts reached and blocked, files, timeline |
 | `search_logs` | Searches what happened in every sandbox: words in a command or its output, one sandbox, a time, or only what failed. Secrets we recognize are hidden |
-| `get_trace` | One sandbox or Playground run laid out in time: its commands, how long each took, which failed, and blocked connections |
+| `get_trace` | One sandbox or Playground run laid out in time: its commands, how long each took, which failed, and blocked connections. For a run, also its AI calls, tool calls, waits and cost |
 | `list_alerts` | Playground runs that need a look: stuck, failing again and again, or costing far more than usual |
 | `mute_alert` | Mute an alert for a while or for the rest of its run, or unmute it |
 | `alert_settings` | Read or change when a run raises an alert, and who is emailed |

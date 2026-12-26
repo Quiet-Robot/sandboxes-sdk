@@ -7,6 +7,8 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+- New: a Playground run's timeline (`trace()`, `qr trace`, the MCP tool `get_trace`) has its AI calls with their model, tokens and
+  cost, its tool calls, and the time it waited for a person or to try again. `run` adds how long it worked and waited, and what it cost.
 - New: alerts about Playground runs that need a look: no progress, one step failing again and again, or a cost far above what the
   flow's runs usually have. `alerts.list()`, `mute()`, `unmute()`, `settings()` and `updateSettings()` (in Python `alerts()`,
   `mute_alert()`, `unmute_alert()`, `alert_settings()` and `update_alert_settings()`), `qr alerts`, the MCP tools `list_alerts`,

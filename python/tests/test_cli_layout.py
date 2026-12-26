@@ -349,6 +349,9 @@ def test_search_logs_and_trace(monkeypatch: pytest.MonkeyPatch, capsys: pytest.C
     assert cli.main(["trace", "sbx_1"]) == 0
     head, blocked, ran = capsys.readouterr().out.splitlines()
     assert head.startswith("web (sbx_1)") and "example.com" in blocked and "2.5 s" in ran and ran.endswith("npm test")
+    trace["run"] = {"status": "done", "workingMs": 60_000, "waitingMs": 90_000, "waitingForPersonMs": 30_000, "costUsd": 0.09, "aiCostUsd": 1.06, "error": None}
+    assert cli.main(["trace", "run_1"]) == 0
+    assert "done: worked 1.0 min, waited 1.5 min (0.5 min for a person). Quiet Robot charges $0.09, AI provider usage $1.06" in capsys.readouterr().out
 
 
 def test_alerts(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
