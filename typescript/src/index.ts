@@ -1616,7 +1616,7 @@ export interface FlowValidation {
   size?: RunSize;
 }
 
-/** Limits the server checks between steps. Defaults 5 loops, 300 s, $0.25; at most 50, 3600 s, $5. */
+/** Limits the server checks between steps. Defaults 5 loops, 3600 s, $2; at most 50, 3600 s, $5. */
 export interface Guards {
   maxLoops?: number;
   /** Seconds the run spends working. Waiting for people and Wait steps don't count. */

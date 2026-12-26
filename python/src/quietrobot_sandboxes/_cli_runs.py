@@ -24,8 +24,8 @@ def _graph_args(c: argparse.ArgumentParser) -> None:
 
 def _guard_args(c: argparse.ArgumentParser) -> None:
     c.add_argument("--max-loops", type=int, help="guard: stop after this many loops (default 5)")
-    c.add_argument("--time-sec", type=int, help="guard: stop after this many seconds (default 300)")
-    c.add_argument("--budget", type=float, metavar="DOLLARS", help="guard: stop once it has spent this much (default 0.25)")
+    c.add_argument("--time-sec", type=int, help="guard: stop after this many seconds (default 3600)")
+    c.add_argument("--budget", type=float, metavar="DOLLARS", help="guard: stop once it has spent this much (default 2)")
     c.add_argument("--cpu-class", choices=["eco", "standard", "performance"])
     c.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16])
     c.add_argument("--memory-mb", type=int)

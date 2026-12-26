@@ -116,7 +116,7 @@ class RunTracker:
     thread's open run.
 
     guards: {"maxLoops", "timeSec", "budgetUsd"}, checked by the server against
-    the reported steps (defaults 5 loops, 300 s, $0.25). name: the run's name
+    the reported steps (defaults 5 loops, 3600 s, $2). name: the run's name
     (the compiled graph's name by default). metadata: extra tags for the run.
     """
 
