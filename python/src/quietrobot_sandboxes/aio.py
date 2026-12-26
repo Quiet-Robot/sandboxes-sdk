@@ -1578,6 +1578,29 @@ class AsyncSandboxes(_Twin):
         time: {"spans", "events", ...}, its commands, their results and what went wrong."""
         return _wrap(await _threads.run(self._sync.trace, ref))
 
+    async def alerts(self, *, state: Optional[str]=None, run: Optional[str]=None, limit: Optional[int]=None) -> Json:
+        """Playground runs that need a look, newest first ({"alerts": [...]}): stuck,
+        failing again and again, or costing far more than usual. state is open
+        (the default), muted or cleared. An alert never stops a run."""
+        return _wrap(await _threads.run(self._sync.alerts, state=state, run=run, limit=limit))
+
+    async def mute_alert(self, alert_id: str, *, minutes: Optional[int]=None) -> Json:
+        """Mutes an alert for some minutes, or for the rest of its run."""
+        return _wrap(await _threads.run(self._sync.mute_alert, alert_id, minutes=minutes))
+
+    async def unmute_alert(self, alert_id: str) -> Json:
+        return _wrap(await _threads.run(self._sync.unmute_alert, alert_id))
+
+    async def alert_settings(self) -> Json:
+        """When a run raises an alert, and who is emailed."""
+        return _wrap(await _threads.run(self._sync.alert_settings))
+
+    async def update_alert_settings(self, changes: Json) -> Json:
+        """Changes the fields given, such as {"stalledMinutes": 60}, and keeps the
+        rest. None turns a rule off. "flows" is replaced whole. The checks are on
+        Pro and up."""
+        return _wrap(await _threads.run(self._sync.update_alert_settings, changes))
+
     async def telemetry_export(self) -> Json:
         """Where sandbox activity is sent ({"export": {...} or None, "usage": {...}}).
         An owner or admin sets the address in the dashboard, under OpenTelemetry."""

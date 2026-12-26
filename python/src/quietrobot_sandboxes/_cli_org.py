@@ -205,6 +205,20 @@ def cmd_trace(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_alerts(qr: Sandboxes, a: argparse.Namespace) -> int:
+    if a.mute:
+        r = qr.mute_alert(a.mute, minutes=a.minutes)
+        _print(a, r, f"Muted {r['id']} " + (f"until {r['mutedUntil'][:16]}Z" if r["mutedUntil"] else "for the rest of the run"))
+        return 0
+    if a.unmute:
+        r = qr.unmute_alert(a.unmute)
+        _print(a, r, f"Unmuted {r['id']}")
+        return 0
+    r = qr.alerts(state=a.state, run=a.run)
+    _print(a, r, "\n".join(f"{x['id']}  {x['createdAt'][:16]}Z  {x['runName']} ({x['runId']}): {x['text']}" for x in r["alerts"]) or f"No {a.state} alerts")
+    return 0
+
+
 def cmd_usage(qr: Sandboxes, a: argparse.Namespace) -> int:
     _print(a, qr.usage(a.days))
     return 0
@@ -410,6 +424,13 @@ def add_org_and_template_parsers(add: Any) -> None:
     sl.add_argument("--before", type=int, metavar="N", help="older entries: the number the last answer ended with")
     sl.add_argument("--output", type=int, metavar="CHARS", help="how much of each command's output, up to 16000 characters (default 2000)")
     add("trace", cmd_trace, "one sandbox or Playground run laid out in time: its commands, how long each took and what failed").add_argument("id", help="a sandbox's id or name, or run_...")
+    al = add("alerts", cmd_alerts, "Playground runs that need a look: stuck, failing again and again, or costing far more than usual")
+    al.add_argument("--state", choices=["open", "muted", "cleared"], default="open")
+    al.add_argument("--run", metavar="RUN", help="only this run's")
+    change = al.add_mutually_exclusive_group()
+    change.add_argument("--mute", metavar="ALERT", help="mute one, for the rest of its run or for --minutes")
+    change.add_argument("--unmute", metavar="ALERT", help="unmute one")
+    al.add_argument("--minutes", type=int, help="with --mute: 15 to 43200")
     au = add("audit", cmd_audit, "show the audit log (for one sandbox, or the organization)")
     au.add_argument("id", nargs="?")
     many = au.add_mutually_exclusive_group()

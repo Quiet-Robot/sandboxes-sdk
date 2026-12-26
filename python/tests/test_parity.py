@@ -322,6 +322,29 @@ def test_browser_look_and_act() -> None:
     assert calls[-1] == ("POST", "/sandboxes/sbx_1/browser-act", {"action": "click", "id": 12})
 
 
+def test_alerts() -> None:
+    qr, calls = client()
+    qr.alerts()
+    qr.alerts(state="muted", run="run_1", limit=5)
+    qr.mute_alert("alr_1")
+    qr.mute_alert("alr_1", minutes=60)
+    qr.unmute_alert("alr_1")
+    qr.alert_settings()
+    assert [c[:3] for c in calls] == [
+        ("GET", "/alerts", {}),
+        ("GET", "/alerts?state=muted&run=run_1&limit=5", {}),
+        ("POST", "/alerts/alr_1/mute", {}),
+        ("POST", "/alerts/alr_1/mute", {"minutes": 60}),
+        ("DELETE", "/alerts/alr_1/mute", {}),
+        ("GET", "/alerts/settings", {}),
+    ]
+    # None turns a rule off, so it has to be sent.
+    sent: List[Any] = []
+    qr.request = lambda *a, **kw: sent.append((a, kw))  # type: ignore[method-assign]
+    qr.update_alert_settings({"stalledMinutes": None})
+    assert sent == [(("PATCH", "/alerts/settings", {"stalledMinutes": None}), {"keep_none": True})]
+
+
 def test_logs() -> None:
     qr, calls = client()
     qr.search_logs()

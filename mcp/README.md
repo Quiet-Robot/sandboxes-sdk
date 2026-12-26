@@ -101,6 +101,9 @@ and run the tests".
 | `sandbox_report` | What happened in a sandbox, from its audit log: approvals, hosts reached and blocked, files, timeline |
 | `search_logs` | Searches what happened in every sandbox: words in a command or its output, one sandbox, a time, or only what failed. Secrets we recognize are hidden |
 | `get_trace` | One sandbox or Playground run laid out in time: its commands, how long each took, which failed, and blocked connections |
+| `list_alerts` | Playground runs that need a look: stuck, failing again and again, or costing far more than usual |
+| `mute_alert` | Mute an alert for a while or for the rest of its run, or unmute it |
+| `alert_settings` | Read or change when a run raises an alert, and who is emailed |
 | `storage_report` | What the organization stores, item by item with size and monthly cost, plus this month's storage bill |
 | `get_policy` | The organization's rules, read-only: defaults for new sandboxes, approval rules, Undo checkpoints, the outbound check |
 | `github_runners_report` | GitHub Actions jobs on Sandboxes: connections, 30-day jobs, minutes, cost, GitHub-hosted price for the same jobs and the saving, and the latest jobs |

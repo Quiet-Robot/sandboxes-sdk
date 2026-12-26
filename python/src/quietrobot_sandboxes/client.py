@@ -1907,6 +1907,32 @@ class Sandboxes:
         time: {"spans", "events", ...}, its commands, their results and what went wrong."""
         return self.request("GET", f"/traces/{_q(ref)}")
 
+    # -- alerts ----------------------------------------------------------
+
+    def alerts(self, *, state: Optional[str] = None, run: Optional[str] = None, limit: Optional[int] = None) -> Json:
+        """Playground runs that need a look, newest first ({"alerts": [...]}): stuck,
+        failing again and again, or costing far more than usual. state is open
+        (the default), muted or cleared. An alert never stops a run."""
+        sent = urllib.parse.urlencode({k: v for k, v in {"state": state, "run": run, "limit": limit}.items() if v is not None})
+        return self.request("GET", f"/alerts{'?' + sent if sent else ''}")
+
+    def mute_alert(self, alert_id: str, *, minutes: Optional[int] = None) -> Json:
+        """Mutes an alert for some minutes, or for the rest of its run."""
+        return self.request("POST", f"/alerts/{_q(alert_id)}/mute", {} if minutes is None else {"minutes": minutes})
+
+    def unmute_alert(self, alert_id: str) -> Json:
+        return self.request("DELETE", f"/alerts/{_q(alert_id)}/mute")
+
+    def alert_settings(self) -> Json:
+        """When a run raises an alert, and who is emailed."""
+        return self.request("GET", "/alerts/settings")
+
+    def update_alert_settings(self, changes: Json) -> Json:
+        """Changes the fields given, such as {"stalledMinutes": 60}, and keeps the
+        rest. None turns a rule off. "flows" is replaced whole. The checks are on
+        Pro and up."""
+        return self.request("PATCH", "/alerts/settings", changes, keep_none=True)
+
     # -- OpenTelemetry ---------------------------------------------------
 
     def telemetry_export(self) -> Json:

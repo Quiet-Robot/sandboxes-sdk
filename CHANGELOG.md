@@ -5,6 +5,14 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 **Changed** and **Removed** say what may need a change in your code. Names are TypeScript's; Python uses the same names in
 `snake_case`. How to use each feature is in the [docs](https://quietrobot.ai/docs/sandboxes).
 
+## Unreleased
+
+- New: alerts about Playground runs that need a look: no progress, one step failing again and again, or a cost far above what the
+  flow's runs usually have. `alerts.list()`, `mute()`, `unmute()`, `settings()` and `updateSettings()` (in Python `alerts()`,
+  `mute_alert()`, `unmute_alert()`, `alert_settings()` and `update_alert_settings()`), `qr alerts`, the MCP tools `list_alerts`,
+  `mute_alert` and `alert_settings`, and the webhook events `run.alert` and `run.alert_cleared`. An alert never stops a run.
+  The checks are on Pro and up; below it a check reads as off, and changing one answers 403.
+
 ## 0.10.0
 
 - New: a Playground run whose sandbox is lost goes on in another, from its last checkpoint. `runs.get()` lists them as

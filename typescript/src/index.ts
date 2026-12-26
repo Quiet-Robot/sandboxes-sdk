@@ -736,6 +736,39 @@ export interface LogEntry {
   };
 }
 
+/** A Playground run that needs a look. */
+export interface RunAlert {
+  id: string;
+  runId: string;
+  runName: string;
+  flowId: string | null;
+  kind: "stalled" | "failures" | "spend" | "budget" | "limit";
+  text: string;
+  link: { label: string; href: string } | null;
+  state: "open" | "muted" | "cleared";
+  /** Null while muted: for the rest of the run. */
+  mutedUntil: string | null;
+  createdAt: string;
+  clearedAt: string | null;
+}
+
+/** When a run raises an alert. Null turns a rule off. */
+export interface AlertRules {
+  /** Minutes with no step, command, output or AI call: 15 to 720, 30 unless changed. */
+  stalledMinutes: number | null;
+  /** How many times in a row one step fails: 2 to 20, 3 unless changed. */
+  failures: number | null;
+  /** How many times its flow's usual cost a run has spent: 2 to 20, 3 unless changed. */
+  spendTimes: number | null;
+}
+
+export interface AlertSettings extends AlertRules {
+  emailStarter: boolean;
+  emailAdmins: boolean;
+  /** Limits of their own for some flows, by flow id. */
+  flows: Record<string, Partial<AlertRules>>;
+}
+
 /** One sandbox or Playground run laid out in time. */
 export interface Trace {
   id: string;
@@ -2616,6 +2649,18 @@ export class Sandboxes {
     setCredentials: (id: string, creds: { username?: string | null; password?: string | null; totpSecret?: string | null }): Promise<BrowserLoginInfo> =>
       this.request("PUT", `/browser-logins/${enc(id)}/credentials`, creds),
     clearCredentials: (id: string): Promise<BrowserLoginInfo> => this.request("DELETE", `/browser-logins/${enc(id)}/credentials`),
+  };
+
+  /** Playground runs that need a look: stuck, failing again and again, or costing far more than usual. An alert never stops a run. */
+  readonly alerts = {
+    /** Newest first; the open ones unless `state` says otherwise. */
+    list: (opts: { state?: "open" | "muted" | "cleared"; run?: string; limit?: number } = {}): Promise<{ alerts: RunAlert[] }> => this.request("GET", `/alerts${query(opts)}`),
+    /** For some minutes, or for the rest of its run when left out. */
+    mute: (id: string, opts: { minutes?: number } = {}): Promise<RunAlert> => this.request("POST", `/alerts/${enc(id)}/mute`, opts),
+    unmute: (id: string): Promise<RunAlert> => this.request("DELETE", `/alerts/${enc(id)}/mute`),
+    settings: (): Promise<AlertSettings> => this.request("GET", "/alerts/settings"),
+    /** Changes the fields given and keeps the rest. `flows` is replaced whole. The checks are on Pro and up. */
+    updateSettings: (changes: Partial<AlertSettings>): Promise<AlertSettings> => this.request("PATCH", "/alerts/settings", changes),
   };
 
   /** Lifecycle events sent to your own URLs, signed the Standard Webhooks way. Check them with verifyWebhook(). */

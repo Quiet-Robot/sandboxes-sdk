@@ -351,6 +351,18 @@ def test_search_logs_and_trace(monkeypatch: pytest.MonkeyPatch, capsys: pytest.C
     assert head.startswith("web (sbx_1)") and "example.com" in blocked and "2.5 s" in ran and ran.endswith("npm test")
 
 
+def test_alerts(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
+    alert = {"id": "alr_1", "runId": "run_1", "runName": "Import", "text": "No progress for 37 min", "createdAt": "2027-01-15T09:00:00.000Z", "mutedUntil": None}
+    qr = SimpleNamespace(alerts=lambda **_: {"alerts": [alert]}, mute_alert=lambda ref, minutes: alert, unmute_alert=lambda ref: alert)
+    monkeypatch.setattr(cli, "Sandboxes", lambda **_: qr)
+    assert cli.main(["alerts"]) == 0
+    assert capsys.readouterr().out == "alr_1  2027-01-15T09:00Z  Import (run_1): No progress for 37 min\n"
+    assert cli.main(["alerts", "--mute", "alr_1"]) == 0
+    assert "Muted alr_1 for the rest of the run" in capsys.readouterr().out
+    assert cli.main(["alerts", "--unmute", "alr_1"]) == 0
+    assert "Unmuted alr_1" in capsys.readouterr().out
+
+
 def test_audit_all_exports_every_event(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
     asked: list[dict[str, Any]] = []
     monkeypatch.setattr(cli, "Sandboxes", lambda **_: SimpleNamespace(export_audit=lambda **o: asked.append(o) or []))
