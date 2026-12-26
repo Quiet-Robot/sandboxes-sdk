@@ -1261,6 +1261,8 @@ export interface GraphNode {
   retries?: number;
   /** With retries: seconds before trying again (10 by default), doubling each time, at most 600. */
   retryDelaySec?: number;
+  /** run and code: never start the step again on its own. Left out, a step whose sandbox is lost while it runs goes again in a new one, so it can do part of its work twice. Not with retries. */
+  runOnce?: boolean;
   /** Any step two or more arrows reach: true waits until every branch leading here has finished, then runs once ("Wait for all of them" in the builder, the same as a merge step). */
   waitForAll?: boolean;
   /** Claude model and agent steps: another Claude model that answers when model is busy (429), down (5xx), not found or slow, at its own prices. "none" turns the flow's backupModel off here. */
@@ -2086,6 +2088,20 @@ export interface RunPreview {
   expiresAt: string | null;
 }
 
+/** A sandbox a run lost, and the one made in its place. */
+export interface RecoveredSandbox {
+  /** main, or the lane's or named sandbox's name. */
+  sandbox: string;
+  lost: string;
+  now: string;
+  /** The checkpoint the new one started from; null when it started new, with the flow's input files. */
+  snapshotId: string | null;
+  at: string;
+  why: string;
+  /** The steps it interrupted. */
+  steps: string[];
+}
+
 export interface Run {
   id: string;
   name: string;
@@ -2114,6 +2130,8 @@ export interface Run {
   values?: Record<string, string> | null;
   /** A rerun from a step (runs.rerun): the run and step it started from, and the checkpoint its main sandbox started with. */
   rerunOf?: { runId: string; stepId: string; node: string; label: string; snapshotId: string | null } | null;
+  /** The sandboxes the run lost and replaced on the way, oldest first (the newest 50). */
+  recovered?: RecoveredSandbox[];
   sandboxes: Record<string, string>;
   graph: Graph;
   forecast: Forecast | null;

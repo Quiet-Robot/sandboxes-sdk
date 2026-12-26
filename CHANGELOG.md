@@ -7,6 +7,8 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+- New: a Playground run whose sandbox is lost goes on in another, from its last checkpoint. `runs.get()` lists them as
+  `recovered`. A `run` or `code` step takes `runOnce: true` when it must never happen twice: it then fails instead of running again.
 - **Changed:** San Jose (`us-sanjose`) is available on request: ask support@quietrobot.ai. Until we turn it on for your organization,
   a new sandbox that names it is refused with a 400 that says so. One already there still wakes, forks and resizes there.
 - New: show and steer flow runs in your own app over [AG-UI](https://docs.ag-ui.com). `flows.agUi(id)` and `runs.agUi(id)` give an
