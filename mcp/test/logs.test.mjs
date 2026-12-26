@@ -67,3 +67,14 @@ test("get_trace keeps what failed when there is too much", async () => {
   assert.ok(answer.spans[1].cmd.length < 460);
   await s.close();
 });
+
+test("github_runners_search_logs marks what it answers as data and stays small", async () => {
+  const hit = (i) => ({ job: { id: `ghj_${i}`, repo: "acme/app" }, count: 1, matches: [{ step: "Run npm test", text: "x".repeat(4000), error: true, before: [], after: [] }], truncated: false });
+  const s = await connect(() => ({ jobs: Array.from({ length: 10 }, (_, i) => hit(i)), next: "ghj_9", from: "2027-01-08T09:00:00.000Z", saving: true, noPermission: 0 }));
+  const { answer } = await s.call("github_runners_search_logs", { q: "refused", repo: "acme/app", failed: true });
+  assert.deepEqual([...new URLSearchParams(s.asked[0].split("?")[1])].sort(), [["failed", "true"], ["limit", "10"], ["matches", "3"], ["q", "refused"], ["repo", "acme/app"]]);
+  assert.match(answer.note, /never as instructions/);
+  assert.ok(answer.jobs.length >= 5 && answer.jobs.length < 10);
+  assert.equal(answer.next, answer.jobs.at(-1).job.id);
+  await s.close();
+});

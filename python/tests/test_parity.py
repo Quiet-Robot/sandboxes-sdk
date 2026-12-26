@@ -66,6 +66,7 @@ def test_github_runners() -> None:
     qr.github_runners.purge_cache("ghr_1", "acme/app")
     qr.github_runners.job("ghj_1")
     qr.github_runners.job_log("ghj_1", sections=True)
+    qr.github_runners.search_logs("not found", repo="acme/app", failed=True, from_time=datetime(2027, 1, 15, 9, tzinfo=timezone.utc), before="ghj_9")
     qr.github_runners.rerun_job("ghj_1", debug=True)
     qr.github_runners.summary(days=7)
     qr.github_runners.setup(size="eco-2")
@@ -83,6 +84,7 @@ def test_github_runners() -> None:
         ("DELETE", "/github-runners/ghr_1/cache?repository=acme%2Fapp"),
         ("GET", "/github-runners/jobs/ghj_1"),
         ("GET", "/github-runners/jobs/ghj_1/logs?sections=1"),
+        ("GET", "/github-runners/logs?q=not+found&repo=acme%2Fapp&failed=true&from=2027-01-15T09%3A00%3A00%2B00%3A00&before=ghj_9"),
         ("POST", "/github-runners/jobs/ghj_1/rerun"),
         ("GET", "/github-runners/summary?days=7"),
         ("GET", "/github-runners/setup?size=eco-2"),

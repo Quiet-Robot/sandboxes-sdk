@@ -108,6 +108,7 @@ and run the tests".
 | `get_policy` | The organization's rules, read-only: defaults for new sandboxes, approval rules, Undo checkpoints, the outbound check |
 | `github_runners_report` | GitHub Actions jobs on Sandboxes: connections, 30-day jobs, minutes, cost, GitHub-hosted price for the same jobs and the saving, and the latest jobs |
 | `github_runners_job` | One runner job: status, why it failed, steps with times, size, cost; with `log` GitHub's own log split into steps |
+| `github_runners_search_logs` | Finds words in the logs of finished runner jobs across every repository, with the step and the lines around each match. For connections that save their logs |
 | `github_runners_rerun` | Re-runs a finished job on GitHub (needs the app's Actions: Read and write) |
 | `github_runners_cache` | What a runner connection's Actions cache holds and how often it helps: size per repository, newest entries, limits, hit rates |
 | `github_runners_cache_purge` | Clears one repository's runner cache (destructive) |

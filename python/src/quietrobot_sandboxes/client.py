@@ -724,7 +724,7 @@ class GitHubRunners:
 
     def update(self, pool_id: str, **options: Any) -> Json:
         """Changes the pool: token, labels, template, cpuClass, cpus, region, egress,
-        maxRunners, jobTimeoutSec, standbyRunners (0 to 2 fresh runners kept waiting per size; needs a card), enabled, name; for an app pool, repositories ("all" or a
+        maxRunners, jobTimeoutSec, standbyRunners (0 to 2 fresh runners kept waiting per size; needs a card), saveLogs (keep finished jobs' logs, to search), enabled, name; for an app pool, repositories ("all" or a
         list of owner/name). forkPullRequests="allow" needs a signed-in person (dashboard)."""
         return self._c.request("PATCH", f"/github-runners/{_q(pool_id)}", options)
 
@@ -749,6 +749,30 @@ class GitHubRunners:
     def job_log(self, job_id: str, *, sections: bool = False) -> Json:
         """GitHub's log of a job: the last 400,000 characters as `text`, or with sections=True split into the set-up, each step and the clean-up."""
         return self._c.request("GET", f"/github-runners/jobs/{_q(job_id)}/logs" + ("?sections=1" if sections else ""))
+
+    def search_logs(
+        self,
+        q: str,
+        *,
+        repo: Optional[str] = None,
+        workflow: Optional[str] = None,
+        job: Optional[str] = None,
+        failed: bool = False,
+        from_time: Any = None,
+        to_time: Any = None,
+        before: Optional[str] = None,
+        limit: Optional[int] = None,
+        matches: Optional[int] = None,
+    ) -> Json:
+        """Finds words in the logs of finished jobs across every repository, newest first:
+        {"jobs", "next", "from", "saving", "noPermission"}. The last 7 days unless from_time
+        says otherwise. Pass "next" back as before for older jobs. Searches connections that
+        save their logs: update(pool_id, saveLogs=True)."""
+        params = {
+            "q": q, "repo": repo, "workflow": workflow, "job": job, "failed": "true" if failed else None, "from": _iso(from_time),
+            "to": _iso(to_time), "before": before, "limit": limit, "matches": matches,
+        }
+        return self._c.request("GET", "/github-runners/logs?" + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None}))
 
     def rerun_job(self, job_id: str, *, debug: bool = False) -> Json:
         """Re-runs a finished job on GitHub, like its Re-run button. Needs the app's Actions: Read and write permission

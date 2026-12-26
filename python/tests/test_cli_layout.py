@@ -354,6 +354,24 @@ def test_search_logs_and_trace(monkeypatch: pytest.MonkeyPatch, capsys: pytest.C
     assert "done: worked 1.0 min, waited 1.5 min (0.5 min for a person). Quiet Robot charges $0.09, AI provider usage $1.06" in capsys.readouterr().out
 
 
+def test_runners_search_logs(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
+    job = {"id": "ghj_1", "repo": "acme/app", "workflow": "CI", "name": "test", "conclusion": "failure", "endedAt": "2027-01-15T09:00:00.000Z"}
+    hit = {"job": job, "count": 3, "matches": [{"step": "Run npm test", "text": "ECONNREFUSED", "error": True, "before": [], "after": []}], "truncated": False}
+    found = {"jobs": [hit], "next": "ghj_1", "from": "2027-01-08T09:00:00.000Z", "saving": True, "noPermission": 0}
+    asked: list[Any] = []
+    gr = SimpleNamespace(search_logs=lambda q, **o: asked.append((q, o)) or found, update=lambda ref, **o: asked.append((ref, o)) or {})
+    monkeypatch.setattr(cli, "Sandboxes", lambda **_: SimpleNamespace(github_runners=gr))
+    assert cli.main(["runners", "search-logs", "connection", "refused", "--failed", "--repo", "acme/app"]) == 0
+    assert asked[0][0] == "connection refused" and asked[0][1]["failed"] is True and asked[0][1]["repo"] == "acme/app"
+    out = capsys.readouterr().out
+    assert "acme/app  CI / test  [failure]  ghj_1\n    Run npm test: ECONNREFUSED\n    and 2 more lines\nolder: --before ghj_1" in out
+    found.update(jobs=[], next=None, saving=False)
+    cli.main(["runners", "search-logs", "x1"])
+    assert "qr runners save-logs CONNECTION on" in capsys.readouterr().out
+    cli.main(["runners", "save-logs", "ghr_1", "off"])
+    assert asked[-1] == ("ghr_1", {"saveLogs": False})
+
+
 def test_alerts(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
     alert = {"id": "alr_1", "runId": "run_1", "runName": "Import", "text": "No progress for 37 min", "createdAt": "2027-01-15T09:00:00.000Z", "mutedUntil": None}
     qr = SimpleNamespace(alerts=lambda **_: {"alerts": [alert]}, mute_alert=lambda ref, minutes: alert, unmute_alert=lambda ref: alert)

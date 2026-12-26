@@ -152,6 +152,37 @@ def _runners_job(gr: Any, a: argparse.Namespace) -> int:
     return 0
 
 
+def _format_log_hit(h: dict) -> str:
+    j = h["job"]
+    more = h["count"] - len(h["matches"])
+    lines = [f"{j['endedAt'][:19]}Z  {j['repo']}  {j.get('workflow') or ''} / {j.get('name') or ''}  [{j.get('conclusion') or '-'}]  {j['id']}"]
+    lines += [f"    {m['step']}: {m['text'].strip()}" for m in h["matches"]]
+    return "\n".join(lines + ([f"    and {more} more line{'s' if more > 1 else ''}"] if more else []))
+
+
+def _runners_search_logs(gr: Any, a: argparse.Namespace) -> int:
+    r = gr.search_logs(
+        " ".join(a.words), repo=a.repo, workflow=a.workflow, job=a.job, failed=a.failed, from_time=a.from_time, to_time=a.to_time,
+        before=a.before, limit=a.limit, matches=a.matches,
+    )
+    none = f"Nothing found since {r['from']}. --from looks further back."
+    if not r["saving"]:
+        none = "No connection saves its job logs. Turn it on with: qr runners save-logs CONNECTION on"
+    text = "\n".join(_format_log_hit(h) for h in r["jobs"]) or none
+    if r["noPermission"]:
+        text += f"\n{r['noPermission']} jobs' logs couldn't be read: the connection needs the Actions: Read-only permission on GitHub"
+    if r["next"]:
+        text += f"\nolder: --before {r['next']}"
+    _print(a, r, text)
+    return 0
+
+
+def _runners_save_logs(gr: Any, a: argparse.Namespace) -> int:
+    r = gr.update(a.connection, saveLogs=a.on == "on")
+    _print(a, r, "Finished jobs' logs are saved from now on, and those of the last two days." if a.on == "on" else "Job logs are no longer saved, and the saved copies are deleted.")
+    return 0
+
+
 def _runners_rerun(gr: Any, a: argparse.Namespace) -> int:
     r = gr.rerun_job(a.job, debug=a.debug)
     _print(a, r, f"Started again. The new job shows up in `qr runners jobs` in a few seconds. {r['runUrl']}")
@@ -218,6 +249,8 @@ _RUNNER_ACTIONS = {
     "ls": _runners_list,
     "jobs": _runners_jobs,
     "job": _runners_job,
+    "search-logs": _runners_search_logs,
+    "save-logs": _runners_save_logs,
     "rerun": _runners_rerun,
     "savings": _runners_savings,
     "setup": _runners_setup,
@@ -334,6 +367,20 @@ def add_runners_parser(sub: Any, common: argparse.ArgumentParser) -> None:
     rjob = rua.add_parser("job", parents=[common], help="one job: status, steps, cost; --log adds GitHub's log split into steps")
     rjob.add_argument("job", help="the job's id (qr runners jobs --json)")
     rjob.add_argument("--log", action="store_true", help="also read GitHub's log of the job")
+    rsl = rua.add_parser("search-logs", parents=[common], help="find words in the logs of finished jobs, across every repository")
+    rsl.add_argument("words", nargs="+", help="words in one line of a log, such as ECONNREFUSED")
+    rsl.add_argument("--repo", help="only one repository, owner/name")
+    rsl.add_argument("--workflow", help="only one workflow, by its name")
+    rsl.add_argument("--job", help="only jobs with this name")
+    rsl.add_argument("--failed", action="store_true", help="only jobs that failed")
+    rsl.add_argument("--from", dest="from_time", metavar="TIME", help="such as 2027-01-15T09:00:00Z (default: the last 7 days)")
+    rsl.add_argument("--to", dest="to_time", metavar="TIME", help="up to this time")
+    rsl.add_argument("--limit", type=int, help="1 to 100 jobs, default 20")
+    rsl.add_argument("--matches", type=int, help="lines to show for each job, 1 to 20 (default 5)")
+    rsl.add_argument("--before", metavar="ID", help="older jobs: the id the last answer ended with")
+    rsv = rua.add_parser("save-logs", parents=[common], help="keep finished jobs' logs to search, or stop and delete them")
+    rsv.add_argument("connection", help="the connection's id (qr runners list)")
+    rsv.add_argument("on", choices=["on", "off"])
     rre = rua.add_parser("rerun", parents=[common], help="re-run a finished job on GitHub, like its Re-run button")
     rre.add_argument("job", help="the job's id")
     rre.add_argument("--debug", action="store_true", help="turn on GitHub's debug logging for the new run")

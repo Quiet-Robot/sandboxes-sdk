@@ -428,7 +428,7 @@ class AsyncGitHubRunners(_Twin):
 
     async def update(self, pool_id: str, **options: Any) -> Json:
         """Changes the pool: token, labels, template, cpuClass, cpus, region, egress,
-        maxRunners, jobTimeoutSec, standbyRunners (0 to 2 fresh runners kept waiting per size; needs a card), enabled, name; for an app pool, repositories ("all" or a
+        maxRunners, jobTimeoutSec, standbyRunners (0 to 2 fresh runners kept waiting per size; needs a card), saveLogs (keep finished jobs' logs, to search), enabled, name; for an app pool, repositories ("all" or a
         list of owner/name). forkPullRequests="allow" needs a signed-in person (dashboard)."""
         return _wrap(await _threads.run(self._sync.update, pool_id, **_callbacks(options)))
 
@@ -452,6 +452,13 @@ class AsyncGitHubRunners(_Twin):
     async def job_log(self, job_id: str, *, sections: bool=False) -> Json:
         """GitHub's log of a job: the last 400,000 characters as `text`, or with sections=True split into the set-up, each step and the clean-up."""
         return _wrap(await _threads.run(self._sync.job_log, job_id, sections=sections))
+
+    async def search_logs(self, q: str, *, repo: Optional[str]=None, workflow: Optional[str]=None, job: Optional[str]=None, failed: bool=False, from_time: Any=None, to_time: Any=None, before: Optional[str]=None, limit: Optional[int]=None, matches: Optional[int]=None) -> Json:
+        """Finds words in the logs of finished jobs across every repository, newest first:
+        {"jobs", "next", "from", "saving", "noPermission"}. The last 7 days unless from_time
+        says otherwise. Pass "next" back as before for older jobs. Searches connections that
+        save their logs: update(pool_id, saveLogs=True)."""
+        return _wrap(await _threads.run(self._sync.search_logs, q, repo=repo, workflow=workflow, job=job, failed=failed, from_time=from_time, to_time=to_time, before=before, limit=limit, matches=matches))
 
     async def rerun_job(self, job_id: str, *, debug: bool=False) -> Json:
         """Re-runs a finished job on GitHub, like its Re-run button. Needs the app's Actions: Read and write permission

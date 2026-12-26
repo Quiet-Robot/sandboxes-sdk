@@ -1903,6 +1903,8 @@ export interface GitHubRunnerOptions {
   egress?: { mode: "allowlist" | "open"; allow?: string[] };
   /** Root for job steps. Only a signed-in person can turn it on. */
   allowSudo?: boolean;
+  /** Keep a copy of each finished job's GitHub log, so searchLogs() can find words in it. Off by default; turning it off deletes the copies. */
+  saveLogs?: boolean;
   maxRunners?: number;
   jobTimeoutSec?: number;
   /** 0 to 2 fresh runners kept registered and waiting per size (2 and 4 vCPUs) in your most recently active private repository. Each takes one job and is replaced. Needs a paid plan with a card; up to 2 per size. You pay for a standby by the second at the runner price while it waits ($0.002 a minute for 2 vCPUs, $0.004 for 4); off by default. */
@@ -1913,6 +1915,27 @@ export interface GitHubRunnerOptions {
   repositories?: "all" | string[];
   /** "allow" only from a signed-in person; allowed fork jobs never get sudo or open internet. */
   forkPullRequests?: "block" | "allow";
+}
+
+/** A finished job whose saved log holds the words you searched for, from githubRunners.searchLogs(). */
+export interface GitHubRunnerLogHit {
+  job: { id: string; repo: string; workflow: string | null; name: string | null; conclusion: string | null; endedAt: string; headSha: string | null; githubUrl: string | null };
+  /** Lines that hold the words. `matches` has the first of them. */
+  count: number;
+  matches: { step: string; text: string; error: boolean; before: string[]; after: string[] }[];
+  /** The log was longer than we keep: its start wasn't searched. */
+  truncated: boolean;
+}
+
+export interface GitHubRunnerLogSearch {
+  jobs: GitHubRunnerLogHit[];
+  /** Pass as `before` for older jobs; null when there are none. */
+  next: string | null;
+  from: string;
+  /** Whether any connection saves its jobs' logs. */
+  saving: boolean;
+  /** Jobs whose log couldn't be read, because the connection may not read Actions on GitHub. */
+  noPermission: number;
 }
 
 /** One GitHub Actions job that ran (or was meant to run) on Sandboxes, with what it cost. */
@@ -2891,6 +2914,17 @@ export class Sandboxes {
     /** GitHub's log of a job: the last 400,000 characters, and with `sections` split into the set-up, each step and the clean-up. */
     jobLog: (id: string, opts: { sections?: boolean } = {}): Promise<{ truncated: boolean; text?: string; sections?: { name: string; failed: boolean; lines: { t: string; k?: string }[] }[] }> =>
       this.request("GET", `/github-runners/jobs/${enc(id)}/logs${query({ sections: opts.sections ? "1" : undefined })}`),
+    /**
+     * Finds words in the logs of finished jobs across every repository, newest first. The last 7 days unless `from`
+     * says otherwise. Searches connections with `saveLogs` on: update(id, { saveLogs: true }).
+     */
+    searchLogs: (
+      q: string,
+      opts: { repo?: string; workflow?: string; job?: string; failed?: boolean; from?: string | Date; to?: string | Date; before?: string; limit?: number; matches?: number } = {},
+    ): Promise<GitHubRunnerLogSearch> => {
+      const time = (t?: string | Date) => (t instanceof Date ? t.toISOString() : t);
+      return this.request("GET", `/github-runners/logs${query({ q, ...opts, failed: opts.failed ? "true" : undefined, from: time(opts.from), to: time(opts.to) })}`);
+    },
     /** Re-runs a finished job on GitHub, like its Re-run button (`debug` turns on GitHub's debug logging). Needs the app's Actions: Read and write; otherwise a 409 github_permission says what to approve. */
     rerunJob: (id: string, opts: { debug?: boolean } = {}): Promise<{ ok: boolean; runUrl: string }> => this.request("POST", `/github-runners/jobs/${enc(id)}/rerun`, { debug: opts.debug === true }),
     /** The last `days` (default 30) of jobs: count, minutes, cost, GitHub's price, the saving and the median wait to start. */
