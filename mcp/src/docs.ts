@@ -242,7 +242,7 @@ export const INTENTS: Intent[] = [
     title: "Find why something failed in the logs",
     words: ["logs", "log", "search logs", "why did it fail", "failed", "trace", "timeline", "exit code", "what happened", "debug", "output", "opentelemetry"],
     tools: ["search_logs", "get_trace", "get_command", "list_alerts", "mute_alert", "alert_settings"],
-    steps: ["search_logs with failed: true lists what went wrong, with the end of each command's output.", "get_trace lays out the sandbox or run it happened in, in time order. get_command has a command's whole output.", "list_alerts has the Playground runs that are stuck, keep failing or cost far more than usual."],
+    steps: ["search_logs with failed: true lists what went wrong, with the end of each command's output. source: all adds Playground runs and GitHub jobs.", "get_trace lays out the sandbox or run it happened in, in time order. get_command has a command's whole output.", "list_alerts has the Playground runs that are stuck, keep failing or cost far more than usual."],
     example: { tool: "search_logs", arguments: { failed: true } },
     cli: "qr search-logs --failed",
     docs: [D("sandboxes/logs")],

@@ -736,6 +736,45 @@ export interface LogEntry {
   };
 }
 
+/** What to search with `logs.searchAll()`. */
+export interface LogSearchAll extends Omit<LogSearch, "sandboxId" | "before"> {
+  /** "all" when left out. `kind` says what to look at in sandboxes. */
+  source?: "all" | "sandboxes" | "runs" | "jobs";
+  /** The `next` of the answer before, with the same words and filters. */
+  before?: string;
+}
+
+/** Something that ran: what happened in a sandbox, a step or the end of a Playground run, or a finished GitHub job. */
+export interface LogItem {
+  source: "sandbox" | "run" | "job";
+  id: string;
+  at: string;
+  text: string;
+  failed: boolean;
+  status: string | null;
+  durationMs: number | null;
+  sandbox: { id: string; name: string | null } | null;
+  /** The run it was part of; `step` is null for the run itself. */
+  run: { id: string; name: string; step: string | null } | null;
+  job: { id: string; repo: string; workflow: string | null; name: string | null; githubUrl: string | null } | null;
+  command?: LogEntry["command"];
+  /** What a step said, or why a run failed. */
+  output?: { text: string; cut: boolean };
+  /** Lines of a job's log that hold the words. */
+  log?: { count: number; matches: { step: string; text: string; error: boolean; before: string[]; after: string[] }[]; truncated: boolean };
+}
+
+export interface LogSearchAllAnswer {
+  items: LogItem[];
+  /** Pass as `before` for older ones; null when there are none. */
+  next: string | null;
+  from: string;
+  /** Sources that took too long and aren't in this answer: search them alone, or a shorter time. */
+  leftOut: ("sandboxes" | "runs" | "jobs")[];
+  /** Whether any runner connection saves its jobs' logs, and how many GitHub wouldn't let us read. Null when job logs weren't searched. */
+  jobLogs: { saving: boolean; noPermission: number } | null;
+}
+
 /** A Playground run that needs a look. */
 export interface RunAlert {
   id: string;
@@ -802,6 +841,8 @@ export interface Trace {
   events: { at: string; action: string; text: string; failed: boolean; sandboxId: string }[];
   /** True when the oldest commands or events were left out. */
   cut: boolean;
+  /** Pass as `before` for what came before this; null when nothing did. */
+  next: string | null;
   /** Only on a run. Waiting is time with nothing running; waitingForPersonMs is the part of it spent on approvals. */
   run?: { status: string; workingMs: number; waitingMs: number; waitingForPersonMs: number; costUsd: number; aiCostUsd: number; error: string | null };
 }
@@ -2716,8 +2757,11 @@ export class Sandboxes {
     /** Searches every sandbox, newest first. Pass `next` back as `before` for older entries; it is null when there are none. */
     search: (opts: LogSearch = {}): Promise<{ entries: LogEntry[]; next: number | null; from: string }> =>
       this.request("GET", `/logs${query({ ...opts, from: isoTime(opts.from), to: isoTime(opts.to) })}`),
-    /** One sandbox (id or name) or one Playground run (run_...) laid out in time: its commands, their results and what went wrong. */
-    trace: (id: string): Promise<Trace> => this.request("GET", `/traces/${enc(id)}`),
+    /** Searches sandboxes, Playground runs and GitHub jobs at once, newest first. Pass `next` back as `before` for older ones. */
+    searchAll: (opts: LogSearchAll = {}): Promise<LogSearchAllAnswer> =>
+      this.request("GET", `/logs/all${query({ ...opts, from: isoTime(opts.from), to: isoTime(opts.to) })}`),
+    /** One sandbox (id or name) or one Playground run (run_...) laid out in time: its commands, their results and what went wrong. Pass `next` back as `before` for what came earlier. */
+    trace: (id: string, opts: { before?: string | Date } = {}): Promise<Trace> => this.request("GET", `/traces/${enc(id)}${query({ before: isoTime(opts.before) })}`),
   };
 
   /** Sandbox activity sent to your OpenTelemetry tool. An owner or admin sets the address in the dashboard, under OpenTelemetry; a key can read it and test it. */

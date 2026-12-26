@@ -1930,10 +1930,36 @@ class Sandboxes:
         sent = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
         return self.request("GET", f"/logs{'?' + sent if sent else ''}")
 
-    def trace(self, ref: str) -> Json:
+    def search_all_logs(
+        self,
+        q: Optional[str] = None,
+        *,
+        source: Optional[str] = None,
+        kind: Optional[str] = None,
+        failed: bool = False,
+        from_time: Any = None,
+        to_time: Any = None,
+        before: Optional[str] = None,
+        limit: Optional[int] = None,
+        output_chars: Optional[int] = None,
+    ) -> Json:
+        """Searches sandboxes, Playground runs and GitHub jobs at once, newest first:
+        {"items", "next", "from", "leftOut", "jobLogs"}. source is all (the default),
+        sandboxes, runs or jobs. Pass "next" back as before for older ones. leftOut
+        names what took too long to search. The rest is as in search_logs()."""
+        params = {
+            "q": q, "source": source, "kind": kind, "failed": "true" if failed else None, "from": _iso(from_time),
+            "to": _iso(to_time), "before": before, "limit": limit, "outputChars": output_chars,
+        }
+        sent = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
+        return self.request("GET", f"/logs/all{'?' + sent if sent else ''}")
+
+    def trace(self, ref: str, *, before: Any = None) -> Json:
         """One sandbox (id or name) or one Playground run (run_...) laid out in
-        time: {"spans", "events", ...}, its commands, their results and what went wrong."""
-        return self.request("GET", f"/traces/{_q(ref)}")
+        time: {"spans", "events", ...}, its commands, their results and what went wrong. Pass "next" back as
+        before for what came earlier."""
+        sent = urllib.parse.urlencode({"before": _iso(before)}) if before else ""
+        return self.request("GET", f"/traces/{_q(ref)}{'?' + sent if sent else ''}")
 
     # -- alerts ----------------------------------------------------------
 

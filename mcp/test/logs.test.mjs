@@ -50,6 +50,19 @@ test("search_logs answers with everything when it fits", async () => {
   await s.close();
 });
 
+test("search_logs over everything keeps every item, with long texts cut to fit", async () => {
+  const items = Array.from({ length: 20 }, (_, i) => ({ source: "run", id: `st_${i}`, at: "2027-01-15T09:00:00.000Z", text: "Load", failed: true, status: "failed", durationMs: 1, sandbox: null, run: { id: "run_1", name: "Import", step: "Load" }, job: null, output: { text: `${"x".repeat(4000)} the end`, cut: false } }));
+  const s = await connect((path) => (path.endsWith("/all") ? { items, next: "abc", from: "2027-01-14T09:00:00.000Z", leftOut: [], jobLogs: null } : { entries: [], next: null, from: "2027-01-14T09:00:00.000Z" }));
+  const { text, answer } = await s.call("search_logs", { source: "all", before: "xyz" });
+  assert.equal(s.asked[0], "/logs/all?limit=20&outputChars=1000&source=all&before=xyz");
+  assert.ok(text.length < 36_000, `${text.length}`);
+  assert.deepEqual([answer.items.length, answer.next], [20, "abc"]);
+  assert.ok(answer.items[0].output.text.endsWith("the end") && answer.items[0].output.cut);
+  await s.call("search_logs", { source: "all", sandboxId: "web" });
+  assert.equal(s.asked[1], "/logs?limit=20&outputChars=1000&sandboxId=web", "one sandbox is the sandbox search");
+  await s.close();
+});
+
 test("get_trace keeps what failed when there is too much", async () => {
   const at = (i) => new Date(Date.UTC(2027, 0, 15, 9, 0, i)).toISOString();
   const spans = [

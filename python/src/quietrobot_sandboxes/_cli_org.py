@@ -172,10 +172,43 @@ def _log_line(e: Dict[str, Any]) -> str:
     return "\n".join([f"{line}{c['cmd']}  ({ended}, {c['executionId']})", *(f"    {x}" for x in said.splitlines())])
 
 
+def _item_line(i: Dict[str, Any]) -> str:
+    where = i["job"]["repo"] if i["job"] else i["run"]["name"] if i["run"] else i["sandbox"].get("name") or i["sandbox"]["id"]
+    ref = i["job"]["id"] if i["job"] else i["run"]["id"] if i["run"] else i["sandbox"]["id"]
+    line = f"{i['at'][:19]}Z  {where:<20} {'FAILED ' if i['failed'] else ''}{i['text']}  ({', '.join(x for x in (i['status'], ref) if x)})"
+    c = i.get("command")
+    said = [c["stdout"], c["stderr"]] if c else [(i.get("output") or {}).get("text", "")]
+    log = i.get("log")
+    lines = [f"{m['step']}: {m['text']}" for m in log["matches"]] if log else "\n".join(x.rstrip("\n") for x in said if x).splitlines()
+    return "\n".join([line, *(f"    {x}" for x in lines)])
+
+
+def _search_all_logs(qr: Sandboxes, a: argparse.Namespace) -> int:
+    if a.sandbox:
+        raise SystemExit("--sandbox searches one sandbox: leave out --in")
+    r = qr.search_all_logs(
+        " ".join(a.words) or None, source=a.source, kind=a.kind, failed=a.failed, from_time=a.from_time, to_time=a.to_time,
+        before=a.before, limit=a.limit, output_chars=a.output,
+    )
+    text = "\n".join(_item_line(i) for i in r["items"]) or f"Nothing found since {r['from']}. --from looks further back."
+    if r["leftOut"]:
+        text += f"\ntook too long and left out: {', '.join(r['leftOut'])}. Search it alone with --in, or a shorter time"
+    if r["jobLogs"] and not r["jobLogs"]["saving"]:
+        text += "\nGitHub jobs were searched by name only: qr runners save-logs CONNECTION on keeps their logs"
+    if r["next"]:
+        text += f"\nolder: --before {r['next']}"
+    _print(a, r, text)
+    return 0
+
+
 def cmd_search_logs(qr: Sandboxes, a: argparse.Namespace) -> int:
+    if a.source:
+        return _search_all_logs(qr, a)
+    if a.before and not a.before.isdigit():
+        raise SystemExit("--before must be the number the last answer ended with")
     r = qr.search_logs(
         " ".join(a.words) or None, sandbox_id=a.sandbox, kind=a.kind, failed=a.failed, from_time=a.from_time, to_time=a.to_time,
-        before=a.before, limit=a.limit, output_chars=a.output,
+        before=int(a.before) if a.before else None, limit=a.limit, output_chars=a.output,
     )
     text = "\n".join(_log_line(e) for e in r["entries"]) or f"Nothing found since {r['from']}. --from looks further back."
     if r["next"]:
@@ -194,13 +227,13 @@ def _seconds(start: str, end: Optional[str]) -> str:
 
 
 def cmd_trace(qr: Sandboxes, a: argparse.Namespace) -> int:
-    t = qr.trace(a.id)
+    t = qr.trace(a.id, before=a.before)
     rows = [
         (s["startedAt"], f"{s['startedAt'][11:19]}  {_seconds(s['startedAt'], s['endedAt']):>10}  {'FAILED' if s['failed'] else 'ok':<6}  "
          f"{'  ' if s['parentId'] else ''}{(s.get('cmd') or s['name']).splitlines()[0]}")
         for s in t["spans"]
     ] + [(e["at"], f"{e['at'][11:19]}  {'':>10}  {'FAILED' if e['failed'] else '':<6}  {e['text']}") for e in t["events"]]
-    head = f"{t['name']} ({t['id']}), started {t['startedAt'][:19]}Z" + (", the oldest are left out" if t["cut"] else "")
+    head = f"{t['name']} ({t['id']}), started {t['startedAt'][:19]}Z" + (f", the oldest are left out (--before {t['next']} shows them)" if t.get("next") else ", the oldest are left out" if t["cut"] else "")
     if run := t.get("run"):
         minutes = lambda ms: f"{ms / 60_000:.1f} min"
         head += (f"\n{run['status']}: worked {minutes(run['workingMs'])}, waited {minutes(run['waitingMs'])}"
@@ -419,15 +452,18 @@ def add_governance_and_wallet_parsers(sub: Any, add: Any, common: argparse.Argum
 def add_org_and_template_parsers(add: Any) -> None:
     sl = add("search-logs", cmd_search_logs, "search what happened in every sandbox: commands, their output, connections and errors")
     sl.add_argument("words", nargs="*", help="words in a command, its output or a host; leave out for everything")
+    sl.add_argument("--in", dest="source", choices=["all", "sandboxes", "runs", "jobs"], help="all: sandboxes, Playground runs and GitHub jobs at once; or only one of them")
     sl.add_argument("--sandbox", metavar="ID", help="only this sandbox, by id or name")
     sl.add_argument("--failed", action="store_true", help="only what failed")
     sl.add_argument("--kind", choices=["activity", "commands", "network", "all"], help="default activity: all but allowed connections")
     sl.add_argument("--from", dest="from_time", metavar="TIME", help="such as 2027-01-15T09:00:00Z (default: the last 24 hours)")
     sl.add_argument("--to", dest="to_time", metavar="TIME", help="up to this time")
     sl.add_argument("--limit", type=int, help="1 to 200 entries, default 50")
-    sl.add_argument("--before", type=int, metavar="N", help="older entries: the number the last answer ended with")
+    sl.add_argument("--before", metavar="NEXT", help="older entries: what the last answer ended with")
     sl.add_argument("--output", type=int, metavar="CHARS", help="how much of each command's output, up to 16000 characters (default 2000)")
-    add("trace", cmd_trace, "one sandbox or Playground run laid out in time: its commands, how long each took and what failed").add_argument("id", help="a sandbox's id or name, or run_...")
+    c = add("trace", cmd_trace, "one sandbox or Playground run laid out in time: its commands, how long each took and what failed")
+    c.add_argument("id", help="a sandbox's id or name, or run_...")
+    c.add_argument("--before", metavar="TIME", help="only what started before this")
     al = add("alerts", cmd_alerts, "Playground runs that need a look: stuck, failing again and again, or costing far more than usual")
     al.add_argument("--state", choices=["open", "muted", "cleared"], default="open")
     al.add_argument("--run", metavar="RUN", help="only this run's")

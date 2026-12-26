@@ -342,7 +342,7 @@ def test_search_logs_and_trace(monkeypatch: pytest.MonkeyPatch, capsys: pytest.C
         asked.append((q, kw["failed"], kw["sandbox_id"]))
         return {"entries": [entry], "next": 9, "from": "2027-01-14T09:00:00.000Z"}
 
-    monkeypatch.setattr(cli, "Sandboxes", lambda **_: SimpleNamespace(search_logs=search, trace=lambda ref: trace))
+    monkeypatch.setattr(cli, "Sandboxes", lambda **_: SimpleNamespace(search_logs=search, trace=lambda ref, before: {**trace, "id": before or trace["id"]}))
     assert cli.main(["search-logs", "npm", "test", "--failed", "--sandbox", "web"]) == 0
     assert asked == [("npm test", True, "web")]
     out = capsys.readouterr().out
@@ -350,9 +350,28 @@ def test_search_logs_and_trace(monkeypatch: pytest.MonkeyPatch, capsys: pytest.C
     assert cli.main(["trace", "sbx_1"]) == 0
     head, blocked, ran = capsys.readouterr().out.splitlines()
     assert head.startswith("web (sbx_1)") and "example.com" in blocked and "2.5 s" in ran and ran.endswith("npm test")
+    trace.update(cut=True, next="2027-01-15T08:00:00.000Z")
+    assert cli.main(["trace", "sbx_1", "--before", "2027-01-15T08:30:00Z"]) == 0
+    assert "(2027-01-15T08:30:00Z), started 2027-01-15T09:00:00Z, the oldest are left out (--before 2027-01-15T08:00:00.000Z shows them)" in capsys.readouterr().out
     trace["run"] = {"status": "done", "workingMs": 60_000, "waitingMs": 90_000, "waitingForPersonMs": 30_000, "costUsd": 0.09, "aiCostUsd": 1.06, "error": None}
     assert cli.main(["trace", "run_1"]) == 0
     assert "done: worked 1.0 min, waited 1.5 min (0.5 min for a person). Quiet Robot charges $0.09, AI provider usage $1.06" in capsys.readouterr().out
+
+
+def test_search_logs_in_everything(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
+    base = {"at": "2027-01-15T09:00:00.000Z", "failed": True, "durationMs": 5, "sandbox": None, "run": None, "job": None}
+    job = {**base, "source": "job", "id": "ghj_1", "text": "CI / test", "status": "failed", "job": {"id": "ghj_1", "repo": "acme/app"},
+           "log": {"count": 1, "matches": [{"step": "Run npm test", "text": "ECONNREFUSED"}], "truncated": False}}
+    step = {**base, "source": "run", "id": "st_1", "text": "Load", "status": "failed", "run": {"id": "run_1", "name": "Import", "step": "Load"}, "output": {"text": "no answer", "cut": False}}
+    found = {"items": [job, step], "next": "abc", "from": "2027-01-14T09:00:00.000Z", "leftOut": ["sandboxes"], "jobLogs": {"saving": False, "noPermission": 0}}
+    asked: list[Any] = []
+    monkeypatch.setattr(cli, "Sandboxes", lambda **_: SimpleNamespace(search_all_logs=lambda q, **o: asked.append((q, o)) or found))
+    assert cli.main(["search-logs", "refused", "--in", "all", "--failed", "--before", "xyz"]) == 0
+    assert asked[0][0] == "refused" and asked[0][1]["source"] == "all" and asked[0][1]["before"] == "xyz"
+    out = capsys.readouterr().out
+    assert "acme/app             FAILED CI / test  (failed, ghj_1)\n    Run npm test: ECONNREFUSED" in out
+    assert "Import               FAILED Load  (failed, run_1)\n    no answer" in out
+    assert "left out: sandboxes" in out and "save-logs CONNECTION on" in out and out.endswith("older: --before abc\n")
 
 
 def test_runners_search_logs(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:

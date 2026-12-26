@@ -1582,10 +1582,18 @@ class AsyncSandboxes(_Twin):
         entries; it is None when there are none. Secrets we recognize are hidden."""
         return _wrap(await _threads.run(self._sync.search_logs, q, sandbox_id=sandbox_id, kind=kind, failed=failed, from_time=from_time, to_time=to_time, before=before, limit=limit, output_chars=output_chars))
 
-    async def trace(self, ref: str) -> Json:
+    async def search_all_logs(self, q: Optional[str]=None, *, source: Optional[str]=None, kind: Optional[str]=None, failed: bool=False, from_time: Any=None, to_time: Any=None, before: Optional[str]=None, limit: Optional[int]=None, output_chars: Optional[int]=None) -> Json:
+        """Searches sandboxes, Playground runs and GitHub jobs at once, newest first:
+        {"items", "next", "from", "leftOut", "jobLogs"}. source is all (the default),
+        sandboxes, runs or jobs. Pass "next" back as before for older ones. leftOut
+        names what took too long to search. The rest is as in search_logs()."""
+        return _wrap(await _threads.run(self._sync.search_all_logs, q, source=source, kind=kind, failed=failed, from_time=from_time, to_time=to_time, before=before, limit=limit, output_chars=output_chars))
+
+    async def trace(self, ref: str, *, before: Any=None) -> Json:
         """One sandbox (id or name) or one Playground run (run_...) laid out in
-        time: {"spans", "events", ...}, its commands, their results and what went wrong."""
-        return _wrap(await _threads.run(self._sync.trace, ref))
+        time: {"spans", "events", ...}, its commands, their results and what went wrong. Pass "next" back as
+        before for what came earlier."""
+        return _wrap(await _threads.run(self._sync.trace, ref, before=before))
 
     async def alerts(self, *, state: Optional[str]=None, run: Optional[str]=None, limit: Optional[int]=None) -> Json:
         """Playground runs that need a look, newest first ({"alerts": [...]}): stuck,

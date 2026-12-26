@@ -353,9 +353,15 @@ def test_logs() -> None:
     qr, calls = client()
     qr.search_logs()
     qr.search_logs("not found", sandbox_id="sbx_1", failed=True, from_time=datetime(2027, 1, 15, 9, tzinfo=timezone.utc), before=7, output_chars=0)
+    qr.search_all_logs()
+    qr.search_all_logs("not found", source="jobs", failed=True, from_time=datetime(2027, 1, 15, 9, tzinfo=timezone.utc), before="abc", limit=5)
     qr.trace("my box")
+    qr.trace("run_1", before="2027-01-15T09:00:00.000Z")
     assert [c[1] for c in calls] == [
         "/logs",
         "/logs?q=not+found&sandboxId=sbx_1&failed=true&from=2027-01-15T09%3A00%3A00%2B00%3A00&before=7&outputChars=0",
+        "/logs/all",
+        "/logs/all?q=not+found&source=jobs&failed=true&from=2027-01-15T09%3A00%3A00%2B00%3A00&before=abc&limit=5",
         "/traces/my%20box",
+        "/traces/run_1?before=2027-01-15T09%3A00%3A00.000Z",
     ]

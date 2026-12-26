@@ -57,6 +57,8 @@ test("GitHub runner pools", async () => {
   await client.githubRunners.purgeCache("ghr_1", "acme/app");
   await client.githubRunners.job("ghj_1");
   await client.githubRunners.jobLog("ghj_1", { sections: true });
+  await client.logs.searchAll();
+  await client.logs.searchAll({ q: "not found", source: "jobs", failed: true, from: new Date(Date.UTC(2027, 0, 15, 9)), before: "abc", limit: 5 });
   await client.githubRunners.searchLogs("not found", { repo: "acme/app", failed: true, from: new Date(Date.UTC(2027, 0, 15, 9)), before: "ghj_9" });
   await client.githubRunners.rerunJob("ghj_1", { debug: true });
   await client.githubRunners.summary({ days: 7 });
@@ -76,6 +78,8 @@ test("GitHub runner pools", async () => {
     "DELETE /github-runners/ghr_1/cache?repository=acme%2Fapp",
     "GET /github-runners/jobs/ghj_1",
     "GET /github-runners/jobs/ghj_1/logs?sections=1",
+    "GET /logs/all",
+    "GET /logs/all?q=not+found&source=jobs&failed=true&from=2027-01-15T09%3A00%3A00.000Z&before=abc&limit=5",
     "GET /github-runners/logs?q=not+found&repo=acme%2Fapp&failed=true&from=2027-01-15T09%3A00%3A00.000Z&before=ghj_9",
     "POST /github-runners/jobs/ghj_1/rerun",
     "GET /github-runners/summary?days=7",
