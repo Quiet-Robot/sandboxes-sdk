@@ -159,10 +159,11 @@ Or `"mode": "open"` for the whole internet (Pay as you go).
 
 ## What's on the runner
 
-The `github-runner` template: Debian 12 with Python 3, Node.js, git, the
-GitHub CLI, build-essential, ripgrep and uv, plus GitHub's runner. Actions
-such as `actions/setup-node`, `setup-python` and `setup-go` download what they
-need as usual.
+Every label above runs the `github-runner` template: Ubuntu 26.04 with Docker,
+Python 3, Node.js, git, the GitHub CLI, build-essential, ripgrep and uv, plus
+GitHub's runner.
+Actions such as `actions/setup-node`, `setup-python` and `setup-go` download
+what they need as usual.
 
 Need more on every runner? Build your own template on top of it and give the
 pool its name:
@@ -195,14 +196,17 @@ Billed by the second while the job runs, at the usual
 [Sandboxes prices](https://quietrobot.ai/pricing). GitHub rounds every job up
 to a whole minute.
 
-At list prices on 2026-12-04, Linux x64:
+At list prices on 2026-12-26, Linux x64:
 
 | Size | Quiet Robot (performance CPUs) | GitHub-hosted |
 | --- | --- | --- |
-| 2 vCPU, 8 GB | $0.0032 a minute | $0.006 a minute |
-| 4 vCPU, 16 GB | $0.0064 a minute | $0.012 a minute |
-| 8 vCPU, 32 GB | $0.0128 a minute | $0.022 a minute |
-| 16 vCPU, 64 GB | $0.0256 a minute | $0.042 a minute |
+| 2 vCPU, 8 GB | $0.0036 a minute | $0.006 a minute |
+| 4 vCPU, 16 GB | $0.0072 a minute | $0.012 a minute |
+| 8 vCPU, 32 GB | $0.0144 a minute | $0.022 a minute |
+| 16 vCPU, 64 GB | $0.0288 a minute | $0.042 a minute |
+
+On standard CPUs, 2 vCPU with 8 GB is $0.002 a minute. `quietrobot-ultra` is
+$0.010 a minute.
 
 GitHub's prices are from its
 [Actions runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing)
