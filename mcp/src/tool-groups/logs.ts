@@ -114,7 +114,7 @@ export function registerLogTools(ctx: McpToolContext) {
     async (a) => json({ note: NOTE, ...fitTrace(await qr().logs.trace(a.id, { before: a.before })) }),
   );
 
-  const minutes = z.number().int().min(15).max(720).nullable().optional();
+  const minutes = z.number().int().min(15).max(1440).nullable().optional();
   const rules = {
     stalledMinutes: minutes.describe("Minutes with no step, command, output or AI call. null turns it off"),
     failures: z.number().int().min(2).max(20).nullable().optional().describe("Times in a row one step fails. null turns it off"),
