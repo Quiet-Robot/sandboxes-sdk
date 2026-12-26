@@ -13,6 +13,10 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
   `atLimit: "stop"` in `guards`. A limit already at its maximum still stops the run, and a paused run is stopped after 30 days.
 - New: `guards.dayUsd`, the most a run may spend in one day. A run also pauses when an agent or a loop keeps repeating itself. New
   webhook events: `run.paused`, `run.continued` and `run.budget_warning` (at 50% and 80% of the budget).
+- New: a Playground agent step can take up to 1,000 turns (`maxTurns`, still 12 by default). A conversation that grows past 200 KB is
+  summarized and the agent goes on, where the step used to fail; that turn has `summary: true`. `runs.get()` lists an agent step's
+  latest 40 turns, and `turnCount` says how many there were.
+- New: a command in a `run`, `code`, `branch` or `agent` step may take as long as its run (`timeoutMs`), where 10 minutes was the most.
 - Fix: `qr run activity` and `qr run rerun` follow and rerun a flow run, instead of starting a sandbox with those words as its command.
 - New: alerts in a Slack channel, on Pro and up: `updateSettings({ slack: { url } })` with a Slack incoming webhook,
   `qr alerts --slack on`, or `slack` in the MCP tool `alert_settings`. `events` picks what goes there: `problem`, `paused`,

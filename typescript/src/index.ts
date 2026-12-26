@@ -1237,6 +1237,7 @@ export interface GraphNode {
   cwd?: string;
   /** run: files written before the command, path to text. */
   files?: Record<string, string>;
+  /** From 1 s, up to 24 hours for run, code, branch and agent (each command), and up to 10 minutes for the others. The run's own time limit still ends it. */
   timeoutMs?: number;
   /** The lane it runs in ("A", "B", ...) after a fork; the main sandbox otherwise. */
   sandbox?: string;
@@ -1330,7 +1331,7 @@ export interface GraphNode {
   subagents?: Subagent[];
   /** agent: names from the flow's `skills` it may load with its Skill tool. */
   skills?: string[];
-  /** agent: the most model calls (12 by default, at most 40) and the most model spend in dollars (0.50 by default) before it fails. flow: maxUsd caps what the step may spend (up to 5). */
+  /** agent: the most model calls (12 by default, at most 1,000) and the most model spend in dollars (0.50 by default) before it fails. flow: maxUsd caps what the step may spend (up to 5). */
   maxTurns?: number;
   maxUsd?: number;
   /** agent: a shell check that must exit 0 for the step to pass, like "pytest -q". */
