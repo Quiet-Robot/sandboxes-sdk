@@ -15,14 +15,14 @@ const createShape = {
   template: z.string().optional().describe("base (default), or one of ours: minimal, code-interpreter, browser, desktop, coding-agent, postgres, github-runner (Ubuntu 26.04), github-runner-full, browser-agent, docker (Docker Engine and Compose, already running), ubuntu (Ubuntu 24.04; the rest are Debian). coding-agent has Claude Code, Codex, T3 Code, git, GitHub CLI and a code editor. Or one of your own by name or id (see list_templates). go, mcp-toolbox, reverse-engineering, fullstack-js, rust, agent-frameworks and documents are archived: asking for one returns an error that names what to use instead"),
   cpus: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8), z.literal(16)]).optional().describe("vCPUs; the plan sets the maximum"),
   memoryMb: z.number().int().optional().describe("Memory in MB, a multiple of 256 from 1024 (default 2048; less is raised to 1024)"),
-  diskGb: z.union([z.literal(8), z.literal(16), z.literal(32)]).optional().describe("Disk in GB: 8 (default), 16 or 32. Ask for 16 or more for CI jobs, Docker images or big datasets (a CI runner has 14 GB free). Bigger disks need a card on file and can start a few seconds slower. Standard and performance only"),
-  cpuClass: z.enum(["eco", "standard", "performance"]).optional().describe("eco (default; shared vCPUs, lowest price; \"standard\" is the old name for it) or performance (faster vCPUs, needs a card on file); the plan decides which you can use"),
+  diskGb: z.union([z.literal(8), z.literal(16), z.literal(32)]).optional().describe("Disk in GB: 8 (default), 16 or 32. Ask for 16 or more for CI jobs, Docker images or big datasets (a CI runner has 14 GB free). Bigger disks can start a few seconds slower. Standard and performance only"),
+  cpuClass: z.enum(["eco", "standard", "performance"]).optional().describe("eco (default; shared vCPUs, lowest price; \"standard\" is the old name for it) or performance (faster vCPUs); the plan decides which you can use"),
   timeoutSec: z
     .number()
     .int()
     .refine((n) => n === 0 || n >= 10, "0, or at least 10")
     .optional()
-    .describe("Session length in seconds (default 1800). 0 is no time limit: it runs until destroyed or paused (plans with a card; the trial allows up to an hour)"),
+    .describe("Session length in seconds (default 1800). 0 is no time limit: it runs until destroyed or paused (plans with a card; Free allows up to an hour)"),
   region: z.string().optional().describe("Where it runs: na-east (the default: Quebec or Virginia, whichever has room), us-virginia, eu-frankfurt or us-sanjose (available on request). A single place you name is always where it runs"),
   egress: z.enum(["deny", "allowlist", "open"]).optional().describe("Network mode. Left out: your organization's default network from the Policies page"),
   allow: z.array(z.string()).optional().describe("Domains, IPs or CIDR ranges to allow (allowlist mode). This is the whole list, in place of the default one, so name every site the work needs: package registries, github.com and, for Docker, registry-1.docker.io, auth.docker.io, production.cloudflare.docker.com and production.cloudfront.docker.com. Leave it out to get the default sites"),

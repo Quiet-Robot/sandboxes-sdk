@@ -301,7 +301,7 @@ export const sandboxFields: INodeProperties[] = [
 					{
 						name: 'Performance',
 						value: 'performance',
-						description: 'Dedicated CPUs, needs a card on file',
+						description: 'Our fastest, with dedicated CPUs',
 					},
 				],
 				default: 'standard',

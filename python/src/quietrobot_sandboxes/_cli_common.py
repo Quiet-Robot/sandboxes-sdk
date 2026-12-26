@@ -210,7 +210,7 @@ def create_args(c: argparse.ArgumentParser) -> None:
     c.add_argument(
         "--ephemeral",
         action="store_true",
-        help="delete it when it stops (sandboxes are saved by default: files kept, kept until you delete it on a paid plan, deleted after 7 days unused on the trial)",
+        help="delete it when it stops (sandboxes are saved by default: files kept, kept until you delete it on a paid plan, deleted after 7 days unused on Free)",
     )
     c.add_argument(
         "--mode",

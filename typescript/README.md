@@ -304,7 +304,7 @@ if (job) {
 - Create options: `template`, `region`, `cpus`, `memoryMb`, `diskGb` (8, 16 or 32), `timeoutSec`,
   `cpuClass`, `autoPauseSec`, `egress`, `secrets`, `secretBudgets`, `channels`, `env`, `snapshotId`, `name`, `ephemeral`,
   `durable`, `ifExists`, `volumes`. `timeoutSec: 0` (or `sbx.setTimeout(0)`) is no time limit: it runs until
-  you destroy or pause it. It needs a card on file; the trial allows sessions up to an hour.
+  you destroy or pause it. It needs a card on file; Free allows sessions up to an hour.
 - Key rules and budgets: `qr.secrets.set(name, value, hosts, { rules, budget })`
   or `qr.secrets.update(name, { rules, budget })` limits which calls a key may
   make (`[{ methods: ["POST"], paths: ["/v1/chat/completions"] }]`) and how
@@ -318,7 +318,7 @@ if (job) {
 - Held commands: `qr.approvals.list()` lists what's waiting for a person. Only a
   person signed in to the dashboard can approve or deny.
 - Saved by default: a sandbox keeps its files through pauses and its time
-  limit, and on a paid plan is kept until you delete it (on the trial it is deleted 7 days after its last use). Pass `ephemeral: true`
+  limit, and on a paid plan is kept until you delete it (on Free it is deleted 7 days after its last use). Pass `ephemeral: true`
   for a throwaway one that is deleted when it stops. Take a snapshot to keep
   files longer.
 - Account: `qr.snapshots()`, `qr.deleteSnapshot(id)`, `qr.reservations()`,

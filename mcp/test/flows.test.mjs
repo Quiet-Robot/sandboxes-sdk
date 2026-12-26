@@ -63,7 +63,7 @@ test("the Playground tools are listed with honest hints", async () => {
   assert.deepEqual(drafted.summary, ["Fetches the issues."]);
   for (const n of ["list_recipes", "list_flows", "get_flow", "validate_flow", "get_run"]) assert.equal(tools[n].annotations.readOnlyHint, true, n);
   assert.equal(tools.cancel_run.annotations.destructiveHint, true);
-  assert.match(tools.validate_flow.description, /the trial runs 1 without a card/);
+  assert.match(tools.validate_flow.description, /Free runs 1 without a card/);
 });
 
 test("list, get, validate and save a flow", async () => {

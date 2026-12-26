@@ -1662,7 +1662,7 @@ export interface Recipe {
   icon?: string;
   /** Sandboxes it runs at once: the main one and its biggest fork's lanes. */
   sandboxes?: number;
-  /** True when it runs more sandboxes at once than the trial allows. */
+  /** True when it runs more sandboxes at once than Free allows. */
   paidPlan?: boolean;
   /**
    * Pages that open the recipe in a person's Playground builder as a flow of

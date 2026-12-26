@@ -1156,7 +1156,7 @@ class AsyncSandboxes(_Twin):
 
         Sandboxes are saved by default: the files are kept through pauses,
         the time limit and a lost host. On a paid plan the sandbox is kept until
-        you delete it; on the trial it is deleted 7 days after its last use (take a
+        you delete it; on Free it is deleted 7 days after its last use (take a
         snapshot to keep files longer). A saved
         sandbox's name works as its id. ephemeral=True makes a throwaway one,
         deleted when it stops; durable=True insists on saved (an error if it

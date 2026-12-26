@@ -14,7 +14,9 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 - **Changed:** `fork()` is typed to give `snapshot` as null (`None`) unless you name one with `snapshotId`. TypeScript code that reads
   `fork.snapshot.id` without a check no longer compiles.
 - **Changed:** GitHub runner jobs on `quietrobot` run on Ubuntu 26.04, as `ubuntu-latest` does. For Ubuntu 24.04, use
-  `quietrobot-full`, which needs a card: without one the job is skipped, with why.
+  `quietrobot-full`.
+- **Changed:** every CPU type, size and disk is open to every organization, Free included: Performance CPUs and sizes over
+  2 vCPU no longer wait for a card or for funds. Without a card, one sandbox or runner runs at a time.
 - **Changed:** the small runner image is retired. `quietrobot-slim` and the template `github-runner-slim` still work and mean
   `quietrobot` and `github-runner`, which have Docker.
 - New: `browserLook({ screenshot: true })` adds a picture of what is on the screen, for charts, maps and images, with password,
@@ -31,7 +33,7 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
   the same runner with a 32 GB disk, at the same price.
 - GitHub runner jobs can use `/dev/kvm`, for the Android emulator, QEMU and other virtual machines: `runs-on: quietrobot-kvm`,
   or `-2cpu`, `-4cpu` or `-8cpu`, at the price of performance CPUs.
-- On Pro and up, `metrics(hours)` goes back 30 days (720 hours). The trial and Pay as you go go back 7 days.
+- On Pro and up, `metrics(hours)` goes back 30 days (720 hours). Free and Pay as you go go back 7 days.
 - Sending activity to an OpenTelemetry tool is on Pro and up. `telemetryExport.get()` says `available: false` when your plan
   doesn't send it.
 - New: `exportAudit()` gives every event of the audit log, past the 1,000 of one page, and `audit()` takes `from` and `to`. In the
