@@ -23,7 +23,7 @@ const createShape = {
     .refine((n) => n === 0 || n >= 10, "0, or at least 10")
     .optional()
     .describe("Session length in seconds (default 1800). 0 is no time limit: it runs until destroyed or paused (plans with a card; the trial allows up to an hour)"),
-  region: z.string().optional().describe("Where it runs: na-east (the default: Quebec or Virginia, whichever has room), us-virginia, us-sanjose or eu-frankfurt. A single place you name is always where it runs"),
+  region: z.string().optional().describe("Where it runs: na-east (the default: Quebec or Virginia, whichever has room), us-virginia, eu-frankfurt or us-sanjose (available on request). A single place you name is always where it runs"),
   egress: z.enum(["deny", "allowlist", "open"]).optional().describe("Network mode. Left out: your organization's default network from the Policies page"),
   allow: z.array(z.string()).optional().describe("Domains, IPs or CIDR ranges to allow (allowlist mode). This is the whole list, in place of the default one, so name every site the work needs: package registries, github.com and, for Docker, registry-1.docker.io, auth.docker.io, production.cloudflare.docker.com and production.cloudfront.docker.com. Leave it out to get the default sites"),
   snapshotId: z.string().optional().describe("Start with this snapshot's files"),

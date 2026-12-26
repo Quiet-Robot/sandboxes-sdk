@@ -1127,8 +1127,8 @@ class AsyncSandboxes(_Twin):
         for CI jobs, Docker images or big datasets. A bigger disk always boots a fresh VM, so it starts slower.
 
         region is where it runs: "na-east" (the default) is Quebec or Virginia, whichever has room;
-        "us-virginia", "us-sanjose" or "eu-frankfurt" is always there, also after a wake, a fork or a resize.
-        The sandbox's own region says where it runs.
+        "us-virginia", "eu-frankfurt" or "us-sanjose" (on request: ask support@quietrobot.ai) is always
+        there, also after a wake, a fork or a resize. The sandbox's own region says where it runs.
 
         run is a first command (a string, or {"cmd", "cwd", "env", "timeoutMs"})
         run in the same request; its result is in sandbox.info["run"].

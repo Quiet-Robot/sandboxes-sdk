@@ -849,8 +849,9 @@ export interface CreateOptions {
   /** Session length in seconds, at least 10. 0 is no time limit: it runs until you destroy or pause it (Pay as you go with a card; Free allows up to an hour, no card up to 24 hours). */
   timeoutSec?: number;
   /**
-   * Where it runs. "na-east" (the default): Quebec or Virginia, whichever has room. "us-virginia", "us-sanjose" or
-   * "eu-frankfurt": always there, also after a wake, a fork or a resize. The sandbox's `region` says where it runs.
+   * Where it runs. "na-east" (the default): Quebec or Virginia, whichever has room. "us-virginia",
+   * "eu-frankfurt" or "us-sanjose": always there, also after a wake, a fork or a resize. "us-sanjose" is available on
+   * request: ask support@quietrobot.ai. The sandbox's `region` says where it runs.
    */
   region?: string;
   /** Run on one of your reserved machines; size, CPU class and region come from it. */
@@ -1402,7 +1403,7 @@ export interface GraphSetup {
  * that run. Sizes are within your plan's.
  */
 export interface GraphSandbox extends RunSize {
-  /** "na-east" (the default: Quebec or Virginia), "us-virginia", "us-sanjose" or "eu-frankfurt". */
+  /** "na-east" (the default: Quebec or Virginia), "us-virginia", "eu-frankfurt" or "us-sanjose" (available on request). */
   region?: string;
   /** Plain environment variables (up to 50, none starting with QR_). A key or password is a saved secret, never env. */
   env?: Record<string, string>;

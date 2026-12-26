@@ -7,6 +7,8 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+- **Changed:** San Jose (`us-sanjose`) is available on request: ask support@quietrobot.ai. Until we turn it on for your organization,
+  a new sandbox that names it is refused with a 400 that says so. One already there still wakes, forks and resizes there.
 - New: support requests take the topic "A region or higher limits" (`contactSupport`, `qr support new --topic`, the MCP tool
   `contact_support`).
 - **Changed:** `fork()` is typed to give `snapshot` as null (`None`) unless you name one with `snapshotId`. TypeScript code that reads
