@@ -828,7 +828,8 @@ export interface Trace {
   spans: {
     id: string;
     parentId: string | null;
-    kind: "sandbox" | "step" | "command" | "ai" | "tool" | "wait" | "approval";
+    /** span: something a program inside the sandbox timed itself, other than a model or tool call. */
+    kind: "sandbox" | "step" | "command" | "ai" | "tool" | "wait" | "approval" | "span";
     name: string;
     cmd?: string;
     sandboxId: string | null;
@@ -845,6 +846,8 @@ export interface Trace {
     ai?: { model: string | null; tokensIn: number; tokensOut: number; cachedIn?: number };
     /** On a step, its message; on a model call, the start of its reply. */
     text?: string;
+    /** Only on what a program inside the sandbox sent with OpenTelemetry: what it said about it, secrets we recognize hidden. */
+    attributes?: Record<string, string | number | boolean>;
   }[];
   events: { at: string; action: string; text: string; failed: boolean; sandboxId: string }[];
   /** True when the oldest commands or events were left out. */

@@ -228,9 +228,17 @@ def _seconds(start: str, end: Optional[str]) -> str:
 
 def cmd_trace(qr: Sandboxes, a: argparse.Namespace) -> int:
     t = qr.trace(a.id, before=a.before)
+    parents = {s.get("id"): s["parentId"] for s in t["spans"]}
+
+    def depth(s: dict) -> int:
+        n, up = 0, s["parentId"]
+        while up and n < 8:
+            n, up = n + 1, parents.get(up)
+        return n
+
     rows = [
         (s["startedAt"], f"{s['startedAt'][11:19]}  {_seconds(s['startedAt'], s['endedAt']):>10}  {'FAILED' if s['failed'] else 'ok':<6}  "
-         f"{'  ' if s['parentId'] else ''}{(s.get('cmd') or s['name']).splitlines()[0]}")
+         f"{'  ' * depth(s)}{(s.get('cmd') or s['name']).splitlines()[0]}")
         for s in t["spans"]
     ] + [(e["at"], f"{e['at'][11:19]}  {'':>10}  {'FAILED' if e['failed'] else '':<6}  {e['text']}") for e in t["events"]]
     head = f"{t['name']} ({t['id']}), started {t['startedAt'][:19]}Z" + (f", the oldest are left out (--before {t['next']} shows them)" if t.get("next") else ", the oldest are left out" if t["cut"] else "")
@@ -297,6 +305,8 @@ def cmd_policy(qr: Sandboxes, a: argparse.Namespace) -> int:
     cap = d.get("spendCapUsd")
     lines.append(f"  spend cap    {'none' if cap is None else f'${cap}'}")
     rules = [x for x in r.get("approvalRules") or [] if x.get("enabled")]
+    if "agentTraces" in r:
+        lines.append(f"Traces from your agents: {'on' if r['agentTraces'] else 'off'}")
     lines.append(f"Approval rules ({len(rules)} on):")
     for x in rules:
         lines.append(f"  {x.get('pattern')}  {x.get('description') or ''}".rstrip())

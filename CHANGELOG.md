@@ -18,6 +18,9 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
   latest 40 turns, and `turnCount` says how many there were.
 - New: a command in a `run`, `code`, `branch` or `agent` step may take as long as its run (`timeoutMs`), where 10 minutes was the most.
 - Fix: `qr run activity` and `qr run rerun` follow and rerun a flow run, instead of starting a sandbox with those words as its command.
+- New: what an agent did inside a command shows on the timeline, on Pro and up: turn on **Traces from your agents** on the
+  dashboard's OpenTelemetry page, and Claude Code and any program that uses OpenTelemetry in a new sandbox send their AI calls, tool
+  calls and other spans. `trace()`, `qr trace` and `get_trace` have them, with `kind: "span"` for the rest and `attributes`.
 - New: alerts in a Slack channel, on Pro and up: `updateSettings({ slack: { url } })` with a Slack incoming webhook,
   `qr alerts --slack on`, or `slack` in the MCP tool `alert_settings`. `events` picks what goes there: `problem`, `paused`,
   `answer` and `finished`.
