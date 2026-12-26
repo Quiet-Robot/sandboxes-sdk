@@ -34,6 +34,8 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 - On Pro and up, `metrics(hours)` goes back 30 days (720 hours). The trial and Pay as you go go back 7 days.
 - Sending activity to an OpenTelemetry tool is on Pro and up. `telemetryExport.get()` says `available: false` when your plan
   doesn't send it.
+- New: `exportAudit()` gives every event of the audit log, past the 1,000 of one page, and `audit()` takes `from` and `to`. In the
+  CLI: `qr audit --all --from TIME --to TIME --json`.
 
 ## 0.9.0
 

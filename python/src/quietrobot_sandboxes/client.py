@@ -129,6 +129,12 @@ class CommandDeniedError(SandboxesError):
         self.execution = execution
 
 
+def _sent(**params: Any) -> str:
+    """The query string of a call, without what was left out."""
+    sent = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
+    return f"?{sent}" if sent else ""
+
+
 def _iso(t: Any) -> Any:
     """A datetime as an ISO time (naive ones taken as UTC); anything else as is."""
     import datetime as _dt
@@ -1598,10 +1604,17 @@ class Sandboxes:
         """Your outbound check's address: {"url"}, null when there is none."""
         return self.request("GET", "/outbound-check")
 
-    def audit(self, before: Optional[int] = None, limit: Optional[int] = None, action: Optional[str] = None) -> List[Json]:
-        params = {k: v for k, v in {"before": before, "limit": limit, "action": action}.items() if v is not None}
-        q = "?" + urllib.parse.urlencode(params) if params else ""
-        return self.request("GET", f"/audit{q}")["events"]
+    def audit(
+        self, before: Optional[int] = None, limit: Optional[int] = None, action: Optional[str] = None, from_time: Any = None, to_time: Any = None
+    ) -> List[Json]:
+        """The audit log, newest first: up to 1000 events at a time, 100 when left
+        out, from from_time on and before to_time. Every one at once: export_audit()."""
+        return self.request("GET", "/audit" + _sent(before=before, limit=limit, action=action, **{"from": _iso(from_time), "to": _iso(to_time)}))["events"]
+
+    def export_audit(self, *, sandbox_id: Optional[str] = None, action: Optional[str] = None, from_time: Any = None, to_time: Any = None) -> List[Json]:
+        """Every event of the audit log that matches, newest first, however many
+        there are. sandbox_id takes an id or a name."""
+        return self.request("GET", "/audit/export" + _sent(sandboxId=sandbox_id, action=action, **{"from": _iso(from_time), "to": _iso(to_time)}))["events"]
 
     # -- templates -------------------------------------------------------
 
@@ -2791,8 +2804,13 @@ class Sandbox:
     def executions(self) -> List[Json]:
         return self._client.request("GET", f"/sandboxes/{_q(self.id)}/executions")["executions"]
 
-    def audit(self) -> List[Json]:
-        return self._client.request("GET", f"/sandboxes/{_q(self.id)}/audit")["events"]
+    def audit(
+        self, before: Optional[int] = None, limit: Optional[int] = None, action: Optional[str] = None, from_time: Any = None, to_time: Any = None
+    ) -> List[Json]:
+        """This sandbox's audit log, newest first: up to 1000 events at a time, 100
+        when left out. Every one at once: qr.export_audit(sandbox_id=...)."""
+        sent = _sent(before=before, limit=limit, action=action, **{"from": _iso(from_time), "to": _iso(to_time)})
+        return self._client.request("GET", f"/sandboxes/{_q(self.id)}/audit{sent}")["events"]
 
     def destroy(self, *, discard_volume_changes: bool = False) -> Json:
         """Stops the sandbox and ends its billing. Answers once it is stopped; its microVM

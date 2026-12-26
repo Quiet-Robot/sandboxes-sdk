@@ -151,7 +151,11 @@ def _audit_host(event: Dict[str, Any]) -> str:
 
 
 def cmd_audit(qr: Sandboxes, a: argparse.Namespace) -> int:
-    rows = qr.get(a.id).audit() if a.id else qr.audit(limit=a.limit)
+    which = {"action": a.action, "from_time": a.from_time, "to_time": a.to_time}
+    if a.all:
+        rows = qr.export_audit(sandbox_id=a.id, **which)
+    else:
+        rows = (qr.get(a.id) if a.id else qr).audit(limit=a.limit, **which)
     text = "\n".join(f"{e['createdAt']}  {e['action']:<22} {e.get('actorLabel') or e['actorKind']}{_audit_host(e)}" for e in rows)
     _print(a, rows, text or "No events.")
     return 0
@@ -408,7 +412,12 @@ def add_org_and_template_parsers(add: Any) -> None:
     add("trace", cmd_trace, "one sandbox or Playground run laid out in time: its commands, how long each took and what failed").add_argument("id", help="a sandbox's id or name, or run_...")
     au = add("audit", cmd_audit, "show the audit log (for one sandbox, or the organization)")
     au.add_argument("id", nargs="?")
-    au.add_argument("--limit", type=int)
+    many = au.add_mutually_exclusive_group()
+    many.add_argument("--limit", type=int, help="1 to 1000 events, default 100")
+    many.add_argument("--all", action="store_true", help="every event, however many there are (with --json, to keep a copy)")
+    au.add_argument("--action", metavar="KIND", help="one kind of event, such as exec.run")
+    au.add_argument("--from", dest="from_time", metavar="TIME", help="from this time on, such as 2027-01-15T09:00:00Z")
+    au.add_argument("--to", dest="to_time", metavar="TIME", help="before this time")
     add("usage", cmd_usage, "show this month's usage and limits").add_argument("--days", type=int)
     add("policy", cmd_policy, "show your organization's rules: defaults for new sandboxes and the approval rules")
     aiu = add("ai-usage", cmd_ai_usage, "show what your own Claude and OpenAI keys were used for, and the estimated cost")

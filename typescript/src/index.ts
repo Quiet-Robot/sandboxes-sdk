@@ -255,6 +255,16 @@ export type AiKeyUsage = {
   days: (AiUse & { day: string })[];
 };
 
+/** Which events of the audit log. */
+export interface AuditFilter {
+  /** One kind of event, such as "exec.run". */
+  action?: string;
+  /** From this time on. */
+  from?: string | Date;
+  /** Before this time. */
+  to?: string | Date;
+}
+
 export interface AuditEvent {
   seq: number;
   sandboxId: string | null;
@@ -2346,6 +2356,9 @@ function logAdded(before: string, now: string): string {
   return at < 0 ? now : now.slice(at + end.length);
 }
 
+const iso = (t?: string | Date) => (t instanceof Date ? t.toISOString() : t);
+const times = (o: AuditFilter) => ({ from: iso(o.from), to: iso(o.to) });
+
 function query(params: Record<string, unknown>): string {
   const q = new URLSearchParams(
     Object.entries(params)
@@ -3149,8 +3162,14 @@ export class Sandboxes {
     return this.request("GET", "/outbound-check");
   }
 
-  async audit(opts: { before?: number; limit?: number; action?: string } = {}): Promise<AuditEvent[]> {
-    return (await this.request<{ events: AuditEvent[] }>("GET", `/audit${query(opts)}`)).events;
+  /** The audit log, newest first: up to 1000 events at a time, 100 when left out. Every one at once: `exportAudit()`. */
+  async audit(opts: AuditFilter & { before?: number; limit?: number } = {}): Promise<AuditEvent[]> {
+    return (await this.request<{ events: AuditEvent[] }>("GET", `/audit${query({ ...opts, ...times(opts) })}`)).events;
+  }
+
+  /** Every event of the audit log that matches, newest first, however many there are. `sandboxId` takes an id or a name. */
+  async exportAudit(opts: AuditFilter & { sandboxId?: string } = {}): Promise<AuditEvent[]> {
+    return (await this.request<{ events: AuditEvent[] }>("GET", `/audit/export${query({ ...opts, ...times(opts) })}`)).events;
   }
 
   /** @internal Waits while a command is held for approval (and, for a plain run, until it finishes). */
@@ -4096,8 +4115,9 @@ export class Sandbox {
     return (await this.client.request<{ executions: Execution[] }>("GET", this.path("/executions"))).executions;
   }
 
-  async audit(): Promise<AuditEvent[]> {
-    return (await this.client.request<{ events: AuditEvent[] }>("GET", this.path("/audit"))).events;
+  /** This sandbox's audit log, newest first: up to 1000 events at a time, 100 when left out. Every one at once: `qr.exportAudit({ sandboxId })`. */
+  async audit(opts: AuditFilter & { before?: number; limit?: number } = {}): Promise<AuditEvent[]> {
+    return (await this.client.request<{ events: AuditEvent[] }>("GET", this.path(`/audit${query({ ...opts, ...times(opts) })}`))).events;
   }
 
   /**

@@ -1033,8 +1033,10 @@ class AsyncSandbox(_Twin):
     async def executions(self) -> List[Json]:
         return _wrap(await _threads.run(self._sync.executions))
 
-    async def audit(self) -> List[Json]:
-        return _wrap(await _threads.run(self._sync.audit))
+    async def audit(self, before: Optional[int]=None, limit: Optional[int]=None, action: Optional[str]=None, from_time: Any=None, to_time: Any=None) -> List[Json]:
+        """This sandbox's audit log, newest first: up to 1000 events at a time, 100
+        when left out. Every one at once: qr.export_audit(sandbox_id=...)."""
+        return _wrap(await _threads.run(self._sync.audit, before, limit, action, from_time, to_time))
 
     async def destroy(self, *, discard_volume_changes: bool=False) -> Json:
         """Stops the sandbox and ends its billing. Answers once it is stopped; its microVM
@@ -1381,8 +1383,15 @@ class AsyncSandboxes(_Twin):
         """Your outbound check's address: {"url"}, null when there is none."""
         return _wrap(await _threads.run(self._sync.outbound_check))
 
-    async def audit(self, before: Optional[int]=None, limit: Optional[int]=None, action: Optional[str]=None) -> List[Json]:
-        return _wrap(await _threads.run(self._sync.audit, before, limit, action))
+    async def audit(self, before: Optional[int]=None, limit: Optional[int]=None, action: Optional[str]=None, from_time: Any=None, to_time: Any=None) -> List[Json]:
+        """The audit log, newest first: up to 1000 events at a time, 100 when left
+        out, from from_time on and before to_time. Every one at once: export_audit()."""
+        return _wrap(await _threads.run(self._sync.audit, before, limit, action, from_time, to_time))
+
+    async def export_audit(self, *, sandbox_id: Optional[str]=None, action: Optional[str]=None, from_time: Any=None, to_time: Any=None) -> List[Json]:
+        """Every event of the audit log that matches, newest first, however many
+        there are. sandbox_id takes an id or a name."""
+        return _wrap(await _threads.run(self._sync.export_audit, sandbox_id=sandbox_id, action=action, from_time=from_time, to_time=to_time))
 
     async def templates(self) -> Json:
         """Your templates ("templates") and ours that can start now ("official")."""

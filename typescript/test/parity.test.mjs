@@ -108,3 +108,21 @@ test("a snapshot with memory, and copies started from it", async () => {
     ["/snapshots/snp_1/start", { count: 3, name: "try" }],
   ]);
 });
+
+test("the audit log by time, and whole", async () => {
+  const calls = [];
+  const fetch = async (url) => {
+    const u = new URL(url);
+    calls.push(u.pathname.replace(/^\/api\/v1/, "") + u.search);
+    return Response.json(u.pathname.includes("/audit") ? { events: [{ seq: 1 }] } : { id: "sbx_1", status: "running" });
+  };
+  const client = new Sandboxes({ apiKey: "qr_test", baseUrl: "http://fake", fetch });
+  assert.deepEqual(await client.audit({ action: "exec.run", from: new Date("2027-01-15T09:00:00Z") }), [{ seq: 1 }]);
+  await (await client.get("sbx_1")).audit({ limit: 2 });
+  await client.exportAudit({ sandboxId: "my box", to: "2027-01-16T00:00:00Z" });
+  assert.deepEqual(calls.filter((c) => c.includes("/audit")), [
+    "/audit?action=exec.run&from=2027-01-15T09%3A00%3A00.000Z",
+    "/sandboxes/sbx_1/audit?limit=2",
+    "/audit/export?sandboxId=my+box&to=2027-01-16T00%3A00%3A00Z",
+  ]);
+});

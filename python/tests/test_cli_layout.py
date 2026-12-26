@@ -321,7 +321,7 @@ def test_audit_prints_where_a_connection_was_going(monkeypatch: pytest.MonkeyPat
         {**at, "action": "egress.blocked", "detail": {"host": "example.com", "port": "443"}},
         {**at, "action": "sandbox.pause", "detail": {"host": "h1"}},
     ]
-    monkeypatch.setattr(cli, "Sandboxes", lambda **_: SimpleNamespace(audit=lambda limit: events))
+    monkeypatch.setattr(cli, "Sandboxes", lambda **_: SimpleNamespace(audit=lambda **_: events))
     assert cli.main(["audit"]) == 0
     blocked, paused = capsys.readouterr().out.splitlines()
     assert blocked.endswith("example.com:443") and paused.endswith("egress proxy")
@@ -349,3 +349,12 @@ def test_search_logs_and_trace(monkeypatch: pytest.MonkeyPatch, capsys: pytest.C
     assert cli.main(["trace", "sbx_1"]) == 0
     head, blocked, ran = capsys.readouterr().out.splitlines()
     assert head.startswith("web (sbx_1)") and "example.com" in blocked and "2.5 s" in ran and ran.endswith("npm test")
+
+
+def test_audit_all_exports_every_event(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
+    asked: list[dict[str, Any]] = []
+    monkeypatch.setattr(cli, "Sandboxes", lambda **_: SimpleNamespace(export_audit=lambda **o: asked.append(o) or []))
+    assert cli.main(["audit", "sbx_1", "--all", "--action", "exec.run", "--from", "2027-01-15"]) == 0
+    assert asked == [{"sandbox_id": "sbx_1", "action": "exec.run", "from_time": "2027-01-15", "to_time": None}]
+    with pytest.raises(SystemExit):
+        cli.main(["audit", "--all", "--limit", "5"])

@@ -107,6 +107,19 @@ def test_policy_outbound_audit_clone() -> None:
     ]
 
 
+def test_audit_by_time_and_whole() -> None:
+    qr, calls = client()
+    at = datetime(2027, 1, 15, 9, tzinfo=timezone.utc)
+    assert qr.audit(action="exec.run", from_time=at) == []
+    assert Sandbox(qr, {"id": "sbx_1", "status": "running"}).audit(limit=2) == []
+    assert qr.export_audit(sandbox_id="my box", to_time="2027-01-16T00:00:00Z") == []
+    assert [c[1] for c in calls] == [
+        "/audit?action=exec.run&from=2027-01-15T09%3A00%3A00%2B00%3A00",
+        "/sandboxes/sbx_1/audit?limit=2",
+        "/audit/export?sandboxId=my+box&to=2027-01-16T00%3A00%3A00Z",
+    ]
+
+
 def test_memory_snapshot() -> None:
     qr, calls = client()
     sbx = Sandbox(qr, {"id": "sbx_1", "status": "running"})
