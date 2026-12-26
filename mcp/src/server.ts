@@ -21,7 +21,7 @@ import { registerBrowserAndLifecycleTools } from "./tool-groups/browser-and-life
 import { registerPlaygroundFlowTools } from "./tool-groups/playground-flows.js";
 import { registerPlaygroundRunAndDocsTools } from "./tool-groups/playground-runs-and-docs.js";
 
-export const VERSION = "0.9.0";
+export const VERSION = "0.10.0";
 
 export interface ServerOptions {
   client?: Sandboxes;

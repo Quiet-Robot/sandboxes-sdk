@@ -410,6 +410,25 @@ def test_a_held_question_reads_as_a_question():
         assert _cli_account._held_text(cmd) == f"$ {cmd}"
 
 
+def test_control_characters_in_a_held_command_are_shown_as_escapes():
+    raw = "a\r\x1b[2K\x00\x7f\x9b\u202e\u2066b\tc\nd é"
+    shown = "a\\r\\x1b[2K\\x00\\x7f\\x9b\\u202e\\u2066b\tc\nd é"
+    assert _cli_account._held_text(raw) == f"$ {shown}"
+    ask = {"question": raw, "options": [{"label": raw}], "reply": "edit", "draft": raw}
+    text = _cli_account._held_text(_cli_account._ASK_MARK + json.dumps(ask) + "\ntrue")
+    assert text.startswith(f"? {shown}\n  Answers: {shown}\n") and not _cli_account._CONTROL.search(text)
+    assert text.count("\\x1b") == 3
+    line = _cli_account._approval_line({"id": "exe_1", "sandboxId": "sbx_1", "cmd": raw, "requestedBy": {"label": raw}, "approval": {"reason": raw}})
+    assert line.count(shown) == 3 and not _cli_account._CONTROL.search(line)
+
+
+def test_approve_shows_control_characters_as_escapes(keyed, capsys):
+    keyed.executions["exe_1"].update(cmd="a\x1b[2Kb", approval={"reason": "c\rd"})
+    assert main(["approvals", "approve", "exe_1", "--no-browser"]) == 0
+    err = capsys.readouterr().err
+    assert "$ a\\x1b[2Kb\n  c\\rd\n" in err
+
+
 def test_metadata_naming_another_server_is_refused(monkeypatch):
     import pytest
 

@@ -5,7 +5,7 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 **Changed** and **Removed** say what may need a change in your code. Names are TypeScript's; Python uses the same names in
 `snake_case`. How to use each feature is in the [docs](https://quietrobot.ai/docs/sandboxes).
 
-## Unreleased
+## 0.10.0
 
 - New: a Playground run whose sandbox is lost goes on in another, from its last checkpoint. `runs.get()` lists them as
   `recovered`. A `run` or `code` step takes `runOnce: true` when it must never happen twice: it then fails instead of running again.
@@ -13,6 +13,8 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
   a new sandbox that names it is refused with a 400 that says so. One already there still wakes, forks and resizes there.
 - New: show and steer flow runs in your own app over [AG-UI](https://docs.ag-ui.com). `flows.agUi(id)` and `runs.agUi(id)` give an
   AG-UI client the address and headers to connect with, from your server.
+- On Pay as you go and up, a paused sandbox is kept until you delete it, and paused sandboxes can hold 200 GB together. One that was
+  already paused with an end date keeps that date; resume it and pause it again to keep it for good. On Free it is still 1 day and 10 GB.
 - New: support requests take the topic "A region or higher limits" (`contactSupport`, `qr support new --topic`, the MCP tool
   `contact_support`).
 - **Changed:** `fork()` is typed to give `snapshot` as null (`None`) unless you name one with `snapshotId`. TypeScript code that reads
@@ -42,6 +44,7 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
   doesn't send it.
 - New: `exportAudit()` gives every event of the audit log, past the 1,000 of one page, and `audit()` takes `from` and `to`. In the
   CLI: `qr audit --all --from TIME --to TIME --json`.
+- `qr approvals` shows a held command in full.
 
 ## 0.9.0
 

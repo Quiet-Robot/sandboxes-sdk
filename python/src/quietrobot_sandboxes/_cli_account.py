@@ -15,6 +15,7 @@ import http.server
 import json
 import os
 import platform
+import re
 import secrets as _random
 import socket
 import sys
@@ -481,14 +482,23 @@ def add_secrets_parser(sub, common: argparse.ArgumentParser, fn, limits_args) ->
 
 
 _ASK_MARK = "# qr-question "
+_CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+
+
+def _visible(text: Any) -> str:
+    """Text with its control characters written as escapes, such as \\x1b. Newlines and tabs stay."""
+    return _CONTROL.sub(lambda m: m.group().encode("unicode_escape").decode("ascii"), str(text))
 
 
 def _held_text(cmd: Any) -> str:
-    """A held command as a person reads it: the command, or for a question (an
-    agent's AskUser, or a flow's Ask a person step) what it asks, its choices
-    and the draft to edit."""
-    cmd = cmd or ""
-    # A question is one line of JSON, then `true`. Anything more would run, so it is shown whole, as a command.
+    """A held command, or question, as a person reads it."""
+    return _visible(_held_body(cmd or ""))
+
+
+def _held_body(cmd: str) -> str:
+    """The command, or for a question (an agent's AskUser, or a flow's Ask a
+    person step) what it asks, its choices and the draft to edit."""
+    # A question is one line of JSON, then `true`. Any other text is shown as a command.
     line, _, rest = cmd[len(_ASK_MARK):].partition("\n")
     if not cmd.startswith(_ASK_MARK) or rest != "true":
         return f"$ {cmd}"
@@ -511,7 +521,7 @@ def _held_text(cmd: Any) -> str:
 def _approval_line(e: Dict[str, Any]) -> str:
     who = (e.get("requestedBy") or {}).get("label") or "?"
     reason = (e.get("approval") or {}).get("reason") or ""
-    return f"{e['id']:<24} {e['sandboxId']:<26} {_ago(e.get('createdAt')):<9} {who}\n  {reason}\n  {_held_text(e.get('cmd'))}"
+    return f"{e['id']:<24} {e['sandboxId']:<26} {_ago(e.get('createdAt')):<9} {_visible(who)}\n  {_visible(reason)}\n  {_held_text(e.get('cmd'))}"
 
 
 def _open(url: str, no_browser: bool) -> None:
@@ -539,7 +549,7 @@ def cmd_approvals(qr: Sandboxes, a: argparse.Namespace) -> int:
     if e.get("status") != "pending_approval":
         _print(a, e, f"{a.id} isn't waiting for approval (it's {e.get('status')}).")
         return 1
-    print(f"{_held_text(e.get('cmd'))}\n  {(e.get('approval') or {}).get('reason') or ''}", file=sys.stderr)
+    print(f"{_held_text(e.get('cmd'))}\n  {_visible((e.get('approval') or {}).get('reason') or '')}", file=sys.stderr)
     print(f"Approving and denying happen in the dashboard, signed in as a person. Opening {a.id} there ({action}):", file=sys.stderr)
     _open(qr.approval_url(a.id), a.no_browser)
     if not a.wait:
