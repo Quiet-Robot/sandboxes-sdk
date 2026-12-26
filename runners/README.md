@@ -131,9 +131,13 @@ jobs:
         with: { api-level: 30, arch: x86_64, script: ./gradlew connectedCheck }
 ```
 
-What doesn't work there: libvirt, and TAP devices on the machine itself, which
-Firecracker needs to give its guests a network. In a container a TAP device
-works: `docker run --device /dev/kvm --device /dev/net/tun --cap-add NET_ADMIN`.
+The job has a network of its own, so `sudo` can make what Firecracker needs to
+give its guests one: TAP devices, bridges and NAT rules. What leaves it follows
+the same outbound rules as the rest of the job. A container can make them too:
+`docker run --device /dev/kvm --device /dev/net/tun --cap-add NET_ADMIN`.
+
+What doesn't work there: libvirt, and changing `net.core.somaxconn`, which stays
+at 4096.
 
 A virtual machine's own connections need open internet: `egress.mode` on `open`,
 `egress.baseline` on `off` (for the pool and in the repository's
