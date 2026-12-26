@@ -184,9 +184,9 @@ export const INTENTS: Intent[] = [
   {
     id: "github-runners",
     title: "Run GitHub Actions jobs on Quiet Robot",
-    words: ["github actions", "ci", "runner", "runs-on", "continuous integration", "ci cost", "ci failed", "ci job", "rerun job", "on every push"],
+    words: ["github actions", "ci", "runner", "runs-on", "continuous integration", "ci cost", "ci failed", "ci job", "rerun job", "on every push", "kvm", "android emulator"],
     tools: ["github_runners_setup", "github_runners_report", "github_runners_job", "github_runners_rerun", "github_runners_cache", "github_runners_cache_purge", "github_runners_recorded_hosts", "github_runners_keep_recorded_hosts"],
-    steps: ["github_runners_setup says the next step (install the app, repositories, credit, workflow change) and gives agent instructions.", "The workflow change is one line: runs-on: quietrobot (or quietrobot-ultra, the fastest: 4 vCPU, 16 GB, $0.010 a minute; quietrobot-ultra-disk32gb has a 32 GB disk at the same price).", "github_runners_report shows cost and savings; github_runners_job shows why one job failed."],
+    steps: ["github_runners_setup says the next step (install the app, repositories, credit, workflow change) and gives agent instructions.", "The workflow change is one line: runs-on: quietrobot (or quietrobot-ultra, the fastest: 4 vCPU, 16 GB, $0.010 a minute; quietrobot-ultra-disk32gb has a 32 GB disk at the same price).", "A job that needs /dev/kvm (the Android emulator, QEMU or another virtual machine) uses quietrobot-kvm, or -2cpu, -4cpu or -8cpu, at the price of Performance; it waits when no such machine is free. The Android emulator needs actions/setup-java and android-actions/setup-android first. libvirt and TAP devices on the machine itself don't work; a TAP device in a container does. A virtual machine's own connections need open internet: egress mode open, baseline off (for the pool and in the repository's .github/quietrobot.yml) and no domain on the organization's always-block list.", "github_runners_report shows cost and savings; github_runners_job shows why one job failed."],
     example: { tool: "github_runners_setup", arguments: {} },
     cli: "qr runners setup",
     docs: [D("sandboxes/github-runners"), D("sandboxes/move-github-actions")],

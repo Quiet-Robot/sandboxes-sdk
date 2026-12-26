@@ -25,6 +25,8 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 - GitHub runners have an Ultra size: `runs-on: quietrobot-ultra`, 4 vCPUs and 16 GB at $0.010 a minute. The runners setup
   (`qr runners setup`, `githubRunners.setup()`, `github_runners.setup()`) takes `ultra-4`. `quietrobot-ultra-disk32gb` is
   the same runner with a 32 GB disk, at the same price.
+- GitHub runner jobs can use `/dev/kvm`, for the Android emulator, QEMU and other virtual machines: `runs-on: quietrobot-kvm`,
+  or `-2cpu`, `-4cpu` or `-8cpu`, at the price of performance CPUs.
 - On Pro and up, `metrics(hours)` goes back 30 days (720 hours). The trial and Pay as you go go back 7 days.
 - Sending activity to an OpenTelemetry tool is on Pro and up. `telemetryExport.get()` says `available: false` when your plan
   doesn't send it.

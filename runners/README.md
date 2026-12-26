@@ -95,6 +95,8 @@ and the `github_runners_report` tool in the MCP server.
 | `quietrobot-performance-4cpu` | 4 performance vCPUs, 16 GB |
 | `quietrobot-ultra` | the fastest: 4 vCPUs, 16 GB, a 16 GB disk |
 | `quietrobot-ultra-disk32gb` | the same with a 32 GB disk, at the same price |
+| `quietrobot-kvm` | performance CPUs and `/dev/kvm`, for virtual machines: the pool's default count, brought to 2, 4 or 8 vCPUs |
+| `quietrobot-kvm-2cpu`, `-4cpu`, `-8cpu` | the same with that many vCPUs, 4 GB of memory each |
 
 Performance CPUs are the ones to use for builds and test suites, and new
 pools use them when your plan includes them. How many vCPUs you can use
@@ -103,6 +105,40 @@ depends on your plan.
 A job can also ask for `self-hosted`, `linux` and `x64`, plus any extra labels
 you give the pool (`"labels": ["big-disk"]`). Jobs asking for labels the pool
 doesn't have are left for your other runners.
+
+### Virtual machines and the Android emulator
+
+`quietrobot-kvm` costs the same as performance CPUs of its size. It is the only
+label with `/dev/kvm`, and when no such machine is free the job waits for one.
+
+The job doesn't start, and the dashboard says why, when your plan has no
+performance CPUs, when the pool has a template of its own, or when its region
+is set to anything but North America East (`na-east` or `us-east-1`).
+
+The runner has no Java and no Android SDK, so set both up before the emulator:
+
+```yaml
+jobs:
+  android:
+    runs-on: quietrobot-kvm-4cpu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - uses: android-actions/setup-android@v4
+      - uses: reactivecircus/android-emulator-runner@v2
+        with: { api-level: 30, arch: x86_64, script: ./gradlew connectedCheck }
+```
+
+What doesn't work there: libvirt, and TAP devices on the machine itself, which
+Firecracker needs to give its guests a network. In a container a TAP device
+works: `docker run --device /dev/kvm --device /dev/net/tun --cap-add NET_ADMIN`.
+
+A virtual machine's own connections need open internet: `egress.mode` on `open`,
+`egress.baseline` on `off` (for the pool and in the repository's
+`.github/quietrobot.yml`), and no domain on your organization's always-block
+list. With any other setting, web traffic goes through a proxy that a virtual
+machine doesn't use.
 
 ## Network
 
@@ -150,7 +186,6 @@ microVM: it can't change the network rules or reach other jobs.
 
 ### Not supported yet
 
-- Docker: `container:` jobs, `services:` containers and Docker-based actions.
 - Windows, macOS and Arm runners.
 - GitHub Enterprise Server.
 
