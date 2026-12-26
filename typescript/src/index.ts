@@ -219,7 +219,7 @@ export interface ContactSupport {
   message: string;
   /** A short title (default: the topic or the message's first line). */
   subject?: string;
-  topic?: "Something isn't working" | "Billing" | "Account access" | "My account is frozen" | "Feature request" | "Other";
+  topic?: "Something isn't working" | "Billing" | "A region or higher limits" | "Account access" | "My account is frozen" | "Feature request" | "Other";
   /** The sandbox it's about, if any. */
   sandboxId?: string;
   /** The Agent Playground run it's about, if any. */

@@ -336,7 +336,7 @@ function registerAiKeyAndContactSupportTools(ctx: McpToolContext) {
       inputSchema: {
         message: z.string().min(2).max(10_000).describe("What you need help with"),
         subject: z.string().max(200).optional().describe("A short title (default: the topic or the message's first line)"),
-        topic: z.enum(["Something isn't working", "Billing", "Account access", "Feature request", "Other"]).optional(),
+        topic: z.enum(["Something isn't working", "Billing", "A region or higher limits", "Account access", "Feature request", "Other"]).optional(),
         sandboxId: z.string().optional().describe("The sandbox it's about, if any"),
         runId: z.string().optional().describe("The Playground run it's about, if any"),
       },

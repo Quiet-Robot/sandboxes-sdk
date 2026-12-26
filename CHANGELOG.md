@@ -7,6 +7,8 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+- New: support requests take the topic "A region or higher limits" (`contactSupport`, `qr support new --topic`, the MCP tool
+  `contact_support`).
 - **Changed:** `fork()` is typed to give `snapshot` as null (`None`) unless you name one with `snapshotId`. TypeScript code that reads
   `fork.snapshot.id` without a check no longer compiles.
 - **Changed:** GitHub runner jobs on `quietrobot` run on Ubuntu 26.04, as `ubuntu-latest` does. For Ubuntu 24.04, use

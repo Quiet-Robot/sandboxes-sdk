@@ -285,7 +285,7 @@ def add_support_parser(add: Any, common: argparse.ArgumentParser) -> None:
     spn = spa.add_parser("new", help="open a support request; we answer by email", parents=[common])
     spn.add_argument("message", help="what you need help with (or - for stdin)")
     spn.add_argument("--subject", help="a short title (default: the topic or the message's first line)")
-    spn.add_argument("--topic", help="what it's about", choices=["Something isn't working", "Billing", "Account access", "My account is frozen", "Feature request", "Other"])
+    spn.add_argument("--topic", help="what it's about", choices=["Something isn't working", "Billing", "A region or higher limits", "Account access", "My account is frozen", "Feature request", "Other"])
     spn.add_argument("--sandbox", help="the sandbox it's about")
     spa.add_parser("show", help="a request and its conversation", parents=[common]).add_argument("id", help="the request's id, from qr support")
     spr = spa.add_parser("reply", help="add to a request (a closed one opens again)", parents=[common])
