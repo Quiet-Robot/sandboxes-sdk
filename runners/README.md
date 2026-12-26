@@ -93,14 +93,15 @@ and the `github_runners_report` tool in the MCP server.
 | `quietrobot-2cpu`, `-4cpu`, `-8cpu`, `-16cpu` | that many vCPUs, 4 GB of memory each where the CPU class allows |
 | `quietrobot-performance` | performance CPUs, the pool's default count |
 | `quietrobot-performance-4cpu` | 4 performance vCPUs, 16 GB |
-| `quietrobot-ultra` | the fastest: 4 vCPUs, 16 GB, a 16 GB disk |
-| `quietrobot-ultra-disk32gb` | the same with a 32 GB disk, at the same price |
+| `quietrobot-ultra` | the fastest: 4 vCPUs, 16 GB, a 64 GB disk |
+| `quietrobot-ultra-disk32gb` | the same, and at least a 32 GB disk if the job has to run on performance CPUs instead |
 | `quietrobot-kvm` | performance CPUs and `/dev/kvm`, for virtual machines: the pool's default count, brought to 2, 4 or 8 vCPUs |
 | `quietrobot-kvm-2cpu`, `-4cpu`, `-8cpu` | the same with that many vCPUs, 4 GB of memory each |
 
-Performance CPUs are the ones to use for builds and test suites, and new
-pools use them when your plan includes them. How many vCPUs you can use
-depends on your plan.
+A job that names no CPU class runs on eco CPUs. Free, Pay as you go and Pro all
+have every class, up to 8 vCPUs (`quietrobot-kvm` needs a card on file). When no Ultra machine is
+free, the job runs on 4 performance vCPUs instead, is billed as performance and
+says so at the top of its log.
 
 A job can also ask for `self-hosted`, `linux` and `x64`, plus any extra labels
 you give the pool (`"labels": ["big-disk"]`). Jobs asking for labels the pool
@@ -111,8 +112,8 @@ doesn't have are left for your other runners.
 `quietrobot-kvm` costs the same as performance CPUs of its size. It is the only
 label with `/dev/kvm`, and when no such machine is free the job waits for one.
 
-The job doesn't start, and the dashboard says why, when your plan has no
-performance CPUs, when the pool has a template of its own, or when its region
+The job doesn't start, and the dashboard says why, when there is no card on
+file, when the pool has a template of its own, or when its region
 is set to anything but North America East (`na-east` or `us-east-1`).
 
 The runner has no Java and no Android SDK, so set both up before the emulator:
@@ -143,8 +144,7 @@ machine doesn't use.
 ## Network
 
 Like GitHub's own runners, a connection has **open internet** by default, with
-a card on file (without one: the allowlist below). Private networks, the host
-and other sandboxes stay blocked. To restrict outbound, set `egress.mode` to
+or without a card. Private networks, the host and other sandboxes stay blocked. To restrict outbound, set `egress.mode` to
 `allowlist`: runners then reach GitHub (including Actions logs, artifacts and
 caches), GitHub's container registry, the common package sites (PyPI, npm,
 Debian) and the hosts you add:
@@ -155,7 +155,7 @@ curl -X PATCH https://api.quietrobot.ai/api/v1/github-runners/ghr_... \
   -d '{"egress": {"mode": "allowlist", "allow": ["crates.io", "*.crates.io", "proxy.golang.org"]}}'
 ```
 
-Or `"mode": "open"` for the whole internet (Pay as you go).
+Set `"mode": "open"` to go back to the whole internet.
 
 ## What's on the runner
 
@@ -179,10 +179,9 @@ curl -X PATCH .../api/v1/github-runners/ghr_... -d '{"template": "my-runner"}' .
 
 ### sudo
 
-Steps that use `sudo` (such as `sudo apt-get install`) need root inside the
-VM. Your organization's policy holds sudo for a person by default, so a pool
-starts with it off. A person signed in to the dashboard can turn it on for a
-pool (`"allowSudo": true`); an API key can't. Root stays inside the job's own
+Steps can use `sudo` (such as `sudo apt-get install`), as on GitHub's own
+runners. Turn it off for a pool with `"allowSudo": false`. Only a person signed
+in to the dashboard can turn it back on; an API key can't. Root stays inside the job's own
 microVM: it can't change the network rules or reach other jobs.
 
 ### Not supported yet
@@ -230,12 +229,13 @@ Every runner is a sandbox in your dashboard, named `qr-ghj_...`, with the
 repository and job id in its metadata, and its network use in the audit log.
 
 Settings you can change with `PATCH`: `name`, `labels`, `template`,
-`cpuClass`, `cpus`, `region`, `egress`, `maxRunners` (runners at once, default
-5), `jobTimeoutSec` (default 3600, up to your plan's session length),
+`cpuClass`, `cpus`, `region`, `egress`, `maxRunners` (runners at once, as
+many as your plan allows by default), `jobTimeoutSec` (default 6 hours, or your
+plan's session length if that is shorter),
 `standbyRunners` (0 to 2 fresh, already registered runners kept waiting for each
 of the 2 and 4 vCPU sizes in your most recently active private repository, so a
 job starts in about a second; each takes one job and is replaced; needs a paid
-plan with a card; you are billed from when a job starts, not for the wait), `enabled`, `allowSudo`
+plan with a card; you pay for them while they wait, by the second), `enabled`, `allowSudo`
 (dashboard only) and `token`.
 
 ## If a job stays queued
