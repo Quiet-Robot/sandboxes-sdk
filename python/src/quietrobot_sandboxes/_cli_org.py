@@ -251,6 +251,11 @@ def cmd_alerts(qr: Sandboxes, a: argparse.Namespace) -> int:
         r = qr.unmute_alert(a.unmute)
         _print(a, r, f"Unmuted {r['id']}")
         return 0
+    if a.slack:
+        slack = {"url": _cli_account.read_value("Paste the address of your Slack incoming webhook (hidden): ")} if a.slack == "on" else None
+        r = qr.update_alert_settings({"slack": slack})
+        _print(a, r, "Alerts go to Slack. A test message is in the channel" if slack else "Alerts no longer go to Slack")
+        return 0
     r = qr.alerts(state=a.state, run=a.run)
     _print(a, r, "\n".join(f"{x['id']}  {x['createdAt'][:16]}Z  {x['runName']} ({x['runId']}): {x['text']}" for x in r["alerts"]) or f"No {a.state} alerts")
     return 0
@@ -470,6 +475,7 @@ def add_org_and_template_parsers(add: Any) -> None:
     change = al.add_mutually_exclusive_group()
     change.add_argument("--mute", metavar="ALERT", help="mute one, for the rest of its run or for --minutes")
     change.add_argument("--unmute", metavar="ALERT", help="unmute one")
+    change.add_argument("--slack", choices=["on", "off"], help="send alerts to a Slack channel (Pro): asks for the address of an incoming webhook, or reads it from stdin")
     al.add_argument("--minutes", type=int, help="with --mute: 15 to 43200")
     au = add("audit", cmd_audit, "show the audit log (for one sandbox, or the organization)")
     au.add_argument("id", nargs="?")

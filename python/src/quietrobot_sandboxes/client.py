@@ -1978,13 +1978,15 @@ class Sandboxes:
         return self.request("DELETE", f"/alerts/{_q(alert_id)}/mute")
 
     def alert_settings(self) -> Json:
-        """When a run raises an alert, and who is emailed."""
+        """When a run raises an alert, who is emailed, and what goes to Slack."""
         return self.request("GET", "/alerts/settings")
 
     def update_alert_settings(self, changes: Json) -> Json:
         """Changes the fields given, such as {"stalledMinutes": 60}, and keeps the
-        rest. None turns a rule off. "flows" is replaced whole. The checks are on
-        Pro and up."""
+        rest. None turns a rule off. "flows" is replaced whole. "slack" takes
+        {"url": ...}, a Slack incoming webhook, which gets a test message first, and
+        "events" (problem, paused, answer, finished); None stops it. The checks and
+        Slack are on Pro and up."""
         return self.request("PATCH", "/alerts/settings", changes, keep_none=True)
 
     # -- OpenTelemetry ---------------------------------------------------

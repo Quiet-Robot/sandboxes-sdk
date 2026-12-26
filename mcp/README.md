@@ -103,7 +103,7 @@ and run the tests".
 | `get_trace` | One sandbox or Playground run laid out in time: its commands, how long each took, which failed, and blocked connections. For a run, also its AI calls, tool calls, waits and cost |
 | `list_alerts` | Playground runs that need a look: stuck, failing again and again, or costing far more than usual |
 | `mute_alert` | Mute an alert for a while or for the rest of its run, or unmute it |
-| `alert_settings` | Read or change when a run raises an alert, and who is emailed |
+| `alert_settings` | Read or change when a run raises an alert, who is emailed and what goes to Slack |
 | `storage_report` | What the organization stores, item by item with size and monthly cost, plus this month's storage bill |
 | `get_policy` | The organization's rules, read-only: defaults for new sandboxes, approval rules, Undo checkpoints, the outbound check |
 | `github_runners_report` | GitHub Actions jobs on Sandboxes: connections, 30-day jobs, minutes, cost, GitHub-hosted price for the same jobs and the saving, and the latest jobs |

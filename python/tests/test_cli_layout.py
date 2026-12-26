@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import os
 import subprocess
 import sys
@@ -402,6 +403,16 @@ def test_alerts(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) 
     assert "Muted alr_1 for the rest of the run" in capsys.readouterr().out
     assert cli.main(["alerts", "--unmute", "alr_1"]) == 0
     assert "Unmuted alr_1" in capsys.readouterr().out
+
+
+def test_alerts_to_slack(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
+    sent: list[Any] = []
+    monkeypatch.setattr(cli, "Sandboxes", lambda **_: SimpleNamespace(update_alert_settings=lambda c: sent.append(c) or {}))
+    monkeypatch.setattr("sys.stdin", io.StringIO("https://hooks.slack.com/services/T0/B0/x\n"))
+    assert cli.main(["alerts", "--slack", "on"]) == 0
+    assert cli.main(["alerts", "--slack", "off"]) == 0
+    assert sent == [{"slack": {"url": "https://hooks.slack.com/services/T0/B0/x"}}, {"slack": None}]
+    assert "hooks.slack.com" not in capsys.readouterr().out
 
 
 def test_audit_all_exports_every_event(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:

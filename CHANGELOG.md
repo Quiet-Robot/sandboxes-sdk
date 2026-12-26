@@ -7,6 +7,9 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+- New: alerts in a Slack channel, on Pro and up: `updateSettings({ slack: { url } })` with a Slack incoming webhook,
+  `qr alerts --slack on`, or `slack` in the MCP tool `alert_settings`. `events` picks what goes there: `problem`, `paused`,
+  `answer` and `finished`.
 - New: a Playground run's timeline (`trace()`, `qr trace`, the MCP tool `get_trace`) has its AI calls with their model, tokens and
   cost, its tool calls, and the time it waited for a person or to try again. `run` adds how long it worked and waited, and what it cost.
   A long timeline comes in parts: pass its `next` back as `before` (`qr trace --before`) for what came earlier.

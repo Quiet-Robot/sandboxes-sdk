@@ -801,12 +801,20 @@ export interface AlertRules {
   spendTimes: number | null;
 }
 
+/** What can reach Slack. problem: a run is stuck, keeps failing or costs far more than usual. paused: at a limit. answer: an agent waits for an answer or help. finished: a run of 10 minutes or more ended. */
+export type AlertEvent = "problem" | "paused" | "answer" | "finished";
+
 export interface AlertSettings extends AlertRules {
   emailStarter: boolean;
   emailAdmins: boolean;
   /** Limits of their own for some flows, by flow id. */
   flows: Record<string, Partial<AlertRules>>;
+  /** The Slack channel alerts go to, on Pro and up, or null. */
+  slack: { events: AlertEvent[]; lastSentAt: string | null; lastError: string | null } | null;
 }
+
+/** Slack takes the address of an incoming webhook, which gets a test message first, or null to stop it. */
+export type AlertSettingsChange = Partial<Omit<AlertSettings, "slack">> & { slack?: { url?: string; events?: AlertEvent[] } | null };
 
 /** One sandbox or Playground run laid out in time. */
 export interface Trace {
@@ -2733,7 +2741,7 @@ export class Sandboxes {
     unmute: (id: string): Promise<RunAlert> => this.request("DELETE", `/alerts/${enc(id)}/mute`),
     settings: (): Promise<AlertSettings> => this.request("GET", "/alerts/settings"),
     /** Changes the fields given and keeps the rest. `flows` is replaced whole. The checks are on Pro and up. */
-    updateSettings: (changes: Partial<AlertSettings>): Promise<AlertSettings> => this.request("PATCH", "/alerts/settings", changes),
+    updateSettings: (changes: AlertSettingsChange): Promise<AlertSettings> => this.request("PATCH", "/alerts/settings", changes),
   };
 
   /** Lifecycle events sent to your own URLs, signed the Standard Webhooks way. Check them with verifyWebhook(). */

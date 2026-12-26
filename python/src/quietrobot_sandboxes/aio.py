@@ -1609,13 +1609,15 @@ class AsyncSandboxes(_Twin):
         return _wrap(await _threads.run(self._sync.unmute_alert, alert_id))
 
     async def alert_settings(self) -> Json:
-        """When a run raises an alert, and who is emailed."""
+        """When a run raises an alert, who is emailed, and what goes to Slack."""
         return _wrap(await _threads.run(self._sync.alert_settings))
 
     async def update_alert_settings(self, changes: Json) -> Json:
         """Changes the fields given, such as {"stalledMinutes": 60}, and keeps the
-        rest. None turns a rule off. "flows" is replaced whole. The checks are on
-        Pro and up."""
+        rest. None turns a rule off. "flows" is replaced whole. "slack" takes
+        {"url": ...}, a Slack incoming webhook, which gets a test message first, and
+        "events" (problem, paused, answer, finished); None stops it. The checks and
+        Slack are on Pro and up."""
         return _wrap(await _threads.run(self._sync.update_alert_settings, changes))
 
     async def telemetry_export(self) -> Json:

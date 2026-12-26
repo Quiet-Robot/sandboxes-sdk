@@ -151,12 +151,20 @@ export function registerLogTools(ctx: McpToolContext) {
     "alert_settings",
     {
       title: "Get or change alert settings",
-      description: "When a run raises an alert and who is emailed. Without fields it only reads them. Fields given are changed and the rest are kept. The checks are on the Pro plan and up: below it they read as null, and changing one is refused. flows is replaced whole, so read it first.",
+      description: "When a run raises an alert, who is emailed and what goes to Slack. Without fields it only reads them. Fields given are changed and the rest are kept. The checks are on the Pro plan and up: below it they read as null, and changing one, or slack, is refused. flows is replaced whole, so read it first.",
       inputSchema: {
         ...rules,
         emailStarter: z.boolean().optional().describe("Email whoever started the run"),
         emailAdmins: z.boolean().optional().describe("Email the owners and admins"),
         flows: z.record(z.string(), z.object(rules)).optional().describe("Limits of their own for some flows, by flow id"),
+        slack: z
+          .object({
+            url: z.string().optional().describe("A Slack incoming webhook's address, which the person gives you. It gets a test message"),
+            events: z.array(z.enum(["problem", "paused", "answer", "finished"])).min(1).optional().describe("What goes there. All of them unless given"),
+          })
+          .nullable()
+          .optional()
+          .describe("The Slack channel alerts go to. null stops it"),
       },
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
