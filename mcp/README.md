@@ -131,7 +131,7 @@ and run the tests".
 | `validate_flow` | Checks flow JSON, a saved flow or a recipe without running it: the same checks as a run, your plan's sandboxes at once, and the steps your Policies will likely hold. Each problem points at its step and field |
 | `check_app` | Opens an app connection (a remote MCP server for an agent step) with a saved key, the way a run would, and lists the tools an agent gets |
 | `save_flow` | Saves flow JSON as a new flow or over one, or a new flow from a recipe or a Library agent (`agent`) |
-| `run_flow` / `get_run` / `cancel_run` | Runs a saved flow on real sandboxes (it stops at its guards: loops, time, spend), follows it step by step, or stops it |
+| `run_flow` / `get_run` / `continue_run` / `cancel_run` | Runs a saved flow on real sandboxes (at its limits, loops, time or spend, it pauses), follows it step by step, continues it with a higher limit, or stops it |
 | `get_run_file` | Reads a file a finished run kept |
 | `get_run_activity` | Everything a run did, in order: steps, agent turns, commands, files, checks, holds for a person |
 | `rerun_from_step` | Rerun a finished run from one of its steps: the earlier steps don't run again (their checkpoint and results carry over) |

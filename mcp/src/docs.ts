@@ -204,9 +204,9 @@ export const INTENTS: Intent[] = [
   {
     id: "playground-run",
     title: "Run a flow and follow, fix or replay it",
-    words: ["run flow", "run a flow", "start a run", "run status", "run failed", "rerun", "replay", "cancel run", "results", "output", "run link"],
-    tools: ["run_flow", "get_run", "get_run_activity", "get_run_file", "rerun_from_step", "cancel_run", "pin_run", "run_link", "open_run_preview"],
-    steps: ["run_flow starts it; get_run shows steps and results; get_run_activity is the live log.", "rerun_from_step restarts at a step after a fix; run_link makes a shareable result link; pin_run keeps a run in full."],
+    words: ["run flow", "run a flow", "start a run", "run status", "run failed", "rerun", "replay", "run paused", "continue run", "cancel run", "results", "output", "run link"],
+    tools: ["run_flow", "get_run", "get_run_activity", "get_run_file", "rerun_from_step", "continue_run", "cancel_run", "pin_run", "run_link", "open_run_preview"],
+    steps: ["run_flow starts it; get_run shows steps and results; get_run_activity is the live log.", "rerun_from_step restarts at a step after a fix; run_link makes a shareable result link; pin_run keeps a run in full.", "A run at a limit is paused: continue_run lets it go on with a higher limit, once the person agrees."],
     example: { tool: "run_flow", arguments: { flowId: "flw_..." } },
     docs: [D("playground/runs"), D("playground/results")],
   },

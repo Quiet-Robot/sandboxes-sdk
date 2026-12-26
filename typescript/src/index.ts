@@ -1726,6 +1726,10 @@ export interface Guards {
   /** Seconds the run spends working. Waiting for people and Wait steps don't count. */
   timeSec?: number;
   budgetUsd?: number;
+  /** The most the run may spend in one day (UTC), in dollars; null takes a saved daily limit off. At it the run pauses until the next day. */
+  dayUsd?: number | null;
+  /** At a limit the run pauses until someone continues it (the default; runs.continue), or stops for good. */
+  atLimit?: "pause" | "stop";
   /** The most the run may wait for people (approvals, questions) in all: 60 s to 7 days, 1 day by default. Its sandboxes are paused while it waits. */
   waitSec?: number;
 }
@@ -2115,7 +2119,7 @@ export interface Simulation {
   [k: string]: unknown;
 }
 
-export type RunStatus = "queued" | "running" | "done" | "failed" | "stopped" | "cancelled";
+export type RunStatus = "queued" | "running" | "paused" | "done" | "failed" | "stopped" | "cancelled";
 export type RunStepStatus = "running" | "waiting" | "ok" | "fail" | "stopped" | "skipped";
 
 export interface RunStep {
@@ -2202,6 +2206,16 @@ export interface RunPreview {
   expiresAt: string | null;
 }
 
+/** Why a run is paused (status paused): the limit it is at, or progress when an agent or a loop kept repeating itself. */
+export interface RunPause {
+  kind: "budget" | "time" | "loops" | "daily" | "progress";
+  why: string;
+  detail: string | null;
+  at: string;
+  /** The run is stopped then if nobody continues it. */
+  keptUntil: string;
+}
+
 /** A sandbox a run lost, and the one made in its place. */
 export interface RecoveredSandbox {
   /** main, or the lane's or named sandbox's name. */
@@ -2244,6 +2258,10 @@ export interface Run {
   values?: Record<string, string> | null;
   /** A rerun from a step (runs.rerun): the run and step it started from, and the checkpoint its main sandbox started with. */
   rerunOf?: { runId: string; stepId: string; node: string; label: string; snapshotId: string | null } | null;
+  /** Why it is paused; null unless status is paused. runs.continue lets it go on. */
+  paused?: RunPause | null;
+  /** Its pauses that are over, oldest first (the newest 20). */
+  pauses?: { kind: RunPause["kind"]; why: string; at: string; until: string; by: string }[];
   /** The sandboxes the run lost and replaced on the way, oldest first (the newest 50). */
   recovered?: RecoveredSandbox[];
   sandboxes: Record<string, string>;
@@ -2385,6 +2403,8 @@ export interface WaitOptions {
 
 /** A run is over in these states. */
 export const RUN_FINISHED: readonly RunStatus[] = ["done", "failed", "stopped", "cancelled"];
+/** Nothing more happens until someone continues it. */
+const RUN_AT_REST: readonly RunStatus[] = [...RUN_FINISHED, "paused"];
 
 /** A sandbox createMany didn't start, with the error a single create would have answered. */
 export interface BatchFailure {
@@ -3024,6 +3044,11 @@ export class Sandboxes {
     agUi: (id: string): AgUiEndpoint => this.agUi(`/runs/${enc(id)}/ag-ui`),
     /** Stops a run; its sandboxes are deleted as usual. */
     cancel: (id: string): Promise<Run> => this.request<Run>("POST", `/runs/${enc(id)}/cancel`),
+    /**
+     * A paused run goes on where it was. guards raises the limit it is at (400 still_at_limit when it isn't raised
+     * enough; limits left out stay), note tells the agents at work something.
+     */
+    continue: (id: string, opts: { guards?: Guards; note?: string } = {}): Promise<Run> => this.request<Run>("POST", `/runs/${enc(id)}/continue`, opts),
     /** Keeps a finished run's step outputs past your plan's run history. */
     pin: (id: string): Promise<Run> => this.request<Run>("POST", `/runs/${enc(id)}/pin`),
     /** Lets a pinned run's outputs be removed with your other old runs. */
@@ -3042,7 +3067,7 @@ export class Sandboxes {
       this.request("POST", `/runs/${enc(id)}/rerun`, opts),
     /** Starts what a finished run built from its last checkpoint and shares its port for an hour. Left out: the flow's graph.serve, else a guess from its files. */
     preview: (id: string, opts: { command?: string; port?: number } = {}): Promise<RunPreview> => this.request<RunPreview>("POST", `/runs/${enc(id)}/preview`, opts),
-    /** Polls the run every second until it is done, failed, stopped or cancelled, and returns it. */
+    /** Polls the run every second until it is done, failed, stopped, cancelled or paused at a limit, and returns it. */
     wait: async (id: string, opts: WaitOptions = {}): Promise<Run> => {
       const deadline = Date.now() + (opts.timeoutMs ?? 30 * 60_000);
       const seen = new Map<string, string>();
@@ -3053,7 +3078,7 @@ export class Sandboxes {
           seen.set(step.id, step.status);
           opts.onStep?.(step, run);
         }
-        if (RUN_FINISHED.includes(run.status)) return run;
+        if (RUN_AT_REST.includes(run.status)) return run;
         if (Date.now() > deadline) throw new SandboxesError(408, "run_timeout", `Run ${id} is still ${run.status}`);
         await sleep(1000);
       }

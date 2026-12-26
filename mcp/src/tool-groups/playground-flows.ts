@@ -15,7 +15,7 @@ const flowDoc = z
   .object({
     name: z.string().optional(),
     graph: z.record(z.string(), z.unknown()).describe("{start, nodes: [{id, kind, ...}], edges: [{from, to, when?}], template?, secrets?, policy?, files?, instructions?} (files: the flow's input files, path to text, written into the sandbox before the first step)"),
-    guards: z.object({ maxLoops: z.number().int().optional(), timeSec: z.number().int().optional(), budgetUsd: z.number().optional(), waitSec: z.number().int().optional() }).optional(),
+    guards: z.object({ maxLoops: z.number().int().optional(), timeSec: z.number().int().optional(), budgetUsd: z.number().optional(), waitSec: z.number().int().optional(), dayUsd: z.number().nullable().optional(), atLimit: z.enum(["pause", "stop"]).optional() }).optional(),
     layout: z.record(z.string(), z.object({ x: z.number(), y: z.number() })).optional(),
   })
   .passthrough();
@@ -30,7 +30,7 @@ const flowHelp =
   "Arrows: {from, to, when: pass (default) | fail | always | choice:<label>}; an arrow back to an earlier step makes a loop. " +
   "graph.sandbox {cpuClass?: eco|performance, cpus?, memoryMb?, region?, env?: plain variables (never keys), volumes?: [{name, path}] kept between runs, snapshotId?, keep?: true to leave the main sandbox paused with its files after the run instead of deleting it}: the size, region and env of every sandbox the run makes (volumes, snapshotId and keep go to the main one); left out, Standard with 1 vCPU and 2 GB. A fanout may set size {cpuClass, cpus, memoryMb} for each new sandbox; a fork with lanesFrom: new may set laneTemplates {<lane>: template} and laneSizes {<lane>: {cpus, memoryMb}}. Sizes are within the plan's. " +
   "graph.sandboxes {<Name>: {template?, cpuClass?, cpus?, memoryMb?, region?, env?, volumes?, snapshotId?, keep?, start?: step|run, service?: {cmd, port?, ready?}, ports?: [port]}}: up to 10 more named sandboxes in the same run, each with its own size and settings; a step works in one with sandbox: <Name>, and steps in different sandboxes run side by side. A sandbox with ports starts with the run, and the other sandboxes' commands get QR_<NAME>_URL and QR_<NAME>_TOKEN (send it as the X-QR-Preview-Token header) to reach it. " +
-  "Guards: maxLoops (1-50), timeSec (10-3600, working time only), budgetUsd (0.01-5), waitSec (60-604800, time waiting for people). Model and agent steps need their key's secret name in graph.secrets. " +
+  "Guards: maxLoops (1-50), timeSec (10-3600, working time only), budgetUsd (0.01-5), waitSec (60-604800, time waiting for people), dayUsd (0.01-5, optional: the most in one day, UTC), atLimit (pause, the default: the run waits at a limit until someone continues it; stop: it ends there). Model and agent steps need their key's secret name in graph.secrets. " +
   "The full JSON Schema is at GET /api/v1/flows/schema.";
 
 function runStepView(st: NonNullable<Run["steps"]>[number]) {
@@ -68,6 +68,7 @@ export function runView(r: Run) {
     result: r.result ?? undefined,
     values: r.values ?? undefined,
     stopReason: r.stopReason,
+    paused: r.paused ?? undefined,
     error: r.error,
     guards: r.guards,
     steps: (r.steps ?? []).map(runStepView),

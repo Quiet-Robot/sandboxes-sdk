@@ -326,6 +326,26 @@ def test_browser_look_and_act() -> None:
     assert calls[-1] == ("POST", "/sandboxes/sbx_1/browser-act", {"action": "click", "id": 12})
 
 
+def test_continue_a_paused_run() -> None:
+    paused = {"id": "run_1", "status": "paused", "paused": {"kind": "budget", "why": "budget ($2.00)"}, "steps": []}
+    qr, calls = client()
+    qr.request = lambda m, p, b=None, **_: (calls.append((m, p, b)), paused)[1]  # type: ignore[method-assign]
+    assert qr.runs.wait("run_1")["status"] == "paused", "a paused run waits for a person, so wait() returns it"
+    qr.runs.continue_("run_1", guards={"budgetUsd": 4}, note="Use pnpm")
+    qr.runs.continue_("run_1")
+    assert calls == [
+        ("GET", "/runs/run_1", None),
+        ("POST", "/runs/run_1/continue", {"guards": {"budgetUsd": 4}, "note": "Use pnpm"}),
+        ("POST", "/runs/run_1/continue", {}),
+    ]
+    from quietrobot_sandboxes._cli_runs import _run_line, cmd_graph_run, run_parser
+
+    assert "budget ($2.00): qr run continue run_1" in _run_line(paused)
+    calls.clear()
+    assert cmd_graph_run(qr, run_parser().parse_args(["continue", "run_1", "--budget", "4", "--max-loops", "9"])) == 0
+    assert calls == [("POST", "/runs/run_1/continue", {"guards": {"maxLoops": 9, "budgetUsd": 4.0}})]
+
+
 def test_alerts() -> None:
     qr, calls = client()
     qr.alerts()

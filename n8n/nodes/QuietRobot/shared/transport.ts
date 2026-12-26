@@ -30,7 +30,7 @@ export interface Execution extends IDataObject {
 
 export interface Run extends IDataObject {
 	id: string;
-	status: 'queued' | 'running' | 'done' | 'failed' | 'stopped' | 'cancelled';
+	status: 'queued' | 'running' | 'paused' | 'done' | 'failed' | 'stopped' | 'cancelled';
 }
 
 export const RUN_FINISHED = ['done', 'failed', 'stopped', 'cancelled'];
@@ -203,7 +203,7 @@ export function codeCommand(language: string, code: string): string {
 	return `${runner} <<'${tag}'\n${code}\n${tag}`;
 }
 
-/** Polls a Playground run until it ends, or until timeoutMs. */
+/** Polls a Playground run until it ends or pauses at a limit, or until timeoutMs. */
 export async function waitForRun(
 	ctx: IExecuteFunctions,
 	id: string,
@@ -212,7 +212,8 @@ export async function waitForRun(
 	const deadline = Date.now() + timeoutMs;
 	for (;;) {
 		const run = await qrRequest<Run>(ctx, 'GET', `/runs/${enc(id)}`);
-		if (RUN_FINISHED.includes(run.status) || Date.now() > deadline) return run;
+		if (RUN_FINISHED.includes(run.status) || run.status === 'paused' || Date.now() > deadline)
+			return run;
 		await sleep(2000);
 	}
 }

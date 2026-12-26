@@ -538,6 +538,11 @@ class AsyncRuns(_Twin):
         """Stops a run; its sandboxes are deleted as usual."""
         return _wrap(await _threads.run(self._sync.cancel, run_id))
 
+    async def continue_(self, run_id: str, guards: Optional[Json]=None, note: Optional[str]=None) -> Json:
+        """A paused run goes on where it was. guards raises the limit it is at (400 still_at_limit when it isn't
+        raised enough; limits left out stay), note tells the agents at work something."""
+        return _wrap(await _threads.run(self._sync.continue_, run_id, guards, note))
+
     async def pin(self, run_id: str) -> Json:
         """Keeps a finished run's step outputs past your plan's run history."""
         return _wrap(await _threads.run(self._sync.pin, run_id))
@@ -568,8 +573,8 @@ class AsyncRuns(_Twin):
         return _wrap(await _threads.run(self._sync.rerun, run_id, step, version, guards))
 
     async def wait(self, run_id: str, timeout_sec: float=1800, on_step: Optional[Callable[[Json, Json], Any]]=None, interval: float=1.0) -> Json:
-        """Polls the run every second until it is done, failed, stopped or cancelled,
-        and returns it. on_step(step, run) is called for each step when it first shows
+        """Polls the run every second until it is done, failed, stopped, cancelled or
+        paused at a limit, and returns it. on_step(step, run) is called for each step when it first shows
         up and each time its status changes. Raises SandboxesError run_timeout after
         timeout_sec."""
         return _wrap(await _threads.run(self._sync.wait, run_id, timeout_sec, _threads.callback(on_step), interval))

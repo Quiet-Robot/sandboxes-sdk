@@ -152,6 +152,8 @@ def _q(path: str) -> str:
 
 #: A run is over in these states.
 RUN_FINISHED = ("done", "failed", "stopped", "cancelled")
+# Nothing more happens until someone continues it.
+_RUN_AT_REST = (*RUN_FINISHED, "paused")
 
 
 def _graph_body(
@@ -874,6 +876,16 @@ class Runs:
         """Stops a run; its sandboxes are deleted as usual."""
         return self._c.request("POST", f"/runs/{_q(run_id)}/cancel")
 
+    def continue_(self, run_id: str, guards: Optional[Json] = None, note: Optional[str] = None) -> Json:
+        """A paused run goes on where it was. guards raises the limit it is at (400 still_at_limit when it isn't
+        raised enough; limits left out stay), note tells the agents at work something."""
+        body: Json = {}
+        if guards:
+            body["guards"] = guards
+        if note:
+            body["note"] = note
+        return self._c.request("POST", f"/runs/{_q(run_id)}/continue", body)
+
     def pin(self, run_id: str) -> Json:
         """Keeps a finished run's step outputs past your plan's run history."""
         return self._c.request("POST", f"/runs/{_q(run_id)}/pin")
@@ -920,8 +932,8 @@ class Runs:
         on_step: Optional[Callable[[Json, Json], None]] = None,
         interval: float = 1.0,
     ) -> Json:
-        """Polls the run every second until it is done, failed, stopped or cancelled,
-        and returns it. on_step(step, run) is called for each step when it first shows
+        """Polls the run every second until it is done, failed, stopped, cancelled or
+        paused at a limit, and returns it. on_step(step, run) is called for each step when it first shows
         up and each time its status changes. Raises SandboxesError run_timeout after
         timeout_sec."""
         deadline = time.monotonic() + timeout_sec
@@ -934,7 +946,7 @@ class Runs:
                 seen[step["id"]] = step.get("status")
                 if on_step:
                     on_step(step, run)
-            if run.get("status") in RUN_FINISHED:
+            if run.get("status") in _RUN_AT_REST:
                 return run
             if time.monotonic() > deadline:
                 raise SandboxesError(408, "run_timeout", f"Run {run_id} is still {run.get('status')}")

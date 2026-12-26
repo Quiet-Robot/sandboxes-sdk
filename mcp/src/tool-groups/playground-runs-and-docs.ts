@@ -22,12 +22,12 @@ function registerRunFlowTool(ctx: McpToolContext) {
     {
       title: "Run a Playground flow",
       description:
-        "Runs a saved flow on real sandboxes. It stops itself at a guard (loops, time, spend), checked on the server; guards left out are the flow's. " +
+        "Runs a saved flow on real sandboxes. At a guard (loops, time, spend), checked on the server, it pauses with its work kept (status paused; paused says why) until a person has it continued, or stops when the flow's atLimit is stop; guards left out are the flow's. " +
         "Refused when the flow needs more sandboxes at once than the plan runs. A step the Policies hold waits for a person in the dashboard: never try to get around it. " +
         "Waits up to waitSec (default 60, at most 300) and returns the run; if it is still going, check it with get_run.",
       inputSchema: {
         flowId: z.string(),
-        guards: z.object({ maxLoops: z.number().int().optional(), timeSec: z.number().int().optional(), budgetUsd: z.number().optional(), waitSec: z.number().int().optional() }).optional(),
+        guards: z.object({ maxLoops: z.number().int().optional(), timeSec: z.number().int().optional(), budgetUsd: z.number().optional(), waitSec: z.number().int().optional(), dayUsd: z.number().nullable().optional(), atLimit: z.enum(["pause", "stop"]).optional() }).optional(),
         waitSec: z.number().int().min(0).max(300).optional(),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
@@ -48,7 +48,7 @@ function registerGetRunTool(ctx: McpToolContext) {
     "get_run",
     {
       title: "Get a Playground run",
-      description: "A run's status, loops, cost and each step (a step waiting for a person shows status waiting). Once it ends, results has its output, the files it wrote and its lasting result link (results.link.url): give that link to the person, never a localhost address. Give waitSec to wait up to that long (at most 300) for it to finish.",
+      description: "A run's status, loops, cost and each step (a step waiting for a person shows status waiting; a run at a limit has status paused, and paused says why). Once it ends, results has its output, the files it wrote and its lasting result link (results.link.url): give that link to the person, never a localhost address. Give waitSec to wait up to that long (at most 300) for it to finish.",
       inputSchema: { runId: z.string(), waitSec: z.number().int().min(0).max(300).optional() },
       annotations: { readOnlyHint: true },
     },
@@ -159,6 +159,25 @@ function registerRunControlTools(ctx: McpToolContext) {
 
 function registerRunFinalizeTools(ctx: McpToolContext) {
   const { server, qr } = ctx;
+  server.registerTool(
+    "continue_run",
+    {
+      title: "Continue a paused Playground run",
+      description:
+        "Lets a run that paused at a limit (get_run's paused says which) go on where it was. Raise the limit it is at with guards: budgetUsd, timeSec and maxLoops are for the whole run, not added to what it had. " +
+        "It spends more money: only do it when the person asked, with the amount they agreed to. note tells the agents at work something, such as what to try instead when it paused for no progress.",
+      inputSchema: {
+        runId: z.string(),
+        guards: z.object({ maxLoops: z.number().int().optional(), timeSec: z.number().int().optional(), budgetUsd: z.number().optional(), dayUsd: z.number().nullable().optional() }).optional(),
+        note: z.string().max(2000).optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    },
+    async (a) => {
+      return json(runView(await qr().runs.continue(a.runId, { guards: a.guards, note: a.note })));
+    },
+  );
+
   server.registerTool(
     "cancel_run",
     {

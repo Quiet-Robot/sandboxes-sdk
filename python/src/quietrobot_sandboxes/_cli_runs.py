@@ -11,7 +11,7 @@ from ._cli_common import _kv, _print, _usd
 from .client import Sandboxes
 
 #: `qr run ACTION ...` manages graph runs; any other `qr run` runs a command.
-RUN_ACTIONS = ("start", "list", "ls", "show", "cancel")
+RUN_ACTIONS = ("start", "list", "ls", "show", "activity", "rerun", "continue", "cancel")
 
 
 def _graph_args(c: argparse.ArgumentParser) -> None:
@@ -23,9 +23,11 @@ def _graph_args(c: argparse.ArgumentParser) -> None:
 
 
 def _guard_args(c: argparse.ArgumentParser) -> None:
-    c.add_argument("--max-loops", type=int, help="guard: stop after this many loops (default 5)")
-    c.add_argument("--time-sec", type=int, help="guard: stop after this many seconds (default 3600)")
-    c.add_argument("--budget", type=float, metavar="DOLLARS", help="guard: stop once it has spent this much (default 2)")
+    c.add_argument("--max-loops", type=int, help="limit: the most loops (default 5)")
+    c.add_argument("--time-sec", type=int, help="limit: the most seconds of work (default 3600)")
+    c.add_argument("--budget", type=float, metavar="DOLLARS", help="limit: the most it may spend (default 2)")
+    c.add_argument("--day-budget", type=float, metavar="DOLLARS", help="limit: the most it may spend in one day (UTC)")
+    c.add_argument("--at-limit", choices=["pause", "stop"], help="at a limit: pause until someone continues it (default), or stop")
     c.add_argument("--cpu-class", choices=["eco", "standard", "performance"])
     c.add_argument("--cpus", type=int, choices=[1, 2, 4, 8, 16])
     c.add_argument("--memory-mb", type=int)
@@ -74,7 +76,7 @@ def _graph_file(path: str) -> dict:
 def _guards_size(a: argparse.Namespace, guards: Optional[dict] = None) -> dict:
     """{guards, size} from the flags, on top of the guards a file gave."""
     guards = dict(guards or {})
-    for key, val in (("maxLoops", a.max_loops), ("timeSec", a.time_sec), ("budgetUsd", a.budget)):
+    for key, val in (("maxLoops", a.max_loops), ("timeSec", a.time_sec), ("budgetUsd", a.budget), ("dayUsd", a.day_budget), ("atLimit", a.at_limit)):
         if val is not None:
             guards[key] = val
     size = {k: v for k, v in (("cpuClass", a.cpu_class), ("cpus", a.cpus), ("memoryMb", a.memory_mb)) if v is not None}
@@ -140,7 +142,8 @@ def _step_line(s: dict) -> str:
 
 
 def _run_line(r: dict) -> str:
-    why = f" ({r['stopReason']})" if r.get("stopReason") else f" ({r['error']})" if r.get("error") else ""
+    p = r.get("paused") or {}
+    why = f" ({p['why']}: qr run continue {r['id']})" if p else f" ({r['stopReason']})" if r.get("stopReason") else f" ({r['error']})" if r.get("error") else ""
     return (
         f"{r['id']:<28} {r.get('status', ''):<9} loops {r.get('loops', 0):<3} {_usd(r.get('costUsd')):>8} "
         f"{_secs(r.get('elapsedSec')):>6}  {r.get('name') or ''}{why}"
@@ -188,6 +191,14 @@ def run_parser() -> argparse.ArgumentParser:
     ac.add_argument("id")
     ac.add_argument("--tone", choices=["ok", "fail", "wait", "info"], help="only what went well, wrong or waited (fail: only problems)")
     ac.add_argument("--step", help="only this step's id")
+    co = sub.add_parser("continue", parents=[common], help="let a run that paused at a limit go on where it was")
+    co.add_argument("id")
+    co.add_argument("--budget", type=float, metavar="DOLLARS", help="the new budget for the whole run")
+    co.add_argument("--day-budget", type=float, metavar="DOLLARS", help="the new daily limit")
+    co.add_argument("--time-sec", type=int, help="the new limit on seconds of work, for the whole run")
+    co.add_argument("--max-loops", type=int, help="the new limit on loops, for the whole run")
+    co.add_argument("--note", help="words for the agents at work, such as what to try instead")
+    co.add_argument("--wait", action="store_true", help="print its steps as they happen until it ends or pauses again")
     sub.add_parser("cancel", parents=[common], help="stop a run").add_argument("id")
     rr = sub.add_parser("rerun", parents=[common], help="rerun a finished run from one of its steps (the steps before it don't run again)")
     rr.add_argument("id")
@@ -244,6 +255,15 @@ def _graph_run_rerun(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def _graph_run_continue(qr: Sandboxes, a: argparse.Namespace) -> int:
+    limits = (("maxLoops", a.max_loops), ("timeSec", a.time_sec), ("budgetUsd", a.budget), ("dayUsd", a.day_budget))
+    r = qr.runs.continue_(a.id, guards={k: v for k, v in limits if v is not None} or None, note=a.note)
+    if a.wait:
+        return _follow(qr, a, a.id)
+    _print(a, r, _run_line(r))
+    return 0
+
+
 def _graph_run_cancel(qr: Sandboxes, a: argparse.Namespace) -> int:
     r = qr.runs.cancel(a.id)
     _print(a, r, _run_line(r))
@@ -265,6 +285,7 @@ _GRAPH_RUN_ACTIONS = {
     "ls": _graph_run_list,
     "activity": _graph_run_activity,
     "rerun": _graph_run_rerun,
+    "continue": _graph_run_continue,
     "cancel": _graph_run_cancel,
 }
 
