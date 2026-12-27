@@ -1775,6 +1775,24 @@ class Sandboxes:
             time.sleep(delay)
             delay = min(delay * 1.5, 5.0)
 
+    def execution_preview(self, execution_id: str) -> Json:
+        """The newest preview of a command that waits for approval. Raises SandboxesError (404, "no_preview") when it has none."""
+        return self.request("GET", f"/executions/{_q(execution_id)}/preview")["preview"]
+
+    def preview_execution(self, execution_id: str, wait: float = 180) -> Json:
+        """Tries a command that waits for approval on a copy of its sandbox and says what it changed there. The sandbox
+        isn't touched and the command keeps waiting. Waits up to `wait` seconds for the result (0 returns at once), then
+        answers with status "running". Read "verdict" ("changes", "no_changes" or "unclear", which never means safe),
+        "headline" and "report". On Pro."""
+        return self._preview_done(self.request("POST", f"/executions/{_q(execution_id)}/preview")["preview"], wait)
+
+    def _preview_done(self, p: Json, wait: float) -> Json:
+        until = time.monotonic() + wait
+        while p["status"] == "running" and time.monotonic() < until:
+            time.sleep(min(2.0, max(0.0, until - time.monotonic())))
+            p = self.execution_preview(p["executionId"])
+        return p
+
     def undo(self, execution_id: str) -> Json:
         """Undoes a command: puts the sandbox's files back as they were just before it ran.
         Works for commands that were held for approval or ran with sudo, which save the files
@@ -2414,6 +2432,36 @@ class Sandbox:
             e = self._client.execution(m.group(1))
         # "running" means the API answered before a long command finished; always wait for it.
         return self._client._settle(e, True, **approval)
+
+    def preview_command(
+        self,
+        cmd: str,
+        *,
+        cwd: Optional[str] = None,
+        env: Optional[Dict[str, str]] = None,
+        timeout_ms: Optional[int] = None,
+        stdin: Optional[str] = None,
+        wait: float = 180,
+    ) -> Json:
+        """Asks for a command without running it here: it is tried on a copy of the sandbox, the preview says what it
+        changed there, and the command waits for a person whatever your rules say. Returns {"execution", "preview"};
+        preview is None if it hasn't started yet. The copy has no network and none of the saved keys. timeout_ms is the
+        command's own limit once approved; on the copy it gets at most 2 minutes. On Pro."""
+        e = self._client.request(
+            "POST",
+            f"/sandboxes/{_q(self.id)}/exec",
+            {"cmd": cmd, "cwd": _home_path(cwd), "env": env, "timeoutMs": timeout_ms, "stdin": stdin, "preview": True},
+        )
+        # It starts just after the answer, so the first reads may find none.
+        for i in range(10):
+            if i:
+                time.sleep(0.5)
+            try:
+                return {"execution": e, "preview": self._client._preview_done(self._client.execution_preview(e["id"]), wait)}
+            except SandboxesError as err:
+                if err.code != "no_preview":
+                    raise
+        return {"execution": e, "preview": None}
 
     def spawn(
         self,

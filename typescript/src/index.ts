@@ -201,6 +201,62 @@ export interface Execution {
   finishedAt: string | null;
 }
 
+/** What a command that waits for approval would change, tried on a copy of its sandbox. `report` is null until `status` is "ready". */
+export interface ExecutionPreview {
+  id: string;
+  executionId: string;
+  sandboxId: string;
+  status: "running" | "ready" | "failed";
+  /** unclear: something could make the copy behave unlike the sandbox (`report.unclear` says what), so don't read it as safe. */
+  verdict: "changes" | "no_changes" | "unclear" | null;
+  /** One sentence, such as "Deletes 212 files, git history included." */
+  headline: string | null;
+  /** True when something ran in the sandbox since: preview it again. Null once the command isn't waiting. */
+  outOfDate: boolean | null;
+  report: {
+    unclear: string[];
+    /** Things worth a second look, such as git history going or a file that may hold a key. */
+    notes: string[];
+    command: { exitCode: number | null; timedOut: boolean; durationMs: number; stdout: string; stderr: string };
+    files: {
+      created: number;
+      modified: number;
+      deleted: number;
+      bytesDeleted: number;
+      /** Up to 300 changes; `cut` is true when there were more. `diff` has the changed lines of small text files. */
+      items: {
+        path: string;
+        change: "created" | "modified" | "deleted";
+        type: "file" | "folder" | "link" | "other";
+        sizeBefore: number | null;
+        sizeAfter: number | null;
+        modeBefore?: string;
+        modeAfter?: string;
+        linesAdded?: number;
+        linesRemoved?: number;
+        diff?: string;
+        diffCut?: boolean;
+        /** On a folder made or deleted whole: how many files were in it. They aren't listed one by one. */
+        files?: number;
+        /** Its name says it may hold a key or a password, so its contents were left out. */
+        hidden?: true;
+      }[];
+      cut: boolean;
+    };
+    folders: { path: string; created: number; modified: number; deleted: number }[];
+    /** Programs it left running. */
+    programs: string[];
+    /** Sites it tried to reach. The copy has no network. */
+    network: { host: string; port: number }[];
+    usedRoot: boolean;
+    /** Files of the sandbox that weren't on the copy. */
+    notCopied: { count: number; examples: string[] };
+  } | null;
+  error: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
 /** One read of a live command's output. */
 export interface OutputChunk {
   stdout: string;
@@ -1183,6 +1239,16 @@ export interface ExecOptions extends ApprovalOptions {
   sudo?: "auto";
 }
 
+export interface PreviewCommandOptions {
+  cwd?: string;
+  env?: Record<string, string>;
+  /** The command's own limit once it is approved. On the copy it gets at most 2 minutes. */
+  timeoutMs?: number;
+  stdin?: string;
+  /** How long to wait for the preview. Default 3 minutes. */
+  waitMs?: number;
+}
+
 export interface SpawnOptions extends ApprovalOptions {
   cwd?: string;
   env?: Record<string, string>;
@@ -2095,6 +2161,8 @@ export interface OrgPolicy {
   };
   approvalRules: { id: string; pattern: string; description: string; enabled: boolean }[];
   checkpointRisky?: boolean;
+  /** Commands a rule holds are previewed on a copy by themselves. Only where Agent Preview is offered. */
+  previewHeld?: boolean;
   [k: string]: unknown;
 }
 
@@ -3311,6 +3379,44 @@ export class Sandboxes {
     }
   }
 
+  /** The newest preview of a command that waits for approval. Throws a 404 (`no_preview`) when it has none. */
+  async executionPreview(executionId: string): Promise<ExecutionPreview> {
+    return (await this.request<{ preview: ExecutionPreview }>("GET", `/executions/${enc(executionId)}/preview`)).preview;
+  }
+
+  /**
+   * Tries a command that waits for approval on a copy of its sandbox and says what it changed there. The sandbox
+   * isn't touched and the command keeps waiting. Waits for the result up to `waitMs` (default 3 minutes, 0 to return
+   * at once), then answers with it still "running". On Pro.
+   */
+  async previewExecution(executionId: string, opts: { waitMs?: number } = {}): Promise<ExecutionPreview> {
+    const { preview } = await this.request<{ preview: ExecutionPreview }>("POST", `/executions/${enc(executionId)}/preview`);
+    return this.previewDone(preview, opts.waitMs ?? 180_000);
+  }
+
+  /** @internal A held command's preview starts just after the answer, so the first reads may find none. */
+  async previewStarted(executionId: string): Promise<ExecutionPreview | null> {
+    for (let tries = 0; tries < 10; tries++) {
+      if (tries) await sleep(500);
+      try {
+        return await this.executionPreview(executionId);
+      } catch (e) {
+        if (!(e instanceof SandboxesError) || e.code !== "no_preview") throw e;
+      }
+    }
+    return null;
+  }
+
+  /** @internal Reads a preview until it ends or the time is up. */
+  async previewDone(p: ExecutionPreview, waitMs: number): Promise<ExecutionPreview> {
+    const until = Date.now() + waitMs;
+    while (p.status === "running" && Date.now() < until) {
+      await sleep(Math.min(2_000, Math.max(0, until - Date.now())));
+      p = await this.executionPreview(p.executionId);
+    }
+    return p;
+  }
+
   /**
    * Undoes a command: puts the sandbox's files back as they were just before
    * it ran. Works for commands that were held for approval or ran with sudo,
@@ -3720,6 +3826,24 @@ export class Sandbox {
     }
     // "running" means the API answered before a long command finished; always wait for it.
     return this.client.settle(e, opts, "finished");
+  }
+
+  /**
+   * Asks for a command without running it here: it is tried on a copy of the sandbox, the preview says what it changed
+   * there, and the command waits for a person whatever your rules say. Read the outcome later with
+   * `client.execution(execution.id)`. The copy has no network and none of the saved keys. On Pro.
+   */
+  async previewCommand(cmd: string, opts: PreviewCommandOptions = {}): Promise<{ execution: Execution; preview: ExecutionPreview | null }> {
+    const execution = await this.client.request<Execution>("POST", this.path("/exec"), {
+      cmd,
+      cwd: homePath(opts.cwd),
+      env: opts.env,
+      timeoutMs: opts.timeoutMs,
+      stdin: opts.stdin,
+      preview: true,
+    });
+    const preview = await this.client.previewStarted(execution.id);
+    return { execution, preview: preview && (await this.client.previewDone(preview, opts.waitMs ?? 180_000)) };
   }
 
   /**

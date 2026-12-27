@@ -1,6 +1,6 @@
 // MCP tools for sandbox creation, batch management, inspection, commands, Python execution, files, ports, and snapshots.
 
-import { type CodeRun, type Execution, type ListOptions, type Sandbox, type Sandboxes } from "@quietrobot/sandboxes";
+import { type CodeRun, type Execution, type ExecutionPreview, type ListOptions, type Sandbox, type Sandboxes } from "@quietrobot/sandboxes";
 import { z } from "zod";
 import { type McpToolContext, clip, execView, json, sandboxView, text } from "./shared.js";
 
@@ -410,6 +410,55 @@ function registerRunCommandTool(ctx: McpToolContext) {
   );
 }
 
+/** A preview short enough for an agent to read: what changed first, no more than 40 files, small diffs only. */
+export function previewView(p: ExecutionPreview) {
+  const { report: r, ...rest } = p;
+  if (!r) return rest;
+  let left = 12_000;
+  const items = r.files.items.slice(0, 40).map(({ diff, ...i }) => {
+    if (!diff || diff.length > left) return i;
+    left -= diff.length;
+    return { ...i, diff };
+  });
+  return { ...rest, report: { ...r, command: { ...r.command, stdout: clip(r.command.stdout), stderr: clip(r.command.stderr) }, files: { ...r.files, items, cut: r.files.cut || r.files.items.length > items.length } } };
+}
+
+function registerPreviewCommandTool(ctx: McpToolContext) {
+  const { server, qr, sandbox, sid } = ctx;
+  server.registerTool(
+    "preview_command",
+    {
+      title: "Preview what a command would change",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      description:
+        "Tries a shell command on a copy of the sandbox and reports which files it created, changed and deleted there, then leaves the command waiting for a person to approve it. The sandbox itself isn't touched. Use it before something hard to take back, such as deleting folders, rewriting git history or running a migration on local files. Pass executionId instead of command to preview a command that is already waiting. The copy has no network and no saved keys, so a command that needs either comes back as unclear, which never means safe. On the Pro plan.",
+      inputSchema: {
+        sandboxId: sid,
+        command: z.string().optional(),
+        cwd: z.string().optional(),
+        stdin: z.string().optional().describe("Text sent to the command's stdin"),
+        executionId: z.string().optional().describe("A command that is waiting for approval, or one this tool answered as still running"),
+        again: z.boolean().optional().describe("With executionId: try it again, for example when outOfDate is true"),
+      },
+    },
+    async (a) => {
+      if (Boolean(a.command) === Boolean(a.executionId)) throw new Error("Pass a command, or the executionId of one that is waiting");
+      const waitMs = 50_000;
+      if (a.command) {
+        const s = await sandbox(a.sandboxId);
+        const { execution, preview } = await s.previewCommand(a.command, { cwd: a.cwd, stdin: a.stdin, waitMs });
+        return json({ sandboxId: s.id, ...execView(execution), preview: preview && previewView(preview), ...(preview?.status === "running" || !preview ? { next: "The preview is still running. Call preview_command with this executionId to read it." } : {}) });
+      }
+      const has = a.again ? null : await qr().executionPreview(a.executionId!).catch((e: { code?: string }) => {
+        if (e.code === "no_preview") return null;
+        throw e;
+      });
+      const preview = has ? await qr().previewDone(has, waitMs) : await qr().previewExecution(a.executionId!, { waitMs });
+      return json(previewView(preview));
+    },
+  );
+}
+
 function registerGetAndStopCommandTools(ctx: McpToolContext) {
   const { server, qr } = ctx;
   server.registerTool(
@@ -585,6 +634,7 @@ export function registerSandboxCoreTools(ctx: McpToolContext) {
   registerCreateSandboxesTool(ctx);
   registerDestroySandboxesTool(ctx);
   registerRunCommandTool(ctx);
+  registerPreviewCommandTool(ctx);
   registerGetAndStopCommandTools(ctx);
   registerRunCodeTool(ctx);
   registerFileTools(ctx);

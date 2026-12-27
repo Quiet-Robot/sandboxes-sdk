@@ -87,6 +87,7 @@ and run the tests".
 | `build_template` / `check_template` | Builds your own template from a Dockerfile (on one of ours or any public Linux image), with a start command and a size if you like; says when it is ready, or why it failed |
 | `run_command` | Runs a shell command and returns exit code and output; `background: true` starts a server or long job |
 | `get_command` / `stop_command` | Reads a background command's new output, or stops it and everything it started; `stop_command` waits up to 10 s and returns the final exit code, or `stopping` if it hasn't ended yet |
+| `preview_command` | Tries a command on a copy of the sandbox and reports which files it created, changed and deleted there. The command itself waits for a person. On Pro |
 | `run_code` | Runs Python in a notebook-style kernel (variables persist; charts come back as images; `timeoutSeconds` stops a long cell and keeps the variables; `context` names a separate kernel). Each cell is one command in the audit log, and a cell that raises counts as failed |
 | `read_file` / `write_file` / `list_files` | Files in the sandbox |
 | `share_file` | A link that downloads (or uploads) one file with no account, until it expires |

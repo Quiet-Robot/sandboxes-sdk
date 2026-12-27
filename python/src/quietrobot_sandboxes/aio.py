@@ -793,6 +793,13 @@ class AsyncSandbox(_Twin):
         instead of waiting."""
         return _wrap(await _threads.run(self._sync.exec, cmd, cwd=cwd, env=env, timeout_ms=timeout_ms, stdin=stdin, on_stdout=_threads.callback(on_stdout), on_stderr=_threads.callback(on_stderr), wait_for_approval=wait_for_approval, approval_timeout=approval_timeout, on_pending=_threads.callback(on_pending), idempotency_key=idempotency_key, sudo=sudo))
 
+    async def preview_command(self, cmd: str, *, cwd: Optional[str]=None, env: Optional[Dict[str, str]]=None, timeout_ms: Optional[int]=None, stdin: Optional[str]=None, wait: float=180) -> Json:
+        """Asks for a command without running it here: it is tried on a copy of the sandbox, the preview says what it
+        changed there, and the command waits for a person whatever your rules say. Returns {"execution", "preview"};
+        preview is None if it hasn't started yet. The copy has no network and none of the saved keys. timeout_ms is the
+        command's own limit once approved; on the copy it gets at most 2 minutes. On Pro."""
+        return _wrap(await _threads.run(self._sync.preview_command, cmd, cwd=cwd, env=env, timeout_ms=timeout_ms, stdin=stdin, wait=wait))
+
     async def spawn(self, cmd: str, *, cwd: Optional[str]=None, env: Optional[Dict[str, str]]=None, timeout_ms: Optional[int]=None, stdin: Optional[str]=None, interactive: bool=False, wait_for_approval: bool=True, approval_timeout: float=30 * 60, on_pending: Optional[Callable[[Json], Any]]=None, sudo: Optional[str]=None) -> AsyncProcess:
         """Starts a command in the background and returns at once.
 
@@ -1469,6 +1476,17 @@ class AsyncSandboxes(_Twin):
         build_failed when it failed or was cancelled, also when an older build's image still works.
         on_log gets the build's output as it comes."""
         return _wrap(await _threads.run(self._sync.wait_for_template, id_or_name, timeout_sec, _threads.callback(on_log)))
+
+    async def execution_preview(self, execution_id: str) -> Json:
+        """The newest preview of a command that waits for approval. Raises SandboxesError (404, "no_preview") when it has none."""
+        return _wrap(await _threads.run(self._sync.execution_preview, execution_id))
+
+    async def preview_execution(self, execution_id: str, wait: float=180) -> Json:
+        """Tries a command that waits for approval on a copy of its sandbox and says what it changed there. The sandbox
+        isn't touched and the command keeps waiting. Waits up to `wait` seconds for the result (0 returns at once), then
+        answers with status "running". Read "verdict" ("changes", "no_changes" or "unclear", which never means safe),
+        "headline" and "report". On Pro."""
+        return _wrap(await _threads.run(self._sync.preview_execution, execution_id, wait))
 
     async def undo(self, execution_id: str) -> Json:
         """Undoes a command: puts the sandbox's files back as they were just before it ran.

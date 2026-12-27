@@ -305,6 +305,8 @@ def cmd_policy(qr: Sandboxes, a: argparse.Namespace) -> int:
     cap = d.get("spendCapUsd")
     lines.append(f"  spend cap    {'none' if cap is None else f'${cap}'}")
     rules = [x for x in r.get("approvalRules") or [] if x.get("enabled")]
+    if "previewHeld" in r:
+        lines.append(f"Preview held commands: {'on' if r['previewHeld'] else 'off'}")
     if "agentTraces" in r:
         lines.append(f"Traces from your agents: {'on' if r['agentTraces'] else 'off'}")
     lines.append(f"Approval rules ({len(rules)} on):")

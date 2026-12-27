@@ -533,6 +533,26 @@ def _open(url: str, no_browser: bool) -> None:
             pass
 
 
+def preview_text(p: Optional[Dict[str, Any]]) -> str:
+    """A preview as lines to read: the verdict, why it is unclear, then the files."""
+    if not p:
+        return "The preview hasn't started yet."
+    if p["status"] != "ready":
+        return p.get("error") or "The preview is still running."
+    r = p["report"]
+    lines = [f"{'UNCLEAR: ' if p['verdict'] == 'unclear' else ''}{p['headline']}"]
+    if p.get("outOfDate"):
+        lines.append("  Something ran in the sandbox since. Preview it again before you decide.")
+    lines += [f"  ? {x}" for x in r["unclear"]] + [f"  ! {x}" for x in r["notes"]]
+    mark = {"created": "+", "modified": "~", "deleted": "-"}
+    for i in r["files"]["items"][:40]:
+        counts = f"  +{i['linesAdded']} -{i['linesRemoved']}" if "linesAdded" in i else f"  ({i['files']} files)" if i.get("files") else ""
+        lines.append(f"  {mark[i['change']]} {_visible(i['path'])}{'/' if i['type'] == 'folder' else ''}{counts}")
+    if len(r["files"]["items"]) > 40:
+        lines.append("  ... more (--json has them)")
+    return "\n".join(lines)
+
+
 def cmd_approvals(qr: Sandboxes, a: argparse.Namespace) -> int:
     action = a.action or "list"
     if action in ("list", "ls"):
@@ -542,6 +562,10 @@ def cmd_approvals(qr: Sandboxes, a: argparse.Namespace) -> int:
     if action == "open":
         _open(qr.approval_url(), a.no_browser)
         return 0
+    if action == "preview":
+        p = qr.preview_execution(a.id)
+        _print(a, p, preview_text(p))
+        return 0 if p["status"] == "ready" else 1
     # approve / deny: a person decides in the dashboard. API keys (and so this
     # CLI's sign-in, which is a key) can't, so a key inside a sandbox can never
     # let its own command through.
@@ -573,7 +597,7 @@ def add_approvals_parser(sub, common: argparse.ArgumentParser, fn) -> None:
         "approvals",
         aliases=["approval"],
         parents=[common],
-        help="commands a rule is holding for a person: list, approve, deny, open",
+        help="commands a rule is holding for a person: list, preview, approve, deny, open",
         description="Commands a rule is holding until a person decides. Listing works with any key; approving and denying open the dashboard, because only a person signed in there can decide.",
     )
     ap.set_defaults(fn=fn, action=None)
@@ -584,6 +608,8 @@ def add_approvals_parser(sub, common: argparse.ArgumentParser, fn) -> None:
         x.add_argument("id", help="the execution id (exe_…) from qr approvals list")
         x.add_argument("--wait", action="store_true", help="wait for the decision and exit 0 if approved, 1 if denied")
         x.add_argument("--no-browser", action="store_true", help="print the link without opening it")
+    v = acts.add_parser("preview", parents=[common], help="try a held command on a copy of its sandbox and show what it would change (Pro)")
+    v.add_argument("id", help="the execution id (exe_…) from qr approvals list")
     o = acts.add_parser("open", parents=[common], help="open the Approvals page")
     o.add_argument("--no-browser", action="store_true", help="print the link without opening it")
 

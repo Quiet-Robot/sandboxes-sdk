@@ -11,6 +11,7 @@ import tarfile
 import threading
 from typing import Any
 
+from ._cli_account import preview_text
 from ._cli_common import _command, _create, _kv, _pending, _print, _write, create_args
 from .client import CommandDeniedError, Sandbox, Sandboxes, SandboxesError
 
@@ -18,9 +19,19 @@ from .client import CommandDeniedError, Sandbox, Sandboxes, SandboxesError
 def cmd_exec(qr: Sandboxes, a: argparse.Namespace) -> int:
     sbx = qr.get(a.id)
     cmd = _command(a.cmd)
+    if a.preview:
+        return _preview(sbx, cmd, a)
 
     pending = _pending
     return _run(sbx, cmd, a, pending)
+
+
+def _preview(sbx: Sandbox, cmd: str, a: argparse.Namespace) -> int:
+    """Tries cmd on a copy and shows what it changed there. The command itself waits for a person."""
+    r = sbx.preview_command(cmd, cwd=a.cwd, env=_kv(a.env, "--env"), timeout_ms=a.timeout_ms, stdin=_read_optional_stdin(a))
+    e, p = r["execution"], r["preview"]
+    _print(a, r, f"{preview_text(p)}\n\n{e['id']} hasn't run. To approve or deny it: qr approvals approve {e['id']}")
+    return 0 if p and p["status"] == "ready" else 1
 
 
 def _read_optional_stdin(a: argparse.Namespace) -> Any:
@@ -470,6 +481,7 @@ def _exec_options(e: argparse.ArgumentParser) -> None:
     e.add_argument("--timeout-ms", type=int)
     e.add_argument("--no-wait", action="store_true", help="return at once if the command needs approval")
     e.add_argument("--stdin", metavar="FILE", help="send a file (or - for this stdin) to the command")
+    e.add_argument("--preview", action="store_true", help="don't run it: try it on a copy of the sandbox, show what it would change, and leave it waiting for a person (Pro)")
     e.add_argument("--background", action="store_true", help="start it and print its execution id; read it with qr logs")
     e.add_argument("--sudo", action="store_true", help="let what the command starts use sudo, such as an install script that calls it (runs without root when an approval rule would hold sudo)")
 

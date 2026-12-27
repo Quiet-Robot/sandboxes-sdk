@@ -447,6 +447,7 @@ qr build my-app Dockerfile --files . --start "npm start" --port 3000
 qr build my-app e2b.Dockerfile --e2b          # a Dockerfile written for E2B
 qr report sbx_123 --pdf report.pdf            # what the agent did
 qr undo exe_456                               # files back to before that command
+qr exec sbx_123 --preview -- rm -rf build     # what it would change, tried on a copy (Pro)
 qr spend-cap sbx_123 5
 qr keep-machine sbx_123 30d                   # a pause keeps memory and programs for 30 days (or: forever)
 qr create --channel jobs --channel results     # programs inside use $QR_CHANNELS_URL, no key
