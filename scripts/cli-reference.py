@@ -21,6 +21,7 @@ GROUPS = [
     ("Commands and code", ["run", "exec", "shell", "ssh", "ssh-access", "logs", "kill", "code", "undo"]),
     ("Files", ["cp", "cat", "put", "files", "file-link"]),
     ("Ports and links", ["ports", "expose", "link", "unexpose", "domains", "token", "editor"]),
+    ("Private networks", ["private-networks", "private-network"]),
     ("Agent Browser", ["browser-look", "browser-act", "logins", "proxies", "fill", "fill-card", "ask-help", "buy", "receipt", "budget", "identity", "captcha"]),
     ("Snapshots and volumes", ["snapshot", "snapshots", "start-snapshot", "volumes"]),
     ("Keys (secrets)", ["secrets", "secret-limits", "spend"]),

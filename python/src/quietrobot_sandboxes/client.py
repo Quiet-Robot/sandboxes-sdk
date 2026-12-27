@@ -1008,6 +1008,7 @@ def _create_body(o: Dict[str, Any]) -> Json:
         "identity": {"hosts": o["identity_hosts"]} if o.get("identity_hosts") else None,
         "channels": o.get("channels"),
         "wallets": o.get("wallets"),
+        "privateNetwork": o.get("private_network"),
         "autoPauseSec": o.get("auto_pause_sec"),
         "keepMachineSec": o.get("keep_machine_sec"),
         "durable": o.get("durable"),
@@ -1262,6 +1263,7 @@ class Sandboxes:
         identity_hosts: Optional[List[str]] = None,
         channels: Optional[List[str]] = None,
         wallets: Optional[List[str]] = None,
+        private_network: Optional[Json] = None,
         auto_pause_sec: Optional[int] = None,
         keep_machine_sec: Optional[int] = None,
         durable: Optional[bool] = None,
@@ -1306,6 +1308,10 @@ class Sandboxes:
         wallets names wallets (made on the dashboard's Wallets page) the sandbox may ask to sign transactions with
         Wallet.in_sandbox(), at $QR_WALLET_URL. The private key never enters the sandbox. Needs egress mode
         allowlist or open.
+        private_network joins a private network, {"name": "shop", "host": "db", "ports": [5432]}: your other sandboxes
+        in the network "shop" reach this one at db.internal on the ports it lists, and it reaches theirs. TCP only.
+        Without ports it can call the others and none can call it; without a host it is reached at its id, with a dash
+        for the underscore. Needs egress mode allowlist or open.
         auto_pause_sec pauses the sandbox after that many idle seconds; any command or file call wakes it again.
         keep_machine_sec (saved sandboxes) is how long a pause keeps the whole machine: memory, running programs and
         everything on its disk, so it wakes exactly where it was. 3600 (an hour) to 31536000 (a year), or 0 until
@@ -1645,6 +1651,11 @@ class Sandboxes:
     def storage(self) -> Json:
         """Everything the organization stores, item by item, with its monthly cost and this month's storage bill."""
         return self.request("GET", "/storage")
+
+    def private_networks(self) -> List[Json]:
+        """Your private networks, each with the sandboxes in it: [{"name", "sandboxes": [{"id", "name",
+        "status", "host", "address", "ports"}]}]."""
+        return self.request("GET", "/private-networks")["networks"]
 
     def policy(self) -> Json:
         """Your organization's rules, read-only: {"defaults", "approvalRules",
@@ -2856,6 +2867,23 @@ class Sandbox:
         if deny is not None:
             body["deny"] = deny
         return self._set("/egress", body=body, method="PUT")
+
+    def set_private_network(self, name: Optional[str] = None, host: Optional[str] = None, ports: Optional[List[int]] = None) -> Json:
+        """Changes its private network, its name there or the ports it opens. Arguments left out
+        keep their value; host="" takes its name away, ports=[] closes every port. A sandbox
+        started without a private network can't join one (409 not_supported)."""
+        body: Json = {}
+        if name is not None:
+            body["name"] = name
+        if host is not None:
+            body["host"] = host
+        if ports is not None:
+            body["ports"] = ports
+        return self._set("/private-network", body=body, method="PUT")
+
+    def leave_private_network(self) -> Json:
+        """Takes it out of its private network, for good. To close it for a while, use set_private_network(ports=[])."""
+        return self._set("/private-network", method="DELETE")
 
     def set_spend_cap(self, cap_usd: Optional[float]) -> Json:
         """Caps what this sandbox may spend, in dollars (None for none). An API key may only

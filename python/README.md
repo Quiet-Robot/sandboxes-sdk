@@ -181,6 +181,21 @@ rules and budget; `secret_budgets=` on create for tighter per-run limits), volum
 the rest), and `verify_webhook(secret, headers, body)` to check a webhook's
 signature.
 
+### Private network between sandboxes
+
+Sandboxes that join the same private network connect to each other by name, over
+TCP, with nothing open to the internet. Only the ports a sandbox lists answer.
+
+```python
+db = qr.create(template="postgres", private_network={"name": "shop", "host": "db", "ports": [5432]})
+app = qr.create(private_network={"name": "shop"})
+app.run("nc -z db.internal 5432 && echo reached")
+
+db.set_private_network(ports=[])   # close it again
+```
+
+`qr.private_networks()` lists your networks and who is in them.
+
 ### Messages between sandboxes (channels)
 
 ```python

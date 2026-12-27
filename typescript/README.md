@@ -307,6 +307,22 @@ if (job) {
 `take` hands each message to one caller only. Messages are any JSON up to
 64 KB, kept 7 days. Sandboxes in deny mode can't use channels.
 
+## Private network between sandboxes
+
+Sandboxes that join the same private network connect to each other by name, over
+TCP, with nothing open to the internet. Only the ports a sandbox lists answer.
+
+```ts
+const db = await qr.create({ template: "postgres", privateNetwork: { name: "shop", host: "db", ports: [5432] } });
+const app = await qr.create({ privateNetwork: { name: "shop" } });
+await app.run("nc -z db.internal 5432 && echo reached");
+
+await db.setPrivateNetwork({ ports: [] }); // close it again
+```
+
+`qr.privateNetworks()` lists your networks and who is in them. Sandboxes in deny
+mode can't join one.
+
 ## Everything else
 
 - Sandboxes: `qr.get(id)` / `qr.connect(id)`, `qr.list({ status, metadata, limit })`, `sbx.refresh()`,

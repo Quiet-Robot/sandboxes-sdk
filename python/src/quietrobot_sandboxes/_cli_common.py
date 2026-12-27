@@ -135,6 +135,17 @@ def _build_egress_option(a: argparse.Namespace) -> Optional[dict]:
     return egress or None
 
 
+def _private_network(a: argparse.Namespace) -> Optional[dict]:
+    if not a.private_network:
+        if a.private_host or a.private_port:
+            raise SystemExit("--private-host and --private-port need --private-network NAME")
+        return None
+    network: dict = {"name": a.private_network, "ports": a.private_port or []}
+    if a.private_host:
+        network["host"] = a.private_host
+    return network
+
+
 def _create_options(a: argparse.Namespace) -> dict:
     key = getattr(a, "idempotency_key", None)
     return dict(
@@ -155,6 +166,7 @@ def _create_options(a: argparse.Namespace) -> dict:
         secret_budgets=_secret_budgets(a.secret_budget),
         channels=a.channel,
         wallets=getattr(a, "wallet", None),
+        private_network=_private_network(a),
         ephemeral=a.ephemeral or None,
         mode=getattr(a, "mode", None),
         auto_pause_sec=a.auto_pause,
@@ -215,6 +227,9 @@ def create_args(c: argparse.ArgumentParser) -> None:
         metavar="NAME",
         help='a channel programs in the sandbox may use at $QR_CHANNELS_URL with no key, or "*" for all (repeatable)',
     )
+    c.add_argument("--private-network", metavar="NAME", help="join this private network: your other sandboxes in it and this one can connect to each other")
+    c.add_argument("--private-host", metavar="NAME", help="what the others there call it: db is reached at db.internal")
+    c.add_argument("--private-port", action="append", type=int, metavar="PORT", help="a port the others may reach (repeatable); none unless given")
     c.add_argument(
         "--secret-budget",
         action="append",

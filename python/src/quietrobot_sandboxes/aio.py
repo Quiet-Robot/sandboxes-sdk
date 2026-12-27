@@ -966,6 +966,16 @@ class AsyncSandbox(_Twin):
         409 egress_too_wide: fork it with the new egress instead."""
         return _wrap(await _threads.run(self._sync.set_egress, mode, allow, deny))
 
+    async def set_private_network(self, name: Optional[str]=None, host: Optional[str]=None, ports: Optional[List[int]]=None) -> Json:
+        """Changes its private network, its name there or the ports it opens. Arguments left out
+        keep their value; host="" takes its name away, ports=[] closes every port. A sandbox
+        started without a private network can't join one (409 not_supported)."""
+        return _wrap(await _threads.run(self._sync.set_private_network, name, host, ports))
+
+    async def leave_private_network(self) -> Json:
+        """Takes it out of its private network, for good. To close it for a while, use set_private_network(ports=[])."""
+        return _wrap(await _threads.run(self._sync.leave_private_network))
+
     async def set_spend_cap(self, cap_usd: Optional[float]) -> Json:
         """Caps what this sandbox may spend, in dollars (None for none). An API key may only
         lower the cap; raising or removing it needs a person in the dashboard."""
@@ -1194,7 +1204,7 @@ class AsyncSandboxes(_Twin):
         idempotency_key is sent as the Idempotency-Key header."""
         return _wrap(await _threads.run(self._sync.request, method, path, body, raw, keep_none, timeout, content_type, idempotency_key))
 
-    async def create(self, *, name: Optional[str]=None, template: Optional[str]=None, cpu_class: Optional[str]=None, cpus: Optional[int]=None, memory_mb: Optional[int]=None, disk_gb: Optional[int]=None, timeout_sec: Optional[int]=None, region: Optional[str]=None, reservation_id: Optional[str]=None, snapshot_id: Optional[str]=None, pool: Optional[bool]=None, egress: Optional[Json]=None, env: Optional[Dict[str, str]]=None, metadata: Optional[Dict[str, str]]=None, run: Optional[Union[str, Json]]=None, secrets: Optional[List[str]]=None, secret_budgets: Optional[Dict[str, Json]]=None, identity_hosts: Optional[List[str]]=None, channels: Optional[List[str]]=None, wallets: Optional[List[str]]=None, auto_pause_sec: Optional[int]=None, keep_machine_sec: Optional[int]=None, durable: Optional[bool]=None, ephemeral: Optional[bool]=None, mode: Optional[str]=None, if_exists: Optional[str]=None, volumes: Optional[List[Json]]=None, browser_login: Optional[str]=None, browser: Optional[Json]=None, idempotency_key: Optional[str]=None) -> AsyncSandbox:
+    async def create(self, *, name: Optional[str]=None, template: Optional[str]=None, cpu_class: Optional[str]=None, cpus: Optional[int]=None, memory_mb: Optional[int]=None, disk_gb: Optional[int]=None, timeout_sec: Optional[int]=None, region: Optional[str]=None, reservation_id: Optional[str]=None, snapshot_id: Optional[str]=None, pool: Optional[bool]=None, egress: Optional[Json]=None, env: Optional[Dict[str, str]]=None, metadata: Optional[Dict[str, str]]=None, run: Optional[Union[str, Json]]=None, secrets: Optional[List[str]]=None, secret_budgets: Optional[Dict[str, Json]]=None, identity_hosts: Optional[List[str]]=None, channels: Optional[List[str]]=None, wallets: Optional[List[str]]=None, private_network: Optional[Json]=None, auto_pause_sec: Optional[int]=None, keep_machine_sec: Optional[int]=None, durable: Optional[bool]=None, ephemeral: Optional[bool]=None, mode: Optional[str]=None, if_exists: Optional[str]=None, volumes: Optional[List[Json]]=None, browser_login: Optional[str]=None, browser: Optional[Json]=None, idempotency_key: Optional[str]=None) -> AsyncSandbox:
         """Starts a sandbox. idempotency_key is a key you make up (a UUID is good) so a retry after a
         timeout is safe: if the first call succeeded, the same key gets that answer back instead of a
         second sandbox. Kept 24 hours. It is sent as a header, not in the body. egress is {"mode": "deny"|"allowlist"|"open", "allow": [...], "deny": [...],
@@ -1228,6 +1238,10 @@ class AsyncSandboxes(_Twin):
         wallets names wallets (made on the dashboard's Wallets page) the sandbox may ask to sign transactions with
         Wallet.in_sandbox(), at $QR_WALLET_URL. The private key never enters the sandbox. Needs egress mode
         allowlist or open.
+        private_network joins a private network, {"name": "shop", "host": "db", "ports": [5432]}: your other sandboxes
+        in the network "shop" reach this one at db.internal on the ports it lists, and it reaches theirs. TCP only.
+        Without ports it can call the others and none can call it; without a host it is reached at its id, with a dash
+        for the underscore. Needs egress mode allowlist or open.
         auto_pause_sec pauses the sandbox after that many idle seconds; any command or file call wakes it again.
         keep_machine_sec (saved sandboxes) is how long a pause keeps the whole machine: memory, running programs and
         everything on its disk, so it wakes exactly where it was. 3600 (an hour) to 31536000 (a year), or 0 until
@@ -1250,7 +1264,7 @@ class AsyncSandboxes(_Twin):
         give. Left out, "browser-agent" starts as Chrome and "browser" as the light build; {"mode": "light"} starts
         fastest. {"signed": True} signs its https requests with Quiet Robot's agent identity (Web Bot Auth), so sites
         that check can tell it's a known agent."""
-        return _wrap(await _threads.run(self._sync.create, name=name, template=template, cpu_class=cpu_class, cpus=cpus, memory_mb=memory_mb, disk_gb=disk_gb, timeout_sec=timeout_sec, region=region, reservation_id=reservation_id, snapshot_id=snapshot_id, pool=pool, egress=egress, env=env, metadata=metadata, run=run, secrets=secrets, secret_budgets=secret_budgets, identity_hosts=identity_hosts, channels=channels, wallets=wallets, auto_pause_sec=auto_pause_sec, keep_machine_sec=keep_machine_sec, durable=durable, ephemeral=ephemeral, mode=mode, if_exists=if_exists, volumes=volumes, browser_login=browser_login, browser=browser, idempotency_key=idempotency_key))
+        return _wrap(await _threads.run(self._sync.create, name=name, template=template, cpu_class=cpu_class, cpus=cpus, memory_mb=memory_mb, disk_gb=disk_gb, timeout_sec=timeout_sec, region=region, reservation_id=reservation_id, snapshot_id=snapshot_id, pool=pool, egress=egress, env=env, metadata=metadata, run=run, secrets=secrets, secret_budgets=secret_budgets, identity_hosts=identity_hosts, channels=channels, wallets=wallets, private_network=private_network, auto_pause_sec=auto_pause_sec, keep_machine_sec=keep_machine_sec, durable=durable, ephemeral=ephemeral, mode=mode, if_exists=if_exists, volumes=volumes, browser_login=browser_login, browser=browser, idempotency_key=idempotency_key))
 
     async def get(self, sandbox_id: str) -> AsyncSandbox:
         """A sandbox by id, or by name for a saved one."""
@@ -1446,6 +1460,11 @@ class AsyncSandboxes(_Twin):
     async def storage(self) -> Json:
         """Everything the organization stores, item by item, with its monthly cost and this month's storage bill."""
         return _wrap(await _threads.run(self._sync.storage))
+
+    async def private_networks(self) -> List[Json]:
+        """Your private networks, each with the sandboxes in it: [{"name", "sandboxes": [{"id", "name",
+        "status", "host", "address", "ports"}]}]."""
+        return _wrap(await _threads.run(self._sync.private_networks))
 
     async def policy(self) -> Json:
         """Your organization's rules, read-only: {"defaults", "approvalRules",

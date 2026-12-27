@@ -57,6 +57,10 @@ const createShape = {
     .max(20)
     .optional()
     .describe("Channels programs in the sandbox may send to and read from at $QR_CHANNELS_URL with no key, or [\"*\"] for all. Use it to let sandboxes pass work and results to each other"),
+  privateNetwork: z
+    .object({ name: z.string(), host: z.string().optional(), ports: z.array(z.number().int()).max(20).optional() })
+    .optional()
+    .describe("Join a private network, so your sandboxes can connect to each other over TCP: {\"name\": \"shop\", \"host\": \"db\", \"ports\": [5432]} is reached by the others in \"shop\" at db.internal:5432. ports are the ones they may reach (default none, which still lets it call the others). Give a database and the app that uses it the same name"),
   secretBudgets: z
     .record(z.string(), z.object({ requests: z.number().int().min(1).optional() }).passthrough())
     .optional()
@@ -98,6 +102,7 @@ function buildCreateOptions(defaults: McpToolContext["defaults"], a: CreateArgs)
     secretBudgets: a.secretBudgets,
     channels: a.channels,
     wallets: a.wallets,
+    ...(a.privateNetwork ? { privateNetwork: a.privateNetwork } : {}),
     timeoutSec: a.timeoutSec ?? defaults.timeoutSec,
     region: a.region,
     snapshotId: a.snapshotId,

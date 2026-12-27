@@ -161,6 +161,23 @@ export interface BrowserProxyInfo {
   createdAt: string;
 }
 
+/** A sandbox's place in a private network (see CreateOptions.privateNetwork). */
+export interface PrivateNetwork {
+  name: string;
+  /** The name it was given there, or null. */
+  host: string | null;
+  /** The ports the others may reach. */
+  ports: number[];
+  /** What the others connect to, like "db.internal". */
+  address: string;
+}
+
+/** A private network and the sandboxes in it. */
+export interface PrivateNetworkInfo {
+  name: string;
+  sandboxes: { id: string; name: string | null; status: string; host: string | null; address: string; ports: number[] }[];
+}
+
 export interface SandboxInfo {
   id: string;
   name: string | null;
@@ -189,6 +206,8 @@ export interface SandboxInfo {
   identity: { hosts: string[] };
   /** Channels it may use from inside, or ["*"] for all. */
   channels?: string[];
+  /** The private network it is in, or null. */
+  privateNetwork?: PrivateNetwork | null;
   /** Wallets it may ask to sign transactions from inside (see Wallets). */
   wallets?: string[];
   autoPauseSec: number | null;
@@ -1147,6 +1166,12 @@ export interface CreateOptions {
   channels?: string[];
   /** Wallets (by name) the sandbox may ask to sign transactions at $QR_WALLET_URL; the key never enters it. Make them on the dashboard's Wallets page. */
   wallets?: string[];
+  /**
+   * Joins a private network: your other sandboxes in the network `name` reach this one at <host>.internal on the
+   * `ports` it lists, and it reaches theirs. TCP only. No ports: it can call the others, and none can call it.
+   * Without a host it is reached at its id, with a dash for the underscore.
+   */
+  privateNetwork?: { name: string; host?: string | null; ports?: number[] };
   /** Pause after this many seconds (60 to 86400) with no calls. Any command or file call wakes it again. */
   autoPauseSec?: number;
   /**
@@ -3585,6 +3610,11 @@ export class Sandboxes {
     return this.request("GET", "/storage");
   }
 
+  /** Your private networks, each with the sandboxes in it. */
+  async privateNetworks(): Promise<PrivateNetworkInfo[]> {
+    return (await this.request<{ networks: PrivateNetworkInfo[] }>("GET", "/private-networks")).networks;
+  }
+
   /**
    * Your organization's rules, read-only: the defaults new sandboxes get, the
    * approval rules that hold commands, Undo checkpoints and the outbound
@@ -4551,6 +4581,17 @@ export class Sandbox {
    */
   async setEgress(egress: { mode?: EgressMode; allow?: string[]; deny?: string[] }) {
     this.info = await this.client.request<SandboxInfo>("PUT", this.path("/egress"), egress);
+    return this.info;
+  }
+
+  /**
+   * Changes its private network, its name there or the ports it opens; fields left out keep their value. null takes it
+   * out for good. A sandbox started without a private network can't join one (409 not_supported).
+   */
+  async setPrivateNetwork(network: { name?: string; host?: string | null; ports?: number[] } | null): Promise<SandboxInfo> {
+    this.info = network
+      ? await this.client.request<SandboxInfo>("PUT", this.path("/private-network"), network)
+      : await this.client.request<SandboxInfo>("DELETE", this.path("/private-network"));
     return this.info;
   }
 

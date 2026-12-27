@@ -7,6 +7,11 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+- New: a private network between your sandboxes. Start them with the same `privateNetwork: { name: "shop", host: "db", ports: [5432] }`
+  and they connect to each other by name, at `db.internal:5432`, with nothing open to the internet. `setPrivateNetwork()` changes it,
+  `privateNetworks()` lists yours. In the CLI: `qr create --private-network`, `qr private-network` and `qr private-networks`. The MCP
+  tool `create_sandbox` takes `privateNetwork`.
+
 ## 0.11.0
 
 - New: SSH into a sandbox, with `scp`, `sftp`, `rsync`, port forwarding and editors that connect over SSH: `sandbox.ssh.create()`,

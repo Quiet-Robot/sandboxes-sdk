@@ -174,6 +174,34 @@ def cmd_resize(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def _ports(ports: list, none: str) -> str:
+    return ", ".join(str(p) for p in ports) or none
+
+
+def cmd_private_networks(qr: Sandboxes, a: argparse.Namespace) -> int:
+    networks = qr.private_networks()
+    lines = []
+    for n in networks:
+        lines.append(n["name"])
+        lines.extend(f"  {s['address']}  {_ports(s['ports'], 'no port open')}  {s['id']} {s['status']}" for s in n["sandboxes"])
+    _print(a, networks, "\n".join(lines) or "No private networks yet. qr create --private-network NAME starts one.")
+    return 0
+
+
+def cmd_private_network(qr: Sandboxes, a: argparse.Namespace) -> int:
+    s = qr.get(a.id)
+    ports = [] if a.no_ports else a.port
+    if a.leave:
+        info = s.leave_private_network()
+    elif a.network is None and a.host is None and ports is None:
+        info = s.info
+    else:
+        info = s.set_private_network(name=a.network, host=a.host, ports=ports)
+    n = info.get("privateNetwork")
+    _print(a, info, f"{n['address']} in {n['name']}, open ports: {_ports(n['ports'], 'none')}" if n else f"{info['id']} is in no private network")
+    return 0
+
+
 def cmd_rewind(qr: Sandboxes, a: argparse.Namespace) -> int:
     r = qr.get(a.id).rewind(a.snapshot, a.save_current or None)
     saved = r.get("savedSnapshot")
@@ -251,6 +279,14 @@ def add_copy_and_size_parsers(add: Any) -> None:
     rz.add_argument("--disk-gb", type=int, choices=[8, 16, 32])
     rz.add_argument("--cpu-class", choices=["eco", "standard", "performance"])
     rz.add_argument("--stop-running", action="store_true", help="stop streamed commands still running, such as a dev server, and go ahead")
+    add("private-networks", cmd_private_networks, "list your private networks and the sandboxes in them")
+    pn = add("private-network", cmd_private_network, "show or change a sandbox's private network, its name there and its open ports")
+    pn.add_argument("id")
+    pn.add_argument("--network", metavar="NAME", help="move it to this network")
+    pn.add_argument("--host", metavar="NAME", help="what the others there call it: db is reached at db.internal")
+    pn.add_argument("--port", action="append", type=int, metavar="PORT", help="a port the others may reach (repeatable); replaces the open ones")
+    pn.add_argument("--no-ports", action="store_true", help="close every port")
+    pn.add_argument("--leave", action="store_true", help="take it out of the network for good")
     rw = add("rewind", cmd_rewind, "put a sandbox's files back to a snapshot (the latest by default)")
     rw.add_argument("id")
     rw.add_argument("--snapshot")

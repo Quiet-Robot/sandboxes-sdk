@@ -141,6 +141,7 @@ export function sandboxView(i: Sandbox["info"]) {
     ...(i.diskGb ? { diskGb: i.diskGb } : {}),
     egress: i.egress,
     ...(i.channels?.length ? { channels: i.channels } : {}),
+    ...(i.privateNetwork ? { privateNetwork: i.privateNetwork } : {}),
     deadlineAt: i.deadlineAt,
     // Saved (kept until deleted on a paid plan, 7 days after its last use on Free) or ephemeral (deleted when it stops).
     keep: i.durable ? "saved" : "ephemeral",
