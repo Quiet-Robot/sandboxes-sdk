@@ -7,6 +7,9 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+- New: open a shared port on your own domain: `domains.add("demo.example.com", { sandboxId, port })`, then `verify()` once its DNS
+  record is set. `domains.point()` moves it to another sandbox at once, with no DNS change. In Python `add_domain()`,
+  `verify_domain()` and `point_domain()`; in the CLI `qr domains`; the MCP tools `list_domains` and `connect_domain`.
 - New: templates from private images. Save a login with `registries.add({ address, username, password })` (in Python
   `add_registry()`) or `qr registries add`, then name the image in a Dockerfile, or pass `image` to `createTemplate()` or
   `qr build NAME --image` to use it as it is. It works with GitHub, Docker Hub, GitLab, Google and Amazon ECR, and any registry

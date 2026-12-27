@@ -20,7 +20,7 @@ GROUPS = [
     ("Sandboxes", ["create", "ls", "get", "pause", "resume", "timeout", "fork", "clone", "resize", "rewind", "persist", "release", "keep-machine", "rm"]),
     ("Commands and code", ["run", "exec", "shell", "logs", "kill", "code", "undo"]),
     ("Files", ["cp", "cat", "put", "files", "file-link"]),
-    ("Ports and links", ["ports", "expose", "link", "unexpose", "token", "editor"]),
+    ("Ports and links", ["ports", "expose", "link", "unexpose", "domains", "token", "editor"]),
     ("Agent Browser", ["browser-look", "browser-act", "logins", "proxies", "fill", "fill-card", "ask-help", "buy", "receipt", "budget", "identity", "captcha"]),
     ("Snapshots and volumes", ["snapshot", "snapshots", "start-snapshot", "volumes"]),
     ("Keys (secrets)", ["secrets", "secret-limits", "spend"]),

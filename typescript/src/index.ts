@@ -122,6 +122,34 @@ export interface OfficialTemplateInfo {
   [k: string]: unknown;
 }
 
+export interface DomainRecord {
+  type: "CNAME" | "TXT" | "A";
+  name: string;
+  value: string;
+}
+
+/** Your own domain for a sandbox's shared port (sandboxes.domains). */
+export interface DomainInfo {
+  id: string;
+  hostname: string;
+  url: string;
+  /** pending until its DNS record is found (domains.verify). */
+  status: "pending" | "verified";
+  sandboxId: string | null;
+  port: number | null;
+  /** The port's own setting; null when the port isn't shared now. */
+  access: "private" | "public" | null;
+  /** What to give people: for a private port, a link that signs the browser in. null while pending. */
+  shareUrl: string | null;
+  /** The record that proves the domain is yours: cname, or txt for a name that can't have a CNAME. */
+  dns: { cname: DomainRecord[]; txt: DomainRecord[] };
+  verifiedAt: string | null;
+  checkedAt: string | null;
+  /** Since when a verified domain's record is missing. After 7 days it goes back to pending. */
+  failingSince: string | null;
+  createdAt: string;
+}
+
 export interface BrowserProxyInfo {
   id: string;
   name: string;
@@ -2818,6 +2846,26 @@ export class Sandboxes {
    * (startSignIn, then save), and sandboxes created with { browserLogin } start
    * signed in. The cookies and site storage are never returned.
    */
+  /**
+   * Your own domains for shared ports, such as demo.example.com:
+   *
+   *   const d = await qr.domains.add("demo.example.com", { sandboxId: sandbox.id, port: 3000 });
+   *   // set d.dns.cname where you manage the domain's DNS, then:
+   *   const { status, problem } = await qr.domains.verify("demo.example.com");
+   */
+  readonly domains = {
+    list: async (opts: { sandboxId?: string } = {}): Promise<DomainInfo[]> => (await this.request<{ domains: DomainInfo[] }>("GET", `/domains${query(opts)}`)).domains,
+    /** The port must be shared first (sandbox.ports.expose). Without a target, point it later. */
+    add: (hostname: string, target: { sandboxId?: string; port?: number } = {}): Promise<DomainInfo> => this.request<DomainInfo>("POST", "/domains", { hostname, ...target }),
+    /** By name or id. */
+    get: (domain: string): Promise<DomainInfo> => this.request<DomainInfo>("GET", `/domains/${enc(domain)}`),
+    /** Reads the DNS now. While it stays pending, problem says what is missing. */
+    verify: (domain: string): Promise<DomainInfo & { problem: string | null }> => this.request("POST", `/domains/${enc(domain)}/verify`),
+    /** Moves it to another sandbox or port at once, with no DNS change. null for both: it opens nothing. */
+    point: (domain: string, target: { sandboxId?: string | null; port?: number | null }): Promise<DomainInfo> => this.request<DomainInfo>("PATCH", `/domains/${enc(domain)}`, target),
+    remove: (domain: string): Promise<{ id: string; hostname: string; removed: boolean }> => this.request("DELETE", `/domains/${enc(domain)}`),
+  };
+
   /**
    * Browser proxies: ways out for the Quiet Robot Agent Browser's traffic
    * (create with browser: { proxy: name }). Addresses are never returned.

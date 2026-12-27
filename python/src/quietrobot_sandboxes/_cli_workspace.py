@@ -352,6 +352,40 @@ def cmd_cp(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def _domain_text(d: Any) -> str:
+    """A domain in words: where it opens, or the DNS record it waits for."""
+    if d["status"] == "verified":
+        opens = f"opens port {d['port']} of {d['sandboxId']}" if d.get("port") else "opens nothing yet: qr domains point"
+        return f"{d['hostname']} is verified and {opens}" + (f"\n{d['shareUrl']}" if d.get("shareUrl") else "")
+    line = lambda r: f"  {r['type']:<6} {r['name']}  {r['value']}"  # noqa: E731
+    lines = [d.get("problem") or f"Set this DNS record for {d['hostname']}:", *map(line, d["dns"]["cname"])]
+    lines += ["If the name can't have a CNAME, set these instead:" if len(d["dns"]["txt"]) > 1 else "If the name can't have a CNAME, set this instead:", *map(line, d["dns"]["txt"])]
+    return "\n".join([*lines, f"Then run: qr domains verify {d['hostname']}"])
+
+
+def cmd_domains(qr: Sandboxes, a: argparse.Namespace) -> int:
+    """Your own domains for shared ports."""
+    if a.action == "add":
+        if (a.sandbox is None) != (a.port is None):
+            raise ValueError("give both the sandbox and the port, or neither")
+        r = qr.add_domain(a.domain, a.sandbox, a.port)
+        _print(a, r, _domain_text(r))
+    elif a.action == "verify":
+        r = qr.verify_domain(a.domain)
+        _print(a, r, _domain_text(r) + (f"\n{r['problem']}" if r["status"] == "verified" and r.get("problem") else ""))
+        return 0 if r["status"] == "verified" else 1
+    elif a.action == "point":
+        r = qr.point_domain(a.domain, a.sandbox, a.port)
+        _print(a, r, f"{r['hostname']} now opens port {r['port']} of {r['sandboxId']}")
+    elif a.action == "rm":
+        _print(a, qr.remove_domain(a.domain), f"removed {a.domain}")
+    else:
+        rows = qr.domains()
+        text = "\n".join(f"{d['hostname']:<36} {d['status']:<9} {(d['sandboxId'] + ':' + str(d['port'])) if d.get('port') else '-'}" for d in rows)
+        _print(a, rows, text or "No domains. Add one: qr domains add demo.example.com SANDBOX PORT")
+    return 0
+
+
 def cmd_ports(qr: Sandboxes, a: argparse.Namespace) -> int:
     rows = qr.get(a.id).ports.list()
 
@@ -520,7 +554,7 @@ def add_exec_and_run_parsers(add: Any, cmd_run_fn: Any) -> None:
     r.add_argument("cmd", nargs=argparse.REMAINDER, help="the command, after --")
 
 
-def add_interactive_and_port_parsers(add: Any) -> None:
+def add_interactive_and_port_parsers(add: Any, common: argparse.ArgumentParser) -> None:
     sh = add("shell", cmd_shell, "open an interactive terminal in a sandbox", ["terminal", "ssh"])
     sh.add_argument("id")
     sh.add_argument("cmd", nargs=argparse.REMAINDER, help="a program to run instead of a login shell")
@@ -555,6 +589,23 @@ def add_interactive_and_port_parsers(add: Any) -> None:
     un = add("unexpose", cmd_unexpose, "stop exposing a port")
     un.add_argument("id")
     un.add_argument("port", type=int)
+
+    dm = add("domains", cmd_domains, "your own domains for shared ports: list, add, verify, point, rm")
+    dma = dm.add_subparsers(dest="action")
+    for name, text, target in (
+        ("add", "open a shared port on a domain you own; prints the DNS record to set", "?"),
+        ("verify", "check the domain's DNS record", None),
+        ("point", "move a domain to another sandbox's port, with no DNS change", 1),
+        ("rm", "remove a domain", None),
+    ):
+        one = dma.add_parser(name, help=text, parents=[common])
+        one.add_argument("domain", help="like demo.example.com")
+        if target == "?":
+            one.add_argument("sandbox", nargs="?", help="the sandbox it opens (or point it later)")
+            one.add_argument("port", nargs="?", type=int, help="one of its shared ports")
+        elif target:
+            one.add_argument("sandbox")
+            one.add_argument("port", type=int)
 
 
 def add_token_parser(sub: Any, common: argparse.ArgumentParser) -> None:

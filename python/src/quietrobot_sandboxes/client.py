@@ -1903,6 +1903,32 @@ class Sandboxes:
         limit. Off unless an owner or admin turns it on, signed in to the dashboard. The key is never returned."""
         return self.request("GET", "/captcha-solver")
 
+    # -- your own domains ------------------------------------------------
+
+    def domains(self, sandbox_id: Optional[str] = None) -> List[Json]:
+        """Your own domains for shared ports, such as demo.example.com; with sandbox_id, that sandbox's."""
+        return self.request("GET", "/domains" + (f"?sandboxId={_q(sandbox_id)}" if sandbox_id else ""))["domains"]
+
+    def add_domain(self, hostname: str, sandbox_id: Optional[str] = None, port: Optional[int] = None) -> Json:
+        """Opens a shared port on your own domain. Set the record in ["dns"]["cname"] where you manage the domain's
+        DNS, then call verify_domain. Share the port first (sandbox.ports.expose), or point the domain later."""
+        return self.request("POST", "/domains", {"hostname": hostname, "sandboxId": sandbox_id, "port": port})
+
+    def get_domain(self, domain: str) -> Json:
+        """One domain, by its name or id."""
+        return self.request("GET", f"/domains/{_q(domain)}")
+
+    def verify_domain(self, domain: str) -> Json:
+        """Reads the domain's DNS now. While its status stays "pending", "problem" says what is missing."""
+        return self.request("POST", f"/domains/{_q(domain)}/verify")
+
+    def point_domain(self, domain: str, sandbox_id: Optional[str], port: Optional[int]) -> Json:
+        """Moves a domain to another sandbox's port at once, with no DNS change. None for both: it opens nothing."""
+        return self.request("PATCH", f"/domains/{_q(domain)}", {"sandboxId": sandbox_id, "port": port})
+
+    def remove_domain(self, domain: str) -> Json:
+        return self.request("DELETE", f"/domains/{_q(domain)}")
+
     # -- browser proxies -------------------------------------------------
 
     def browser_proxies(self) -> List[Json]:

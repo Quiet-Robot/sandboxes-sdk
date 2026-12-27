@@ -77,7 +77,7 @@ def parser() -> argparse.ArgumentParser:
     _cli_workspace.add_exec_and_run_parsers(add, cmd_run)
     _cli_runs.add_graph_parser(add)
     _cli_flows.add_flows_and_agents_parsers(sub, common)
-    _cli_workspace.add_interactive_and_port_parsers(add)
+    _cli_workspace.add_interactive_and_port_parsers(add, common)
     _cli_workspace.add_token_parser(sub, common)
     _cli_sandboxes.add_copy_and_size_parsers(add)
     _cli_browser.add_login_and_proxy_parsers(add, common)

@@ -401,6 +401,44 @@ def test_logs() -> None:
     ]
 
 
+def test_domains() -> None:
+    qr = Sandboxes(api_key="qr_live_x", base_url="https://example.invalid")
+    calls: List[Tuple[str, str, Any]] = []
+    qr.request = lambda m, p, b=None, **_: (calls.append((m, p, b)), {"domains": []})[1]  # type: ignore[method-assign]
+    qr.domains()
+    qr.domains("sbx_1")
+    qr.add_domain("demo.example.com", "sbx_1", 3000)
+    qr.verify_domain("demo.example.com")
+    qr.point_domain("demo.example.com", None, None)
+    qr.get_domain("demo.example.com")
+    qr.remove_domain("demo.example.com")
+    assert calls == [
+        ("GET", "/domains", None),
+        ("GET", "/domains?sandboxId=sbx_1", None),
+        ("POST", "/domains", {"hostname": "demo.example.com", "sandboxId": "sbx_1", "port": 3000}),
+        ("POST", "/domains/demo.example.com/verify", None),
+        ("PATCH", "/domains/demo.example.com", {"sandboxId": None, "port": None}),
+        ("GET", "/domains/demo.example.com", None),
+        ("DELETE", "/domains/demo.example.com", None),
+    ]
+
+
+def test_domains_cli(capsys: Any, monkeypatch: Any) -> None:
+    from quietrobot_sandboxes import cli
+
+    waiting = {"hostname": "demo.example.com", "status": "pending", "sandboxId": "sbx_1", "port": 3000, "shareUrl": None, "problem": "no record yet",
+               "dns": {"cname": [{"type": "CNAME", "name": "demo.example.com", "value": "abc.domains.example.dev"}], "txt": [{"type": "TXT", "name": "_quietrobot.demo.example.com", "value": "quietrobot-domain=abc"}]}}
+    answers = [waiting, {**waiting, "status": "verified", "problem": None, "shareUrl": "https://demo.example.com"}]
+    monkeypatch.setenv("QR_API_KEY", "qr_live_x")
+    monkeypatch.setattr(cli.Sandboxes, "request", lambda self, m, p, b=None, **_: answers.pop(0))
+    assert cli.main(["domains", "verify", "demo.example.com"]) == 1
+    out = capsys.readouterr().out
+    assert "no record yet" in out and "abc.domains.example.dev" in out and "quietrobot-domain=abc" in out
+    assert cli.main(["domains", "verify", "demo.example.com"]) == 0
+    assert "opens port 3000 of sbx_1\nhttps://demo.example.com" in capsys.readouterr().out
+    assert cli.main(["domains", "add", "demo.example.com", "sbx_1"]) == 2
+
+
 def test_registry_logins_and_a_template_of_an_image() -> None:
     qr, calls = client()
     send = qr.request

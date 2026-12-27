@@ -503,7 +503,43 @@ function registerModeTools(ctx: McpToolContext) {
   );
 }
 
+function registerDomainTools(ctx: McpToolContext) {
+  const { server, qr } = ctx;
+  server.registerTool(
+    "list_domains",
+    {
+      title: "List your own domains",
+      description: "Lists the organization's own domains for shared ports: which sandbox and port each opens, and whether its DNS record was found. connect_domain adds or moves one.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => json({ domains: (await qr().domains.list()).map((d) => ({ hostname: d.hostname, status: d.status, sandboxId: d.sandboxId, port: d.port, access: d.access, shareUrl: d.shareUrl ?? undefined })) }),
+  );
+
+  server.registerTool(
+    "connect_domain",
+    {
+      title: "Open a port on your own domain",
+      description:
+        "Opens a sandbox's shared port on a domain the person owns, such as demo.example.com. Share the port first (expose_port), which also decides who may open it. The answer has the DNS record the person must set; once they have, call this again with the same values. A domain that is already verified moves to the new sandbox at once, with no DNS change. When status is verified, give people shareUrl. Only connect a domain the person named.",
+      inputSchema: { hostname: z.string().max(253).describe("Like demo.example.com"), sandboxId: z.string(), port: z.number().int().min(1).max(65535) },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    },
+    async (a) => {
+      const hostname = a.hostname.trim().toLowerCase();
+      const target = { sandboxId: a.sandboxId, port: a.port };
+      const have = (await qr().domains.list()).some((d) => d.hostname === hostname);
+      if (have) await qr().domains.point(hostname, target);
+      else await qr().domains.add(hostname, target);
+      const d = await qr().domains.verify(hostname);
+      if (d.status === "verified") return json({ hostname: d.hostname, status: d.status, access: d.access, shareUrl: d.shareUrl ?? undefined, problem: d.problem ?? undefined });
+      return json({ hostname: d.hostname, status: d.status, problem: d.problem, setThisRecord: d.dns.cname, orIfItCannotHaveACname: d.dns.txt });
+    },
+  );
+}
+
 export function registerBrowserAndLifecycleTools(ctx: McpToolContext) {
+  registerDomainTools(ctx);
   registerBrowserAuthTools(ctx);
   registerBrowserPageTools(ctx);
   registerBrowserHelpTools(ctx);

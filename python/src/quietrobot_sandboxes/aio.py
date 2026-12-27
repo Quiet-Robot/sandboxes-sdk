@@ -1581,6 +1581,30 @@ class AsyncSandboxes(_Twin):
         limit. Off unless an owner or admin turns it on, signed in to the dashboard. The key is never returned."""
         return _wrap(await _threads.run(self._sync.captcha_solver))
 
+    async def domains(self, sandbox_id: Optional[str]=None) -> List[Json]:
+        """Your own domains for shared ports, such as demo.example.com; with sandbox_id, that sandbox's."""
+        return _wrap(await _threads.run(self._sync.domains, sandbox_id))
+
+    async def add_domain(self, hostname: str, sandbox_id: Optional[str]=None, port: Optional[int]=None) -> Json:
+        """Opens a shared port on your own domain. Set the record in ["dns"]["cname"] where you manage the domain's
+        DNS, then call verify_domain. Share the port first (sandbox.ports.expose), or point the domain later."""
+        return _wrap(await _threads.run(self._sync.add_domain, hostname, sandbox_id, port))
+
+    async def get_domain(self, domain: str) -> Json:
+        """One domain, by its name or id."""
+        return _wrap(await _threads.run(self._sync.get_domain, domain))
+
+    async def verify_domain(self, domain: str) -> Json:
+        """Reads the domain's DNS now. While its status stays "pending", "problem" says what is missing."""
+        return _wrap(await _threads.run(self._sync.verify_domain, domain))
+
+    async def point_domain(self, domain: str, sandbox_id: Optional[str], port: Optional[int]) -> Json:
+        """Moves a domain to another sandbox's port at once, with no DNS change. None for both: it opens nothing."""
+        return _wrap(await _threads.run(self._sync.point_domain, domain, sandbox_id, port))
+
+    async def remove_domain(self, domain: str) -> Json:
+        return _wrap(await _threads.run(self._sync.remove_domain, domain))
+
     async def browser_proxies(self) -> List[Json]:
         """Ways out for the Quiet Robot Agent Browser's traffic: create(browser={"proxy": name}).
         Addresses and passwords are never returned."""
