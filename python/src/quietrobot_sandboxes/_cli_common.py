@@ -132,6 +132,8 @@ def _build_egress_option(a: argparse.Namespace) -> Optional[dict]:
         egress["deny"] = a.deny
     if a.lock is not None:
         egress["lock"] = a.lock
+    if a.fixed_address is not None:
+        egress["fixedAddress"] = a.fixed_address
     return egress or None
 
 
@@ -217,6 +219,8 @@ def create_args(c: argparse.ArgumentParser) -> None:
     c.add_argument("--deny", action="append", metavar="RULE", help="blocked domain, IP or CIDR range (repeatable)")
     c.add_argument("--lock", action="store_true", default=None, help="the network rules can never be widened later")
     c.add_argument("--no-lock", dest="lock", action="store_false", help="not locked, even if your default network is")
+    c.add_argument("--fixed-address", action="store_true", default=None, help="leave from your organization's fixed outbound address (qr policy shows it)")
+    c.add_argument("--no-fixed-address", dest="fixed_address", action="store_false", help="don't, even if your default network does")
     c.add_argument("--env", action="append", metavar="KEY=VALUE")
     c.add_argument("--meta", action="append", metavar="KEY=VALUE")
     c.add_argument("--secret", action="append", metavar="NAME", help="a stored secret the sandbox may use (repeatable)")

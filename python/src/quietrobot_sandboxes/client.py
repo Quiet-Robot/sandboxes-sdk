@@ -1278,7 +1278,7 @@ class Sandboxes:
         """Starts a sandbox. idempotency_key is a key you make up (a UUID is good) so a retry after a
         timeout is safe: if the first call succeeded, the same key gets that answer back instead of a
         second sandbox. Kept 24 hours. It is sent as a header, not in the body. egress is {"mode": "deny"|"allowlist"|"open", "allow": [...], "deny": [...],
-        "lock": bool, "maxMode": ...}. Rules are domains, IP addresses or CIDR ranges with an optional
+        "lock": bool, "maxMode": ..., "fixedAddress": bool}. Rules are domains, IP addresses or CIDR ranges with an optional
         port. Anything left out (mode, allow, deny, lock) comes from your organization's default network,
         set on the dashboard's Policies page (open internet for new organizations). The rules can later be widened with set_egress to anything your plan allows,
         unless lock is true (copies keep the lock) or maxMode sets a narrower ceiling.
@@ -1651,6 +1651,13 @@ class Sandboxes:
     def storage(self) -> Json:
         """Everything the organization stores, item by item, with its monthly cost and this month's storage bill."""
         return self.request("GET", "/storage")
+
+    def fixed_address(self) -> Json:
+        """Your fixed outbound address: {"fixedAddress": {"ip", "createdAt"} or None, "usedByDefault"}.
+        The one IPv4 address your sandboxes can leave from, for a database or an API that lets in only
+        addresses it knows. Turn it on for a sandbox with egress={"fixedAddress": True} at its start,
+        or set_egress(fixed_address=True)."""
+        return self.request("GET", "/fixed-address")
 
     def private_networks(self) -> List[Json]:
         """Your private networks, each with the sandboxes in it: [{"name", "sandboxes": [{"id", "name",
@@ -2855,8 +2862,10 @@ class Sandbox:
         mode: Optional[str] = None,
         allow: Optional[List[str]] = None,
         deny: Optional[List[str]] = None,
+        fixed_address: Optional[bool] = None,
     ) -> Json:
         """Changes the network rules while the sandbox runs. Arguments left out keep their value.
+        fixed_address=True sends its connections out from your fixed outbound address (qr.fixed_address()).
         Can widen up to the sandbox's maxMode; past it (a locked sandbox) the API answers
         409 egress_too_wide: fork it with the new egress instead."""
         body: Json = {}
@@ -2866,6 +2875,8 @@ class Sandbox:
             body["allow"] = allow
         if deny is not None:
             body["deny"] = deny
+        if fixed_address is not None:
+            body["fixedAddress"] = fixed_address
         return self._set("/egress", body=body, method="PUT")
 
     def set_private_network(self, name: Optional[str] = None, host: Optional[str] = None, ports: Optional[List[int]] = None) -> Json:

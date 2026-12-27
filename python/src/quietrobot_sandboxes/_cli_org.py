@@ -299,6 +299,8 @@ def cmd_policy(qr: Sandboxes, a: argparse.Namespace) -> int:
     if d.get("egressAllow"):
         net += " (" + ", ".join(d["egressAllow"]) + ")"
     lines.append(f"  network      {net}{' locked' if d.get('egressLock') else ''}")
+    if d.get("fixedAddress"):
+        lines.append(f"  leaves from  {((qr.fixed_address().get('fixedAddress')) or {}).get('ip', '?')} (your fixed address)")
     if d.get("egressDeny"):
         lines.append(f"  always block {', '.join(d['egressDeny'])}")
     lines.append(f"  time limit   {d.get('timeoutSec')} s")

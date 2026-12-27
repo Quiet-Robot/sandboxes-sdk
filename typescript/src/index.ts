@@ -198,7 +198,7 @@ export interface SandboxInfo {
   /** Root disk in GB. */
   diskGb?: number;
   /** maxMode: the widest mode the rules can be switched to. locked: started with egress.lock, so it can never be widened. */
-  egress: { mode: EgressMode; allow: string[]; deny: string[]; maxMode: EgressMode; locked?: boolean };
+  egress: { mode: EgressMode; allow: string[]; deny: string[]; maxMode: EgressMode; locked?: boolean; /** Its traffic leaves from your fixed outbound address. */ fixedAddress?: boolean };
   /** Names of the secrets this sandbox may use through the gateway. */
   secrets: string[];
   /** Per-run limits this sandbox adds to its secrets' own budgets, if any. */
@@ -1144,8 +1144,10 @@ export interface CreateOptions {
    * setEgress to anything your plan allows; lock: true fixes them to what
    * these rules need so they never can be (copies keep the lock). maxMode
    * sets a narrower ceiling instead. Send lock or maxMode, not both.
+   * fixedAddress: true sends its TCP connections out from your organization's
+   * fixed outbound address, so a service that knows it can let them in.
    */
-  egress?: { mode?: EgressMode; allow?: string[]; deny?: string[]; maxMode?: EgressMode; lock?: boolean };
+  egress?: { mode?: EgressMode; allow?: string[]; deny?: string[]; maxMode?: EgressMode; lock?: boolean; fixedAddress?: boolean };
   env?: Record<string, string>;
   /**
    * Secrets (added with secrets.set) this sandbox may use without holding
@@ -2256,6 +2258,8 @@ export interface OrgPolicy {
     egressAllow: string[];
     egressDeny: string[];
     egressLock: boolean;
+    /** New sandboxes leave from your fixed outbound address (fixedAddress()). */
+    fixedAddress?: boolean;
     timeoutSec: number;
     maxConcurrent: number;
     spendCapUsd: number | null;
@@ -3616,6 +3620,15 @@ export class Sandboxes {
   }
 
   /**
+   * Your fixed outbound address: the one IPv4 address your sandboxes can leave from, for a database or an API that lets
+   * in only addresses it knows. null when your organization has none. Turn it on for a sandbox with
+   * egress.fixedAddress, at its start or with setEgress.
+   */
+  async fixedAddress(): Promise<{ fixedAddress: { ip: string; createdAt: string } | null; usedByDefault: boolean }> {
+    return this.request("GET", "/fixed-address");
+  }
+
+  /**
    * Your organization's rules, read-only: the defaults new sandboxes get, the
    * approval rules that hold commands, Undo checkpoints and the outbound
    * check. Owners and admins change them on the dashboard's Policies page, so
@@ -4579,7 +4592,7 @@ export class Sandbox {
    * Changes the network rules while the sandbox runs. Fields left out keep their value.
    * Can widen up to the sandbox's maxMode; past it (a locked sandbox), 409 egress_too_wide: fork it with the new egress.
    */
-  async setEgress(egress: { mode?: EgressMode; allow?: string[]; deny?: string[] }) {
+  async setEgress(egress: { mode?: EgressMode; allow?: string[]; deny?: string[]; fixedAddress?: boolean }) {
     this.info = await this.client.request<SandboxInfo>("PUT", this.path("/egress"), egress);
     return this.info;
   }

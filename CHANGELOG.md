@@ -11,6 +11,9 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
   and they connect to each other by name, at `db.internal:5432`, with nothing open to the internet. `setPrivateNetwork()` changes it,
   `privateNetworks()` lists yours. In the CLI: `qr create --private-network`, `qr private-network` and `qr private-networks`. The MCP
   tool `create_sandbox` takes `privateNetwork`.
+- New: a fixed outbound address. `egress: { fixedAddress: true }` at a sandbox's start, or in `setEgress` (`set_egress(fixed_address=True)`
+  in Python), sends its connections out from the one address your organization has, so a database or an API that lets in only known
+  addresses can let them in. `fixedAddress()` says which it is. Also `qr create --fixed-address` and `fixedAddress` in the MCP tool `create_sandbox`.
 
 ## 0.11.0
 

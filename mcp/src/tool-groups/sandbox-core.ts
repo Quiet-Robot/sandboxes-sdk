@@ -25,6 +25,7 @@ const createShape = {
     .describe("Session length in seconds (default 1800). 0 is no time limit: it runs until destroyed or paused (plans with a card; Free allows up to an hour)"),
   region: z.string().optional().describe("Where it runs: na-east (the default: Quebec or Virginia, whichever has room), us-virginia, eu-frankfurt or us-sanjose (available on request). A single place you name is always where it runs"),
   egress: z.enum(["deny", "allowlist", "open"]).optional().describe("Network mode. Left out: your organization's default network from the Policies page"),
+  fixedAddress: z.boolean().optional().describe("true: its connections leave from the organization's fixed outbound address, for a database or API that lets in only known addresses. Left out: the organization's default"),
   allow: z.array(z.string()).optional().describe("Domains, IPs or CIDR ranges to allow (allowlist mode). This is the whole list, in place of the default one, so name every site the work needs: package registries, github.com and, for Docker, registry-1.docker.io, auth.docker.io, production.cloudflare.docker.com, production.cloudfront.docker.com, docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com and docker-images-prod.s3.dualstack.us-east-1.amazonaws.com. Leave it out to get the default sites"),
   snapshotId: z.string().optional().describe("Start with this snapshot's files, or its whole disk for a disk snapshot (dsk_...). For a disk snapshot leave out template and region, which follow from it; size, CPU class and disk are the source's unless given (disk no smaller), and env, secrets and network rules aren't carried over"),
   browserLogin: z
@@ -88,6 +89,11 @@ const createShape = {
 
 type CreateArgs = { [K in keyof typeof createShape]: z.infer<(typeof createShape)[K]> };
 
+function egressFor(a: Pick<CreateArgs, "egress" | "allow" | "fixedAddress">, defaults: McpToolContext["defaults"]) {
+  const rules = a.egress || a.allow ? { mode: a.egress ?? ("allowlist" as const), allow: a.allow } : defaults.egress;
+  return a.fixedAddress === undefined ? rules : { ...rules, fixedAddress: a.fixedAddress };
+}
+
 function buildCreateOptions(defaults: McpToolContext["defaults"], a: CreateArgs) {
   return {
     ...defaults,
@@ -111,7 +117,7 @@ function buildCreateOptions(defaults: McpToolContext["defaults"], a: CreateArgs)
     ...(a.ephemeral ? { ephemeral: true } : {}),
     ...(a.mode ? { mode: a.mode } : {}),
     ...(a.keepMachineSec !== undefined ? { keepMachineSec: a.keepMachineSec } : {}),
-    egress: a.egress || a.allow ? { mode: a.egress ?? "allowlist", allow: a.allow } : defaults.egress,
+    egress: egressFor(a, defaults),
   };
 }
 
