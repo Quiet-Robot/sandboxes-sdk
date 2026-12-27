@@ -32,6 +32,7 @@ from .client import (
     Runs,
     Sandbox,
     Sandboxes,
+    Ssh,
     Terminal,
     Tokens,
     Wallet,
@@ -52,6 +53,7 @@ __all__ = [
     "AsyncRuns",
     "AsyncSandbox",
     "AsyncSandboxes",
+    "AsyncSsh",
     "AsyncTerminal",
     "AsyncTokens",
     "AsyncWallet",
@@ -744,6 +746,27 @@ class AsyncTokens(_Twin):
         return _wrap(await _threads.run(self._sync.revoke, token_id))
 
 
+class AsyncSsh(_Twin):
+    """Ssh, to await."""
+
+    _sync: Ssh
+
+    async def create(self, public_key: Optional[str]=None, name: Optional[str]=None, expires_in: Any=None, expires_at: Any=None) -> Json:
+        """Lets someone in: {id, command, token, user, host, port, expiresAt, ...}. command is what to run.
+        Without public_key the SSH user name is a token, shown this once. With one line of a .pub file,
+        `ssh <sandbox id>@...` works for whoever holds its private key. It lasts an hour unless you say:
+        24 hours at most, or 30 days with a public_key. Needs a card on file."""
+        return _wrap(await _threads.run(self._sync.create, public_key, name, expires_in, expires_at))
+
+    async def list(self) -> List[Json]:
+        """Who can connect, and who could: ended ones stay a week. Never the tokens."""
+        return _wrap(await _threads.run(self._sync.list))
+
+    async def revoke(self, access_id: str) -> Json:
+        """Ends it at once: its connections are cut and what they started stops."""
+        return _wrap(await _threads.run(self._sync.revoke, access_id))
+
+
 class AsyncSandbox(_Twin):
     """Sandbox, to await."""
 
@@ -764,6 +787,10 @@ class AsyncSandbox(_Twin):
     @property
     def tokens(self) -> AsyncTokens:
         return AsyncTokens._of(self._sync.tokens)
+
+    @property
+    def ssh(self) -> AsyncSsh:
+        return AsyncSsh._of(self._sync.ssh)
 
     @property
     def id(self) -> str:
@@ -1730,6 +1757,7 @@ _TWINS: Dict[type, Any] = {
     Files: AsyncFiles,
     Ports: AsyncPorts,
     Tokens: AsyncTokens,
+    Ssh: AsyncSsh,
     Sandbox: AsyncSandbox,
     Sandboxes: AsyncSandboxes,
 }

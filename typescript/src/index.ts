@@ -775,6 +775,36 @@ export interface CreateTokenOptions {
   expiresAt?: string | Date;
 }
 
+/** How sandbox.ssh.create lets someone in. */
+export interface CreateSshOptions {
+  /** One line of a .pub file. Then `ssh <sandbox id>@…` works for whoever holds its private key. Left out: a token, which is the SSH user name. */
+  publicKey?: string;
+  name?: string;
+  /** "1h" unless you say. At most 24h, or 30d with a publicKey. */
+  expiresIn?: string | number;
+  expiresAt?: string | Date;
+}
+
+/** A way into a sandbox over SSH (sandbox.ssh). */
+export interface SshAccess {
+  id: string;
+  sandboxId: string;
+  name: string | null;
+  type: "token" | "public_key";
+  /** The public key's, as ssh-keygen -l shows it. */
+  fingerprint: string | null;
+  status: "active" | "expired" | "revoked";
+  /** What to run on your computer. Null in a list for one with a token, since the command holds it. */
+  command: string | null;
+  createdBy: string | null;
+  expiresAt: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+/** An SSH access just made. `token` is shown this once, and is null with a public key. */
+export type CreatedSshAccess = SshAccess & { command: string; token: string | null; user: string; host: string; port: number };
+
 /** A token one web page uses one sandbox with (sandbox.tokens). */
 export interface SandboxTokenInfo {
   id: string;
@@ -4164,6 +4194,19 @@ export class Sandbox {
       this.client.request<SandboxTokenInfo>("PATCH", this.path(`/tokens/${enc(tokenId)}`), { expiresIn: expiry?.expiresIn, expiresAt: isoTime(expiry?.expiresAt) }),
     /** Ends it at once and closes the terminals it opened. */
     revoke: (tokenId: string): Promise<SandboxTokenInfo> => this.client.request<SandboxTokenInfo>("DELETE", this.path(`/tokens/${enc(tokenId)}`)),
+  };
+
+  /**
+   * SSH into this sandbox: a terminal, scp, sftp, rsync, port forwarding and editors that connect over SSH. What runs is
+   * held to the same approval rules and limits as exec, and shows in the audit log.
+   */
+  readonly ssh = {
+    /** `command` in the answer is what to run. Needs a card on file. */
+    create: (opts: CreateSshOptions = {}): Promise<CreatedSshAccess> =>
+      this.client.request<CreatedSshAccess>("POST", this.path("/ssh"), { ...opts, expiresAt: isoTime(opts.expiresAt) }),
+    list: async (): Promise<SshAccess[]> => (await this.client.request<{ access: SshAccess[] }>("GET", this.path("/ssh"))).access,
+    /** Ends it at once: its connections are cut and what they started stops. */
+    revoke: (accessId: string): Promise<SshAccess> => this.client.request<SshAccess>("DELETE", this.path(`/ssh/${enc(accessId)}`)),
   };
 
   /** The preview host for a port (no scheme), whether or not it is exposed yet. */

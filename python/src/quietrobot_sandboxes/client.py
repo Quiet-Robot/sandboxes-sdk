@@ -2397,6 +2397,30 @@ class Tokens:
         return self._s._client.request("DELETE", f"/sandboxes/{_q(self._s.id)}/tokens/{_q(token_id)}")
 
 
+class Ssh:
+    """SSH into this sandbox: a terminal, scp, sftp, rsync, port forwarding and editors that connect
+    over SSH. What runs is held to the same approval rules and limits as exec, and shows in the audit log."""
+
+    def __init__(self, sbx: "Sandbox"):
+        self._s = sbx
+
+    def create(self, public_key: Optional[str] = None, name: Optional[str] = None, expires_in: Any = None, expires_at: Any = None) -> Json:
+        """Lets someone in: {id, command, token, user, host, port, expiresAt, ...}. command is what to run.
+        Without public_key the SSH user name is a token, shown this once. With one line of a .pub file,
+        `ssh <sandbox id>@...` works for whoever holds its private key. It lasts an hour unless you say:
+        24 hours at most, or 30 days with a public_key. Needs a card on file."""
+        body = {k: v for k, v in (("publicKey", public_key), ("name", name), ("expiresIn", expires_in), ("expiresAt", _iso(expires_at))) if v is not None}
+        return self._s._client.request("POST", f"/sandboxes/{_q(self._s.id)}/ssh", body)
+
+    def list(self) -> List[Json]:
+        """Who can connect, and who could: ended ones stay a week. Never the tokens."""
+        return self._s._client.request("GET", f"/sandboxes/{_q(self._s.id)}/ssh")["access"]
+
+    def revoke(self, access_id: str) -> Json:
+        """Ends it at once: its connections are cut and what they started stops."""
+        return self._s._client.request("DELETE", f"/sandboxes/{_q(self._s.id)}/ssh/{_q(access_id)}")
+
+
 class Sandbox:
     """One sandbox. `info` holds its latest state from the API."""
 
@@ -2406,6 +2430,7 @@ class Sandbox:
         self.files = Files(self)
         self.ports = Ports(self)
         self.tokens = Tokens(self)
+        self.ssh = Ssh(self)
 
     @property
     def id(self) -> str:

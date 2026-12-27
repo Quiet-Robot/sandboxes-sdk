@@ -6,8 +6,12 @@ import argparse
 import io
 import os
 import shlex
+import shutil
+import signal
+import subprocess
 import sys
 import tarfile
+import tempfile
 import threading
 from typing import Any
 
@@ -425,6 +429,66 @@ def cmd_unexpose(qr: Sandboxes, a: argparse.Namespace) -> int:
     return 0
 
 
+def _ssh_config(access: dict, host: str) -> str:
+    """An ssh config for one connection: the token stays out of the process list, and the person's own settings hold for the rest."""
+    lines = [f"Host {host}", f"  HostName {access['host']}", f"  Port {access['port']}", f"  User {access['user']}", "Host *", "  Include ~/.ssh/config"]
+    return "\n".join(lines) + "\n"
+
+
+def _ssh_client(args: list) -> int:
+    p = subprocess.Popen(args)
+    # Ctrl-C is for the program at the other end, or ends ssh itself, and the access is revoked after it.
+    before = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        return p.wait()
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
+def cmd_ssh(qr: Sandboxes, a: argparse.Namespace) -> int:
+    ssh = shutil.which("ssh")
+    if not ssh:
+        raise SystemExit(f"qr: ssh isn't installed here. `qr shell {a.id}` opens a terminal without it.")
+    sbx = qr.get(a.id)
+    try:
+        access = sbx.ssh.create(name="qr ssh", expires_in="24h")
+    except SandboxesError as e:
+        # Without SSH on this account or server, a plain `qr ssh ID` still opens a terminal.
+        if a.args or e.code not in ("plan_limit", "not_available"):
+            raise
+        print(f"qr: {e}\nqr: opening a terminal with `qr shell` instead", file=sys.stderr)
+        a.cmd, a.sudo_keep = [], False
+        return cmd_shell(qr, a)
+    try:
+        with tempfile.TemporaryDirectory(prefix="qr-ssh-") as folder:
+            config = os.path.join(folder, "config")
+            with open(os.open(config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+                f.write(_ssh_config(access, sbx.id))
+            return _ssh_client([ssh, "-F", config, sbx.id, *a.args])
+    finally:
+        sbx.ssh.revoke(access["id"])
+
+
+def cmd_ssh_access(qr: Sandboxes, a: argparse.Namespace) -> int:
+    ssh = qr.get(a.id).ssh
+    if a.action == "create":
+        key = None
+        if a.public_key:
+            with open(os.path.expanduser(a.public_key)) as f:
+                key = f.read()
+        x = ssh.create(public_key=key, name=a.name, expires_in=a.expires)
+        note = "Anyone who has this command can get in. It isn't shown again." if x.get("token") else "It works with that key's private half."
+        _print(a, x, f"{x['command']}\n{x['id']} works until {x['expiresAt']}. {note}")
+    elif a.action in ("list", "ls"):
+        rows = ssh.list()
+        lines = [f"{x['id']}  {x['status']:<8} {x['type']:<10}  {x['name'] or '-'}  until {x['expiresAt']}" for x in rows]
+        _print(a, rows, "\n".join(lines) or "No SSH access.")
+    else:
+        x = ssh.revoke(a.access_id)
+        _print(a, x, f"{x['id']} revoked, and its connections cut.")
+    return 0
+
+
 def cmd_token(qr: Sandboxes, a: argparse.Namespace) -> int:
     tokens = qr.get(a.id).tokens
     if a.action == "create":
@@ -565,10 +629,14 @@ def add_exec_and_run_parsers(add: Any, cmd_run_fn: Any) -> None:
 
 
 def add_interactive_and_port_parsers(add: Any, common: argparse.ArgumentParser) -> None:
-    sh = add("shell", cmd_shell, "open an interactive terminal in a sandbox", ["terminal", "ssh"])
+    sh = add("shell", cmd_shell, "open an interactive terminal in a sandbox", ["terminal"])
     _shell_options(sh)
     sh.add_argument("id")
     sh.add_argument("cmd", nargs=argparse.REMAINDER, help="a program to run instead of a login shell")
+
+    sc = add("ssh", cmd_ssh, "connect to a sandbox with your own ssh, for as long as it runs")
+    sc.add_argument("id")
+    sc.add_argument("args", nargs=argparse.REMAINDER, help="more for ssh: options such as -L 3000:localhost:3000, or a command to run")
 
     lg = add("logs", cmd_logs, "print a command's output (follow a running one with -f)")
     lg.add_argument("execution")
@@ -638,6 +706,21 @@ def add_token_parser(sub: Any, common: argparse.ArgumentParser) -> None:
     r = actions.add_parser("revoke", parents=[common], help="end one at once and close the terminals it opened")
     r.add_argument("id")
     r.add_argument("token_id", help="the token's id (sbt_…), from qr token list")
+
+
+def add_ssh_access_parser(sub: Any, common: argparse.ArgumentParser) -> None:
+    s = sub.add_parser("ssh-access", parents=[common], help="who can connect to a sandbox with ssh: create, list, revoke")
+    s.set_defaults(fn=cmd_ssh_access)
+    actions = s.add_subparsers(dest="action", required=True)
+    c = actions.add_parser("create", parents=[common], help="let someone in and print the ssh command, this once")
+    c.add_argument("id")
+    c.add_argument("--public-key", metavar="FILE", help="let this key in, such as ~/.ssh/id_ed25519.pub, instead of making a token")
+    c.add_argument("--name")
+    c.add_argument("--expires", help="how long it works: 1h (the default) to 24h, or to 30d with --public-key")
+    actions.add_parser("list", aliases=["ls"], parents=[common], help="who can connect to a sandbox").add_argument("id")
+    r = actions.add_parser("revoke", parents=[common], help="end one at once: its connections are cut and what they started stops")
+    r.add_argument("id")
+    r.add_argument("access_id", help="the access's id (ssh_…), from qr ssh-access list")
 
 
 def add_editor_and_file_parsers(add: Any) -> None:

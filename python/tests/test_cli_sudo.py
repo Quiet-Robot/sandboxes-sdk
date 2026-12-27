@@ -48,7 +48,7 @@ class SudoFlagTests(unittest.TestCase):
         for argv, cmd, sudo in (
             (["shell", "sbx_1"], None, None),
             (["shell", "sbx_1", "--sudo-keep"], None, "keep"),
-            (["ssh", "sbx_1", "--sudo-keep", "--", "tmux", "new"], "tmux new", "keep"),
+            (["terminal", "sbx_1", "--sudo-keep", "--", "tmux", "new"], "tmux new", "keep"),
             (["shell", "sbx_1", "--sudo-keep", "htop", "-d", "5"], "htop -d 5", "keep"),
             # After the program's name, it is the program's.
             (["terminal", "sbx_1", "tool", "--sudo-keep"], "tool --sudo-keep", None),

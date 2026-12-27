@@ -48,6 +48,8 @@ use it on a network you trust). The full API is described at
 - **Commands**: run and wait, stream output as it arrives, run in the
   background and read the output later, write to stdin, kill.
 - **Terminals**: an interactive shell on a pseudo-terminal (`qr shell sbx_123`).
+- **SSH**: `qr ssh sbx_123`, or `ssh`, `scp`, `rsync`, port forwarding and
+  your editor with `ssh.create` (needs a card on file).
 - **Code**: a notebook-style Python kernel; variables persist between calls,
   and charts come back as PNG.
 - **Files**: read, write, list, remove; `qr cp` copies whole folders. A signed link downloads or uploads one file with no key (`files.link`, `qr file-link`; needs a card on file).

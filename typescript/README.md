@@ -121,6 +121,17 @@ A token lasts 15 minutes unless you say, 24 hours at most; `sbx.tokens.extend(id
 your users a sandbox of their own. A token stops when the API key that made it does; a connected app's key lasts
 an hour at a time, so use an API key of your own for longer tokens. Needs a card on file.
 
+### SSH
+
+```ts
+const { command } = await sbx.ssh.create();            // ssh qr_ssh_…@… for an hour, shown this once
+await sbx.ssh.create({ publicKey, expiresIn: "7d" });  // or let your own key in: ssh <sandbox id>@…
+```
+
+`scp`, `sftp`, `rsync`, `ssh -L` and editors that connect over SSH work too. A command an approval rule holds waits for a
+person, as it does with `exec`. `sbx.ssh.list()` says who can connect; `sbx.ssh.revoke(id)` cuts their connections. Needs a
+card on file.
+
 ### Many sandboxes at once
 
 ```ts

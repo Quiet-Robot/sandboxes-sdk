@@ -18,7 +18,7 @@ COMMON = {"-h", "--json", "--api-key", "--base-url"}
 GROUPS = [
     ("Sign in", ["login", "logout", "whoami"]),
     ("Sandboxes", ["create", "ls", "get", "pause", "resume", "timeout", "fork", "clone", "resize", "rewind", "persist", "release", "keep-machine", "rm"]),
-    ("Commands and code", ["run", "exec", "shell", "logs", "kill", "code", "undo"]),
+    ("Commands and code", ["run", "exec", "shell", "ssh", "ssh-access", "logs", "kill", "code", "undo"]),
     ("Files", ["cp", "cat", "put", "files", "file-link"]),
     ("Ports and links", ["ports", "expose", "link", "unexpose", "domains", "token", "editor"]),
     ("Agent Browser", ["browser-look", "browser-act", "logins", "proxies", "fill", "fill-card", "ask-help", "buy", "receipt", "budget", "identity", "captcha"]),

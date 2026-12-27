@@ -125,6 +125,15 @@ sbx.tokens.revoke(t["id"])                                          # ends it an
 
 A terminal is full use of the sandbox, so give each of your users a sandbox of their own. Needs a card on file.
 
+SSH, with `scp`, `rsync`, `ssh -L` and editors that connect over it:
+
+```python
+print(sbx.ssh.create()["command"])                                  # ssh qr_ssh_...@... for an hour, shown this once
+sbx.ssh.create(public_key=open("id_ed25519.pub").read(), expires_in="7d")   # or let your own key in
+```
+
+`sbx.ssh.list()` says who can connect; `sbx.ssh.revoke(id)` cuts their connections. Needs a card on file.
+
 Many sandboxes at once:
 
 ```python
@@ -428,6 +437,8 @@ qr exec sbx_123 python3 -c "print(42)"
 qr exec --background sbx_123 -- npm run dev              # prints the execution id
 qr logs -f exe_456                                       # follow its output
 qr shell sbx_123                                          # an interactive terminal
+qr ssh sbx_123                                            # the same with your own ssh; -L 3000:localhost:3000 opens a port
+qr ssh-access create sbx_123 --public-key ~/.ssh/id_ed25519.pub --expires 7d   # for scp, rsync and editors
 echo "1 + 1" | qr code sbx_123                            # the notebook kernel (or a .py file)
 qr cp ./src sbx_123:app && qr cp sbx_123:app/dist ./dist # files or whole folders
 qr file-link sbx_123 report.pdf --expires 24h            # a link that downloads it with no key; --upload for the other way

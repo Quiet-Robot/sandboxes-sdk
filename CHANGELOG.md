@@ -7,6 +7,10 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+- New: SSH into a sandbox, with `scp`, `sftp`, `rsync`, port forwarding and editors that connect over SSH: `sandbox.ssh.create()`,
+  `list()` and `revoke()`, and `qr ssh-access`. Needs a card on file, and a sandbox started after this release.
+- **Changed:** `qr ssh` runs your own `ssh`, so its options work (`qr ssh sbx_123 -L 3000:localhost:3000`). It was another name
+  for `qr shell`, which it still opens where SSH isn't available.
 - New: open a shared port on your own domain: `domains.add("demo.example.com", { sandboxId, port })`, then `verify()` once its DNS
   record is set. `domains.point()` moves it to another sandbox at once, with no DNS change. In Python `add_domain()`,
   `verify_domain()` and `point_domain()`; in the CLI `qr domains`; the MCP tools `list_domains` and `connect_domain`.

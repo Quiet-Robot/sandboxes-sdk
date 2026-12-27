@@ -79,6 +79,7 @@ def parser() -> argparse.ArgumentParser:
     _cli_flows.add_flows_and_agents_parsers(sub, common)
     _cli_workspace.add_interactive_and_port_parsers(add, common)
     _cli_workspace.add_token_parser(sub, common)
+    _cli_workspace.add_ssh_access_parser(sub, common)
     _cli_sandboxes.add_copy_and_size_parsers(add)
     _cli_browser.add_login_and_proxy_parsers(add, common)
     _cli_channels_runners.add_support_parser(add, common)
@@ -143,7 +144,7 @@ def _dispatch_command(a: argparse.Namespace) -> int:
 
 def main(argv: Optional[List[str]] = None) -> int:
     a = parser().parse_args(argv)
-    if a.command in ("exec", "shell", "terminal", "ssh"):
+    if a.command in ("exec", "shell", "terminal"):
         read_options_after_id(a, _common_options())
     if _is_graph_run_invocation(a):
         a = _reparse_graph_run(a)
