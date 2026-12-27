@@ -16,6 +16,7 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 - New: a fixed outbound address. `egress: { fixedAddress: true }` at a sandbox's start, or in `setEgress` (`set_egress(fixed_address=True)`
   in Python), sends its connections out from the one address your organization has, so a database or an API that lets in only known
   addresses can let them in. `fixedAddress()` says which it is. Also `qr create --fixed-address` and `fixedAddress` in the MCP tool `create_sandbox`.
+  Not open yet: until your organization has an address, a call is refused.
 
 ## 0.11.0
 
@@ -27,7 +28,7 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 - New: open a shared port on your own domain: `domains.add("demo.example.com", { sandboxId, port })`, then `verify()` once its DNS
   record is set. `domains.point()` moves it to another sandbox at once, with no DNS change. In Python `add_domain()`,
   `verify_domain()` and `point_domain()`; in the CLI `qr domains`; the MCP tools `list_domains` and `connect_domain`.
-  Not open yet: until it is, a call is refused.
+  Needs a card on file. Open since December 27, 2026.
 - New: templates from private images. Save a login with `registries.add({ address, username, password })` (in Python
   `add_registry()`) or `qr registries add`, then name the image in a Dockerfile, or pass `image` to `createTemplate()` or
   `qr build NAME --image` to use it as it is. It works with GitHub, Docker Hub, GitLab, Google and Amazon ECR, and any registry
