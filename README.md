@@ -25,7 +25,7 @@ Every other tool is in [plugin/](plugin/README.md).
 | LangGraph: a sandbox per node, approvals as graph interrupts, rewind on retry | `pip install langgraph-quietrobot` | [langgraph/](langgraph/README.md) |
 | Claude Managed Agents: the agent's tools run in a sandbox per session, each task a live Playground run | `pip install managed-agents-quietrobot` | [managed-agents/](managed-agents/README.md) |
 | n8n: run code, commands, browser tasks and Playground flows from workflows; a trigger on Quiet Robot events | Community node `n8n-nodes-quietrobot` | [n8n/](n8n/README.md) |
-| Browsers for the e2e testing framework | `npm install @quietrobot/e2e` | [e2e/](e2e/README.md) |
+| Browsers for the e2e testing framework | build from `e2e/` in this repository | [e2e/](e2e/README.md) |
 | GitHub Action | `uses: Quiet-Robot/sandboxes-sdk/action@v0` | [action/](action/README.md) |
 | GitHub Actions runners | `runs-on: quietrobot` | [runners/](runners/README.md) |
 | Starter templates: coding agent, browser agent, data notebook | copy a folder | [templates/](templates/) |

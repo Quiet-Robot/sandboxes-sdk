@@ -1,6 +1,7 @@
 {
   "name": "@quietrobot/e2e",
   "version": "0.1.0",
+  "private": true,
   "description": "Quiet Robot Sandboxes browsers for e2e: run web targets in Chromium leased from a sandbox",
   "keywords": ["e2e", "end-to-end", "testing", "ai-testing", "cloud-browsers", "hosted-browsers", "browser-automation", "chromium", "sandbox", "quietrobot"],
   "homepage": "https://quietrobot.ai/sandboxes",
@@ -38,7 +39,6 @@
     "typescript": "~5.9.0",
     "vitest": "^4.1.11"
   },
-  "publishConfig": { "access": "public" },
   "license": "Apache-2.0",
   "engines": { "node": "^22.22.3 || >=24.8.0" }
 }

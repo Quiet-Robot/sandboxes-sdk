@@ -51,8 +51,8 @@ under `tests/` need `QR_API_KEY` and create real sandboxes.
 * **Leave release versions alone in feature changes.** The TypeScript, Python,
   MCP, `ai`, and `cli-npm` packages share one version, set at release time with
   `scripts/set-sdk-version.sh`; the default API address is set with
-  `scripts/set-sdk-base-url.sh`. `e2e`, `langgraph`, `managed-agents`, and `n8n`
-  carry their own versions.
+  `scripts/set-sdk-base-url.sh`. `langgraph`, `managed-agents`, and `n8n`
+  carry their own release versions; `e2e` is not published to npm.
 * No secrets, API keys, personal addresses, or customer data in code, tests,
   examples, or commit messages.
 

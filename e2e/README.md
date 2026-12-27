@@ -9,17 +9,24 @@ the same. Only the target's `browser` changes.
 
 ## Setup
 
-Install the provider and the Sandboxes SDK:
+`@quietrobot/e2e` lives in `e2e/` in this repository and is not published to
+npm. Build it from a checkout of `sandboxes-sdk`, then install it in your
+project alongside the Sandboxes SDK:
 
 ```bash
-npm install --save-dev @quietrobot/e2e @quietrobot/sandboxes
+git clone https://github.com/Quiet-Robot/sandboxes-sdk.git
+cd sandboxes-sdk && npm ci && npm run build -w typescript -w e2e
+```
+
+```bash
+npm install --save-dev /path/to/sandboxes-sdk/e2e @quietrobot/sandboxes
 ```
 
 Build the `e2e` sandbox template in your organization, once (and again after you
-upgrade this package):
+update `e2e/`):
 
 ```bash
-QR_API_KEY=... npx @quietrobot/e2e template
+QR_API_KEY=... npx quietrobot-e2e template
 ```
 
 It builds from [`template/Dockerfile`](template/Dockerfile): `quietrobot/browser`

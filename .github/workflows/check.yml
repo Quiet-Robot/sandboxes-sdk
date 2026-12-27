@@ -39,7 +39,7 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
-          for d in typescript mcp ai cli-npm e2e; do (cd $d && npm pack --dry-run); done
+          for d in typescript mcp ai cli-npm; do (cd $d && npm pack --dry-run); done
       - name: TypeScript SDK tests
         run: npm test -w typescript
       - name: MCP server tests
