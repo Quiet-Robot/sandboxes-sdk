@@ -7,6 +7,8 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+- New: `sandbox.openT3Code()` opens T3 Code, with Claude Code and Codex, in a `coding-agent` sandbox and returns a private link that
+  is already paired. The pairing works once, within an hour. Treat the link as a secret. In the CLI `qr t3`, and the MCP tool `open_t3_code`.
 - New: a private network between your sandboxes. Start them with the same `privateNetwork: { name: "shop", host: "db", ports: [5432] }`
   and they connect to each other by name, at `db.internal:5432`, with nothing open to the internet. `setPrivateNetwork()` changes it,
   `privateNetworks()` lists yours. In the CLI: `qr create --private-network`, `qr private-network` and `qr private-networks`. The MCP

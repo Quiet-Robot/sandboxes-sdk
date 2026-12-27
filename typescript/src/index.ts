@@ -3825,6 +3825,9 @@ export type EditorLink =
   | { status: "ready"; url: string; port: number }
   | { status: "pending_approval"; executionId: string; reason: string | null };
 
+/** T3 Code's link (Sandbox.openT3Code): the pairing works once, within an hour. Treat the link as a secret. */
+export type T3CodeLink = EditorLink;
+
 /** A browser agent's request for a person (sandbox.askForHelp). */
 export type BrowserHelp = {
   id: string;
@@ -4474,6 +4477,17 @@ export class Sandbox {
 
   async openEditor(opts: { executionId?: string } = {}): Promise<EditorLink> {
     return this.client.request<EditorLink>("POST", this.path("/editor"), opts);
+  }
+
+  /**
+   * Opens T3 Code in a coding-agent sandbox: Claude Code and Codex in a browser tab.
+   * Answers { status: "ready", url }: a private link that signs a browser in and pairs
+   * it with T3 Code. The pairing works once, within an hour; call again for another. T3 Code
+   * includes a terminal, so treat the link as a secret and give it only to people who may use the sandbox. Approvals work as for
+   * openEditor: { status: "pending_approval", executionId } first, then call again with it.
+   */
+  async openT3Code(opts: { executionId?: string } = {}): Promise<T3CodeLink> {
+    return this.client.request<T3CodeLink>("POST", this.path("/t3-code"), opts);
   }
 
   /**

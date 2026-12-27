@@ -91,6 +91,7 @@ and run the tests".
 | `run_code` | Runs Python in a notebook-style kernel (variables persist; charts come back as images; `timeoutSeconds` stops a long cell and keeps the variables; `context` names a separate kernel). Each cell is one command in the audit log, and a cell that raises counts as failed |
 | `read_file` / `write_file` / `list_files` | Files in the sandbox |
 | `share_file` | A link that downloads (or uploads) one file with no account, until it expires |
+| `open_t3_code` | Opens T3 Code (Claude Code and Codex in a browser tab) in a coding-agent sandbox and returns a private link that is already paired. The pairing works once, within an hour. Treat the link as a secret. Approvals work as for `open_editor` |
 | `open_editor` | Opens the sandbox's code editor (files, terminals, Run, a live preview) and returns a private link, so the person you work for can watch and step in. Answers `pending_approval` first when commands need approval; call again with `executionId` once approved |
 | `expose_port` | Returns a preview URL for a web server in the sandbox, optionally one that stops working after `expiresIn` ("1h", "24h", "7d") or at `expiresAt` |
 | `snapshot_sandbox` / `rewind_sandbox` | Saves the sandbox's files (`disk: true`: its whole disk, system packages included, to start sandboxes of any size from; `disk_snapshots_unavailable` until that is on for your organization), or puts the files back as a snapshot had them |

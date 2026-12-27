@@ -137,7 +137,7 @@ test("tools with outside effects are not marked harmless", async () => {
   const c = new Client({ name: "test", version: "1" });
   await c.connect(b);
   const tools = Object.fromEntries((await c.listTools()).tools.map((t) => [t.name, t]));
-  for (const name of ["expose_port", "fill_login", "fill_card", "open_editor", "contact_support", "reply_to_support", "destroy_sandboxes"]) {
+  for (const name of ["expose_port", "fill_login", "fill_card", "open_editor", "open_t3_code", "contact_support", "reply_to_support", "destroy_sandboxes"]) {
     assert.equal(tools[name].annotations.destructiveHint, true, name);
   }
 });

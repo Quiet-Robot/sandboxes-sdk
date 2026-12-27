@@ -604,6 +604,20 @@ function registerWorkspaceTools(ctx: McpToolContext) {
   );
 
   server.registerTool(
+    "open_t3_code",
+    {
+      title: "Open T3 Code",
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+      description:
+        "Opens T3 Code for a coding-agent sandbox in the browser: Claude Code and Codex in one tab, on the sandbox's files. Give the url to the person you work for. The link signs a browser in and pairs it. The pairing works once, within an hour; call again for another. T3 Code includes a terminal, so treat the link as a secret and give it only to that person. If the answer is pending_approval, a person must approve it first; then call again with executionId.",
+      inputSchema: { sandboxId: sid, executionId: z.string().optional().describe("The approved start's execution id, from an earlier pending_approval answer") },
+    },
+    async (a) => {
+      return json(await (await sandbox(a.sandboxId)).openT3Code(a.executionId ? { executionId: a.executionId } : {}));
+    },
+  );
+
+  server.registerTool(
     "expose_port",
     {
       title: "Share a web server",
