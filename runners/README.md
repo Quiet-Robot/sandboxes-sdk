@@ -15,7 +15,7 @@ jobs:
 
 ## Set it up in one click
 
-1. On the dashboard, open **GitHub runners** and choose **Install the GitHub App**.
+1. On the dashboard, open **GitHub runners** and choose **Connect GitHub**.
 2. On GitHub, pick your account or organization and the repositories. Personal
    accounts work too.
 3. Change `runs-on: ubuntu-latest` to `runs-on: quietrobot` in a workflow.
