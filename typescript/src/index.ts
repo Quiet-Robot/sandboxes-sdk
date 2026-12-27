@@ -355,13 +355,13 @@ export interface Reservation {
 export interface SnapshotInfo {
   id: string;
   name: string | null;
-  /** manual: files. memory: a running sandbox with its memory and programs (startSnapshot). */
-  kind?: "manual" | "memory" | "checkpoint" | "step";
+  /** manual: files. memory: a running sandbox with its memory and programs (startSnapshot). disk: a whole disk, without memory (create). */
+  kind?: "manual" | "memory" | "disk" | "checkpoint" | "step";
   status: "creating" | "ready";
   sizeBytes: number;
   sourceSandboxId: string | null;
   createdAt: string;
-  /** When a memory snapshot is deleted. null for the others. */
+  /** When a memory snapshot is deleted. null for the others, a disk snapshot too: they are kept until you delete them. */
   expiresAt?: string | null;
 }
 
@@ -1021,7 +1021,11 @@ export interface CreateOptions {
   region?: string;
   /** Run on one of your reserved machines; size, CPU class and region come from it. */
   reservationId?: string;
-  /** Start with the files from this snapshot. */
+  /**
+   * Start with the files from this snapshot, or, for a disk snapshot (dsk_...), with its whole disk. Then
+   * leave out template and region, which follow from it. Size, CPU class and disk are the source's unless you
+   * give others (a disk no smaller). Env, secrets and network rules aren't carried over: give them again.
+   */
   snapshotId?: string;
   /** Set false to start a fresh sandbox rather than one that was ready. */
   pool?: boolean;
@@ -4316,8 +4320,17 @@ export class Sandbox {
    * Start copies of it with qr.startSnapshot(id), within 7 days and also after
    * this sandbox is gone. Not yet for sandboxes with secrets, channels,
    * wallets or volumes.
+   *
+   * disk: true saves the whole disk instead: system packages, /opt and every
+   * folder, without memory. Start new sandboxes from it, at any size, with
+   * create({ snapshotId }). It is kept until you delete it, at most 20 per
+   * organization, on the one machine that saved it, so it isn't a backup. Files
+   * holding keys are copied too. A sandbox with volumes answers 409 disk_snapshot_unavailable,
+   * and every sandbox 400 disk_snapshots_unavailable until disk snapshots are on
+   * for your organization.
+   * Give memory or disk, not both.
    */
-  async snapshot(name?: string, opts: { memory?: boolean } = {}): Promise<SnapshotInfo> {
+  async snapshot(name?: string, opts: { memory?: boolean; disk?: boolean } = {}): Promise<SnapshotInfo> {
     return this.client.request<SnapshotInfo>("POST", this.path("/snapshots"), { name, ...opts });
   }
 
@@ -4327,6 +4340,8 @@ export class Sandbox {
    * cpuClass, cpus and memoryMb give the copies a different size: this is how a
    * sandbox is resized (fork, then destroy the original). egress replaces the
    * network rules, for example wider than a locked original allows.
+   * One started from a disk snapshot is refused (409): save its disk with
+   * snapshot(name, { disk: true }) and create from that.
    */
   async fork(
     opts: {
@@ -4367,6 +4382,8 @@ export class Sandbox {
    * returns the copy: a new id, the same files, name and rules. Processes and memory
    * aren't carried over. A paused original gives a paused copy. A command still running
    * refuses it (409 busy) unless stopRunning, which stops a streamed one first.
+   * One started from a disk snapshot is refused (409): save its disk with
+   * snapshot(name, { disk: true }) and create one from that at the size you want.
    */
   async resize(size: { cpuClass?: CreateOptions["cpuClass"]; cpus?: CreateOptions["cpus"]; memoryMb?: number; diskGb?: CreateOptions["diskGb"]; stopRunning?: boolean }): Promise<Sandbox> {
     if (!size.cpuClass && !size.cpus && !size.memoryMb && !size.diskGb) throw new Error("resize: give cpuClass, cpus, memoryMb or diskGb");

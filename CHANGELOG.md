@@ -7,6 +7,11 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+- New: disk snapshots. `sbx.snapshot("tools", { disk: true })`, `qr snapshot ID --disk` or `disk` on the MCP tool `snapshot_sandbox`
+  saves a sandbox's whole disk (system packages, `/opt` and every folder), without its memory. `create({ snapshotId })` starts new
+  sandboxes from it, at any size; leave out `template` and `region`. It is kept until you delete it, at most 20 per organization.
+  A sandbox started from one can't be forked or resized: save its disk and start from that. Saving one answers
+  `disk_snapshots_unavailable` until it is on for your organization.
 - New: choose how long a pause keeps a persistent sandbox's whole machine (memory, running programs, everything on its disk) before
   only its files are kept: up to a year, or until you delete it, on a paid plan. `keepMachineSec` when you create one,
   `sandbox.keepMachine(sec)` later, `qr create --keep-machine 30d`, `qr keep-machine` and the MCP tool `keep_machine`.

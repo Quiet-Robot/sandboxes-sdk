@@ -344,7 +344,7 @@ function registerSnapshotTools(ctx: McpToolContext) {
     {
       title: "List snapshots",
       description:
-        "Lists the organization's saved snapshots, newest first, with their size and the sandbox each came from. Snapshots outlive their sandbox, so clean up the ones you no longer need with delete_snapshot.",
+        "Lists the organization's saved snapshots, newest first, with their size and the sandbox each came from. kind says what each holds: manual the files, memory the running sandbox with its memory, disk the whole disk. Snapshots outlive their sandbox, so clean up the ones you no longer need with delete_snapshot.",
       inputSchema: {
         sandboxId: z.string().optional().describe("Only snapshots taken from this sandbox"),
         limit: z.number().int().min(1).max(100).optional().describe("Default 20"),
@@ -368,7 +368,7 @@ function registerSnapshotTools(ctx: McpToolContext) {
     "delete_snapshot",
     {
       title: "Delete a snapshot",
-      description: "Deletes a saved snapshot for good. Sandboxes already started from it keep their files. Only delete snapshots you made or were asked to remove.",
+      description: "Deletes a saved snapshot for good. Sandboxes already started from it run on and keep their files; one started from a disk snapshot can lose what is installed outside its home folder if it is later archived and woken. Only delete snapshots you made or were asked to remove.",
       inputSchema: { snapshotId: z.string() },
       annotations: { readOnlyHint: false, destructiveHint: true },
     },
@@ -392,7 +392,7 @@ function registerResizeSandboxTool(ctx: McpToolContext) {
     {
       title: "Resize a sandbox",
       description:
-        "Gives a sandbox more or fewer vCPUs, memory or disk, running or paused. It is copied at the new size and the original destroyed: the copy has a new id and the same files, but running processes stop. The copy becomes the current sandbox.",
+        "Gives a sandbox more or fewer vCPUs, memory or disk, running or paused. It is copied at the new size and the original destroyed: the copy has a new id and the same files, but running processes stop. The copy becomes the current sandbox. A sandbox started from a disk snapshot is refused: save its disk (snapshot_sandbox with disk true) and start one from that at the new size.",
       inputSchema: {
         sandboxId: sid,
         cpus: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8), z.literal(16)]).optional(),

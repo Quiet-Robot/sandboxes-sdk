@@ -93,7 +93,7 @@ and run the tests".
 | `share_file` | A link that downloads (or uploads) one file with no account, until it expires |
 | `open_editor` | Opens the sandbox's code editor (files, terminals, Run, a live preview) and returns a private link, so the person you work for can watch and step in. Answers `pending_approval` first when commands need approval; call again with `executionId` once approved |
 | `expose_port` | Returns a preview URL for a web server in the sandbox, optionally one that stops working after `expiresIn` ("1h", "24h", "7d") or at `expiresAt` |
-| `snapshot_sandbox` / `rewind_sandbox` | Saves the sandbox's files, or puts them back as a snapshot had them |
+| `snapshot_sandbox` / `rewind_sandbox` | Saves the sandbox's files (`disk: true`: its whole disk, system packages included, to start sandboxes of any size from; `disk_snapshots_unavailable` until that is on for your organization), or puts the files back as a snapshot had them |
 | `list_snapshots` / `delete_snapshot` | Lists your saved snapshots (they outlive their sandbox), or deletes one you no longer need |
 | `resize_sandbox` | More or fewer vCPUs or memory, running or paused: a copy at the new size replaces it |
 | `start_snapshot` | Up to 100 running copies from a snapshot saved with `memory` (memory, programs, files), also after the original is gone |

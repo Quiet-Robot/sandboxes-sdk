@@ -94,6 +94,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Api:
         ("code-interpreter-v1", {"template": "code-interpreter"}),
         ("my-own", {"template": "my-own"}),
         ("snp_abc", {"snapshotId": "snp_abc"}),
+        ("dsk_abc", {"snapshotId": "dsk_abc"}),
     ],
 )
 def test_a_template_name_reaches_the_api(api: Api, template: Any, sent: dict) -> None:

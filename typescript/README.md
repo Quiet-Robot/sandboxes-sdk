@@ -336,6 +336,13 @@ if (job) {
 - Memory snapshots: `await sbx.snapshot("ready", { memory: true })` saves a running
   sandbox whole, and `await qr.startSnapshot(snap.id, { count: 20 })` starts running
   copies of it any time in the next 7 days, also after the original is gone.
+- Disk snapshots: `await sbx.snapshot("tools", { disk: true })` saves the whole disk
+  (system packages, `/opt` and every folder, without memory), and
+  `await qr.create({ snapshotId: snap.id, cpus: 4 })` starts a new sandbox from it, at any
+  size. Leave out `template` and `region`: they follow from the snapshot. Env, secrets and
+  network rules aren't carried over. It is kept until you delete it, at most 20 per
+  organization, on the one machine that saved it, so it isn't a backup. To resize or fork a sandbox started from one, save its disk and start from
+  that. Answers `disk_snapshots_unavailable` until it is on for your organization.
 - Flow triggers: `qr.flows.triggers(id)`, `qr.flows.addTrigger(id, { kind:
   "schedule", schedule: { every: "day", hour: 9 } })` (or `"webhook"`,
   `"github"`), `updateTrigger`, `deleteTrigger`. Needs Pay as you go with a card.

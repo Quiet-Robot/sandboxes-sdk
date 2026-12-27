@@ -199,7 +199,7 @@ def create_args(c: argparse.ArgumentParser) -> None:
     c.add_argument("--disk-gb", type=int, choices=[8, 16, 32], help="root disk in GB (default 8); a bigger disk starts slower")
     c.add_argument("--timeout", type=int, help="session length in seconds; 0 for no time limit (plans with a card)")
     c.add_argument("--region", help="na-east (the default: Quebec or Virginia), us-virginia, eu-frankfurt or us-sanjose (available on request); one place named is always where it runs")
-    c.add_argument("--snapshot", help="start from this snapshot id")
+    c.add_argument("--snapshot", help="start from this snapshot id; for a disk snapshot (dsk_...) leave out --template and --region")
     c.add_argument("--egress", choices=["deny", "allowlist", "open"])
     c.add_argument("--allow", action="append", metavar="RULE", help="allowed domain, IP or CIDR range, optional :port (repeatable)")
     c.add_argument("--deny", action="append", metavar="RULE", help="blocked domain, IP or CIDR range (repeatable)")

@@ -160,6 +160,9 @@ support requests (`qr.contact_support(message, topic=..., sandbox_id=...)`, `qr.
 `sbx.clone(count)` (running copies with memory and programs as they are this instant),
 memory snapshots (`sbx.snapshot("ready", memory=True)`, then `qr.start_snapshot(snap["id"], 20)` within 7 days, also after
 the original is gone),
+disk snapshots (`sbx.snapshot("tools", disk=True)` saves the whole disk, system packages and `/opt` included, then
+`qr.create(snapshot_id=snap["id"], cpus=4)` starts from it at any size, without `template` or `region`; kept until you
+delete it, at most 20 per organization, and `disk_snapshots_unavailable` until it is on for your organization),
 flow triggers (`qr.flows.triggers()`, `qr.flows.add_trigger(flow_id, "schedule", schedule={"every": "day", "hour": 9})`,
 `update_trigger()`, `delete_trigger()`), GitHub Actions runner pools (`qr.github_runners.create(token, repository="owner/name")`
 and `list`, `get`, `update`, `delete`, `rotate_secret`), `qr.snapshots()`, `qr.reservations()`, secrets
@@ -431,6 +434,7 @@ qr expose sbx_123 8000                                    # prints the preview U
 qr link sbx_123 8000 --expires 1h                         # a private link that expires
 qr pause sbx_123 && qr resume sbx_123
 qr snapshot sbx_123 --name with-deps
+qr snapshot sbx_123 --disk                                # the whole disk, once on for your organization; then qr create --snapshot dsk_123
 qr fork sbx_123 --count 3
 qr create --count 20 --name worker --meta batch=tests-42   # 20 at once; prints their ids
 qr rm --meta batch=tests-42                               # every one still running with that label

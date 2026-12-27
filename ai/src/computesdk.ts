@@ -154,18 +154,21 @@ export const quietrobot = defineProvider<Sandbox, QuietRobotConfig>({
         // first and by the provider's defaults otherwise. One of the two is sent, never both.
         const saved = wantsSaved(o) ?? wantsSaved(config.create) ?? false;
         const volumes = mounts(o.volumes) ?? config.create?.volumes;
+        const snapshotId = o.snapshotId ?? config.create?.snapshotId;
+        // A disk snapshot has its own template and region: the provider's defaults for them would be refused.
+        const base = snapshotId?.startsWith("dsk_") ? { ...config.create, template: undefined, region: undefined } : config.create;
         const s = await client(config).create({
           ...config.create,
           durable: saved ? true : undefined,
           ephemeral: saved ? undefined : true,
           name: o.name,
           timeoutSec: o.timeout ? Math.max(10, Math.round(o.timeout / 1000)) : config.create?.timeoutSec,
-          snapshotId: o.snapshotId ?? config.create?.snapshotId,
-          template: OURS.has(o.templateId) || ARCHIVED.has(o.templateId) ? o.templateId : (IMAGES.get(o.image) ?? config.create?.template),
+          snapshotId,
+          template: OURS.has(o.templateId) || ARCHIVED.has(o.templateId) ? o.templateId : (IMAGES.get(o.image) ?? base?.template),
           env: { ...config.create?.env, ...o.envs },
           metadata: { ...config.create?.metadata, ...o.metadata },
           cpuClass: o.cpuClass ?? config.create?.cpuClass,
-          region: o.region ?? config.create?.region,
+          region: o.region ?? base?.region,
           cpus: o.cpus ?? o.cpu ?? o.vcpus ?? config.create?.cpus,
           memoryMb: o.memoryMb ?? o.memoryMiB ?? o.memory ?? config.create?.memoryMb,
           diskGb: o.diskGb ?? o.diskSizeGb ?? config.create?.diskGb,

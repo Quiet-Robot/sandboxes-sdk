@@ -315,7 +315,7 @@ export function createOptions(template: string | undefined, o: SandboxOpts): Cre
     memoryMb: o.memoryMB,
     idempotencyKey: o.idempotencyKey,
   };
-  if (template && /^sna?p_/.test(template)) ours.snapshotId = template;
+  if (template && /^(sna?p|dsk)_/.test(template)) ours.snapshotId = template;
   else if (template) ours.template = TEMPLATES[template] ?? ownTemplate(template);
   if (o.volumeMounts) ours.volumes = Object.entries(o.volumeMounts).map(([path, v]) => ({ name: typeof v === "string" ? v : v.name, path }));
   const end = o.lifecycle?.onTimeout;

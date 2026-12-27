@@ -1288,8 +1288,12 @@ class Sandboxes:
         "us-virginia", "eu-frankfurt" or "us-sanjose" (on request: ask support@quietrobot.ai) is always
         there, also after a wake, a fork or a resize. The sandbox's own region says where it runs.
 
-        run is a first command (a string, or {"cmd", "cwd", "env", "timeoutMs"})
-        run in the same request; its result is in sandbox.info["run"].
+        snapshot_id starts it with the files of a snapshot, or, for a disk snapshot ("dsk_..."), with its whole
+        disk. Then leave out template and region, which follow from it. Size, CPU class and disk are the source's
+        unless you give others (a disk no smaller). Env, secrets and network rules aren't carried over: give them again.
+
+        run is a first command (a string, or {"cmd", "cwd", "env", "timeoutMs"}) run in the same request; its result
+        is in sandbox.info["run"].
 
         secrets names secrets (see set_secret) the sandbox may use without holding them. Each arrives as an env var
         with a stand-in value; send calls to $QR_GATEWAY_URL/<host>/<path> with the stand-in where the key goes.
@@ -1308,28 +1312,22 @@ class Sandboxes:
         you delete it. Left out: a day on a paid plan, an hour on Free, which can't have more. After that its home
         folder is kept.
 
-        Sandboxes are saved by default: the files are kept through pauses,
-        the time limit and a lost host. On a paid plan the sandbox is kept until
-        you delete it; on Free it is deleted 7 days after its last use (take a
-        snapshot to keep files longer). A saved
-        sandbox's name works as its id. ephemeral=True makes a throwaway one,
-        deleted when it stops; durable=True insists on saved (an error if it
-        can't be). mode="persistent" or "ephemeral" says the same in words (an error
-        if it disagrees with durable or ephemeral). if_exists ("error" or "return") says what happens when a
-        saved sandbox already has that name. volumes attaches folders kept between sandboxes:
+        Sandboxes are saved by default: the files are kept through pauses, the time limit and a lost host. On a paid
+        plan the sandbox is kept until you delete it; on Free it is deleted 7 days after its last use (take a snapshot
+        to keep files longer). A saved sandbox's name works as its id. ephemeral=True makes a throwaway one, deleted
+        when it stops; durable=True insists on saved (an error if it can't be). mode="persistent" or "ephemeral" says
+        the same in words (an error if it disagrees with durable or ephemeral). if_exists ("error" or "return") says
+        what happens when a saved sandbox already has that name. volumes attaches folders kept between sandboxes:
         [{"name": "cache", "path": "cache"}].
 
-        browser_login names a saved login (see browser_logins): the Quiet Robot
-        Agent Browser starts already signed in to its sites. Needs template
-        "browser-agent" or "browser"; any number of sandboxes can use one login at once.
+        browser_login names a saved login (see browser_logins): the Quiet Robot Agent Browser starts already signed in
+        to its sites. Needs template "browser-agent" or "browser"; any number of sandboxes can use one login at once.
 
-        browser sets how that browser presents itself: {"mode": "chrome"} runs it as a
-        person's Chrome, with the time zone, languages and screen of the region its
-        traffic leaves from, or the "timezone", "locale" and "screen" you give.
-        Left out, "browser-agent" starts as Chrome and "browser" as the light build;
-        {"mode": "light"} starts fastest.
-        {"signed": True} signs its https requests with Quiet Robot's agent identity
-        (Web Bot Auth), so sites that check can tell it's a known agent.
+        browser sets how that browser presents itself: {"mode": "chrome"} runs it as a person's Chrome, with the time
+        zone, languages and screen of the region its traffic leaves from, or the "timezone", "locale" and "screen" you
+        give. Left out, "browser-agent" starts as Chrome and "browser" as the light build; {"mode": "light"} starts
+        fastest. {"signed": True} signs its https requests with Quiet Robot's agent identity (Web Bot Auth), so sites
+        that check can tell it's a known agent.
         """
         o = dict(locals())
         del o["self"]
@@ -2642,6 +2640,8 @@ class Sandbox:
         cpu_class, cpus, memory_mb and disk_gb give the copies a different size: this is how a
         sandbox is resized (fork, then destroy the original). egress replaces the network
         rules, for example wider than a locked original allows.
+        One started from a disk snapshot is refused (409): save its disk with snapshot(name, disk=True) and
+        create from that.
         Returns {"snapshot", "sandboxes": [Sandbox, ...], "errors"}. snapshot is the one you named with
         snapshot_id, and None without it: there is nothing to delete."""
         r = self._client.request(
@@ -2690,7 +2690,9 @@ class Sandbox:
         copies it (fork with the new size), destroys the original and returns the copy:
         a new id, the same files, name and rules. Processes and memory aren't carried
         over. A paused original gives a paused copy. A command still running refuses it
-        (409 busy) unless stop_running, which stops a streamed one first."""
+        (409 busy) unless stop_running, which stops a streamed one first.
+        One started from a disk snapshot is refused (409): save its disk with snapshot(name, disk=True) and
+        create one from that at the size you want."""
         if not (cpu_class or cpus or memory_mb or disk_gb):
             raise ValueError("resize: give cpu_class, cpus, memory_mb or disk_gb")
         # The server resizes in one call and keeps the time left and durability.
@@ -2958,12 +2960,17 @@ class Sandbox:
         body: Json = {"executionId": execution_id} if execution_id else {}
         return self._client.request("POST", f"/sandboxes/{_q(self.id)}/editor", body)
 
-    def snapshot(self, name: Optional[str] = None, *, memory: Optional[bool] = None) -> Json:
+    def snapshot(self, name: Optional[str] = None, *, memory: Optional[bool] = None, disk: Optional[bool] = None) -> Json:
         """Saves a copy of the sandbox's home folder. Start new sandboxes from it with create(snapshot_id=...).
         memory=True saves the running sandbox whole, its memory and programs too: start copies of it with
         start_snapshot(id), within 7 days and also after this sandbox is gone. Not yet for sandboxes with
-        secrets, channels, wallets or volumes."""
-        return self._client.request("POST", f"/sandboxes/{_q(self.id)}/snapshots", {"name": name, "memory": memory})
+        secrets, channels, wallets or volumes.
+        disk=True saves the whole disk instead: system packages, /opt and every folder, without memory. Start
+        new sandboxes from it, at any size, with create(snapshot_id=...). It is kept until you delete it, at most
+        20 per organization, on the one machine that saved it, so it isn't a backup. Files holding keys are copied
+        too. A sandbox with volumes answers 409 disk_snapshot_unavailable, and every sandbox 400
+        disk_snapshots_unavailable until disk snapshots are on for your organization. Give memory or disk, not both."""
+        return self._client.request("POST", f"/sandboxes/{_q(self.id)}/snapshots", {"name": name, "memory": memory, "disk": disk})
 
     def executions(self) -> List[Json]:
         return self._client.request("GET", f"/sandboxes/{_q(self.id)}/executions")["executions"]

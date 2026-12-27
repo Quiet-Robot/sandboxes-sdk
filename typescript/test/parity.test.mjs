@@ -117,6 +117,19 @@ test("a snapshot with memory, and copies started from it", async () => {
   ]);
 });
 
+test("a snapshot of the whole disk, and a sandbox of another size from it", async () => {
+  const { calls, client } = fake();
+  const s = await client.get("sbx_1");
+  await s.snapshot("tools", { disk: true });
+  await s.snapshot(undefined, { disk: true });
+  await client.create({ snapshotId: "dsk_1", cpus: 4 });
+  assert.deepEqual(calls.slice(1).map((c) => [c.path, c.body]), [
+    ["/sandboxes/sbx_1/snapshots", { name: "tools", disk: true }],
+    ["/sandboxes/sbx_1/snapshots", { disk: true }],
+    ["/sandboxes", { snapshotId: "dsk_1", cpus: 4 }],
+  ]);
+});
+
 test("the audit log by time, and whole", async () => {
   const calls = [];
   const fetch = async (url) => {

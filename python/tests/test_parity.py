@@ -138,6 +138,16 @@ def test_memory_snapshot() -> None:
     ]
 
 
+def test_disk_snapshot() -> None:
+    qr, calls = client()
+    Sandbox(qr, {"id": "sbx_1", "status": "running"}).snapshot("tools", disk=True)
+    qr.create(snapshot_id="dsk_1", cpus=4)
+    assert calls == [
+        ("POST", "/sandboxes/sbx_1/snapshots", {"name": "tools", "disk": True}),
+        ("POST", "/sandboxes", {"snapshotId": "dsk_1", "cpus": 4}),
+    ]
+
+
 def test_browser_logins() -> None:
     qr, calls = client()
     qr.request = lambda m, p, b=None, **_: (calls.append((m, p, {k: v for k, v in (b or {}).items() if v is not None})), {"logins": [], "id": "sbx_1", "status": "running"})[1]  # type: ignore[method-assign]

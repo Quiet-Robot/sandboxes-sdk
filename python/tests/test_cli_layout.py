@@ -422,3 +422,17 @@ def test_audit_all_exports_every_event(monkeypatch: pytest.MonkeyPatch, capsys: 
     assert asked == [{"sandbox_id": "sbx_1", "action": "exec.run", "from_time": "2027-01-15", "to_time": None}]
     with pytest.raises(SystemExit):
         cli.main(["audit", "--all", "--limit", "5"])
+
+
+def test_snapshot_disk(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
+    asked: list[Any] = []
+    sbx = SimpleNamespace(snapshot=lambda name, **o: asked.append((name, o)) or {"id": "dsk_1"})
+    row = {"id": "dsk_1", "status": "ready", "sizeBytes": 2_000_000, "name": "tools", "kind": "disk"}
+    monkeypatch.setattr(cli, "Sandboxes", lambda **_: SimpleNamespace(get=lambda _id: sbx, snapshots=lambda: [row]))
+    assert cli.main(["snapshot", "sbx_1", "--name", "tools", "--disk"]) == 0
+    assert cli.main(["snapshot", "sbx_1"]) == 0
+    assert asked == [("tools", {"memory": None, "disk": True}), (None, {"memory": None, "disk": None})]
+    assert cli.main(["snapshots"]) == 0
+    assert "tools  (whole disk)" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        cli.main(["snapshot", "sbx_1", "--disk", "--memory"])

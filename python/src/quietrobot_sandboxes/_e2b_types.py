@@ -275,7 +275,7 @@ def create_options(
         "memory_mb": memory_mb,
         "idempotency_key": idempotency_key,
     }
-    if template and template.startswith(("snp_", "snap_")):
+    if template and template.startswith(("snp_", "snap_", "dsk_")):
         body["snapshot_id"] = template
     elif template:
         body["template"] = TEMPLATES.get(template) or own_template(template)

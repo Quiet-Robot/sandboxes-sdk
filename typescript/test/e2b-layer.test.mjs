@@ -66,6 +66,8 @@ test("create's options become ours", async () => {
   assert.equal((await started({ template: "my-own" })).template, "my-own");
   const snap = await started({ template: "snp_1" });
   assert.deepEqual([snap.snapshotId, snap.template], ["snp_1", undefined]);
+  const disk = await started({ template: "dsk_1" });
+  assert.deepEqual([disk.snapshotId, disk.template], ["dsk_1", undefined]);
   assert.equal((await started({ lifecycle: { onTimeout: "kill" } })).ephemeral, true);
   assert.equal((await started({ lifecycle: { onTimeout: { action: "pause" } } })).ephemeral, undefined);
   assert.deepEqual((await started({ volumeMounts: { "/home/sandbox/data": "v", "/home/sandbox/b": { name: "w" } } })).volumes, [{ name: "v", path: "/home/sandbox/data" }, { name: "w", path: "/home/sandbox/b" }]);

@@ -26,7 +26,7 @@ const createShape = {
   region: z.string().optional().describe("Where it runs: na-east (the default: Quebec or Virginia, whichever has room), us-virginia, eu-frankfurt or us-sanjose (available on request). A single place you name is always where it runs"),
   egress: z.enum(["deny", "allowlist", "open"]).optional().describe("Network mode. Left out: your organization's default network from the Policies page"),
   allow: z.array(z.string()).optional().describe("Domains, IPs or CIDR ranges to allow (allowlist mode). This is the whole list, in place of the default one, so name every site the work needs: package registries, github.com and, for Docker, registry-1.docker.io, auth.docker.io, production.cloudflare.docker.com and production.cloudfront.docker.com. Leave it out to get the default sites"),
-  snapshotId: z.string().optional().describe("Start with this snapshot's files"),
+  snapshotId: z.string().optional().describe("Start with this snapshot's files, or its whole disk for a disk snapshot (dsk_...). For a disk snapshot leave out template and region, which follow from it; size, CPU class and disk are the source's unless given (disk no smaller), and env, secrets and network rules aren't carried over"),
   browserLogin: z
     .string()
     .optional()
@@ -621,8 +621,8 @@ function registerWorkspaceTools(ctx: McpToolContext) {
 
   server.registerTool(
     "snapshot_sandbox",
-    { title: "Save a snapshot", description: "Saves a copy of the sandbox's files. Start new sandboxes from it, or rewind to it. With memory true, saves its memory and running programs too: start running copies of that with start_snapshot.", inputSchema: { sandboxId: sid, name: z.string().optional(), memory: z.boolean().optional() }, annotations: { readOnlyHint: false, destructiveHint: false } },
-    async (a) => json(await (await sandbox(a.sandboxId)).snapshot(a.name, a.memory ? { memory: true } : {})),
+    { title: "Save a snapshot", description: "Saves a copy of the sandbox's files. Start new sandboxes from it, or rewind to it. With memory true, saves its memory and running programs too: start running copies of that with start_snapshot. With disk true, saves the whole disk instead (system packages, /opt, every folder; no memory): start sandboxes of any size from it with create_sandbox's snapshotId, but it can't be rewound to. Files holding keys are copied too. Kept until deleted, on the one machine that saved it, so not a backup; at most 20 per organization; not for a sandbox with volumes. disk answers disk_snapshots_unavailable until disk snapshots are on for your organization. Give memory or disk, not both.", inputSchema: { sandboxId: sid, name: z.string().optional(), memory: z.boolean().optional(), disk: z.boolean().optional().describe("Save the whole disk, not only the files") }, annotations: { readOnlyHint: false, destructiveHint: false } },
+    async (a) => json(await (await sandbox(a.sandboxId)).snapshot(a.name, { ...(a.memory ? { memory: true } : {}), ...(a.disk ? { disk: true } : {}) })),
   );
 }
 

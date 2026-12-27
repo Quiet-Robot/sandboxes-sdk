@@ -180,6 +180,14 @@ test("a snapshot is one call, says what it keeps, and is listed for its sandbox"
   assert.equal((await created({}, { snapshotId: "snp_1" })).snapshotId, "snp_1");
 });
 
+test("a create from a disk snapshot leaves out the provider's default template and region, which follow from it", async () => {
+  const defaults = { create: { template: "browser", region: "us-virginia", cpus: 2 } };
+  const disk = await created(defaults, { snapshotId: "dsk_1" });
+  assert.deepEqual([disk.snapshotId, disk.template, disk.region, disk.cpus], ["dsk_1", undefined, undefined, 2]);
+  const files = await created(defaults, { snapshotId: "snp_1" });
+  assert.deepEqual([files.template, files.region], ["browser", "us-virginia"]);
+});
+
 test("volumes are made, found by id or name, listed and deleted; one that isn't there is null", async () => {
   const compute = quietrobot({ apiKey: "qr_test", baseUrl });
   calls.length = 0;
