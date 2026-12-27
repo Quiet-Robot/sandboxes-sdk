@@ -23,7 +23,7 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@quietrobot/sandboxes": "^0.11.0",
     "zod": "^4.0.0"
   },

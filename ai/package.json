@@ -46,10 +46,10 @@
     "computesdk": { "optional": true }
   },
   "devDependencies": {
-    "@langchain/core": "^1.5.1",
-    "@mastra/core": "^1.86.0",
-    "@openai/agents": "^0.23.1",
-    "ai": "^7.0.0",
+    "@langchain/core": "^1.5.7",
+    "@mastra/core": "^1.91.0",
+    "@openai/agents": "^0.25.0",
+    "ai": "^7.1.20",
     "computesdk": "^4.2.0",
     "typescript": "~5.9.0",
     "zod": "^4.0.0"
