@@ -98,6 +98,7 @@ and run the tests".
 | `start_snapshot` | Up to 100 running copies from a snapshot saved with `memory` (memory, programs, files), also after the original is gone |
 | `clone_sandbox` | Up to 10 running copies of a sandbox as it is this instant (memory, programs, files), to try several approaches from the same state |
 | `pause_sandbox` / `resume_sandbox` | Freezes it (paused time isn't billed) and picks up again |
+| `keep_machine` | How long a pause keeps a persistent sandbox's whole machine (memory, running programs, everything on its disk) before only its files: up to a year, or until you delete it |
 | `sandbox_report` | What happened in a sandbox, from its audit log: approvals, hosts reached and blocked, files, timeline |
 | `search_logs` | Searches what happened in every sandbox: words in a command or its output, one sandbox, a time, or only what failed. With `source`, Playground runs and GitHub jobs too. Secrets we recognize are hidden |
 | `get_trace` | One sandbox or Playground run laid out in time: its commands, how long each took, which failed, and blocked connections. For a run, also its AI calls, tool calls, waits and cost. With traces from your agents on, also the AI and tool calls inside a command |

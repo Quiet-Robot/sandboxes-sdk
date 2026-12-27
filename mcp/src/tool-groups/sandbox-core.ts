@@ -61,6 +61,13 @@ const createShape = {
     .record(z.string(), z.object({ requests: z.number().int().min(1).optional() }).passthrough())
     .optional()
     .describe("Tighter request limits for this sandbox's secrets, by name, e.g. {\"OPENAI_KEY\": {\"requests\": 200}}. Can only lower a secret's own budget; calls past it are refused. There are no dollar limits"),
+  keepMachineSec: z
+    .number()
+    .int()
+    .min(0)
+    .max(31_536_000)
+    .optional()
+    .describe("Persistent sandboxes: how long a pause keeps the whole machine (memory, running programs, everything on its disk), in seconds: 3600 to 31536000, or 0 until it is deleted. Left out: a day on a paid plan, an hour on Free. After that only its home folder is kept. Longer than the default counts its disk and memory toward paused storage. Change it later with keep_machine"),
   mode: z
     .enum(["ephemeral", "persistent"])
     .optional()
@@ -98,6 +105,7 @@ function buildCreateOptions(defaults: McpToolContext["defaults"], a: CreateArgs)
     ...(a.browser ? { browser: a.browser } : {}),
     ...(a.ephemeral ? { ephemeral: true } : {}),
     ...(a.mode ? { mode: a.mode } : {}),
+    ...(a.keepMachineSec !== undefined ? { keepMachineSec: a.keepMachineSec } : {}),
     egress: a.egress || a.allow ? { mode: a.egress ?? "allowlist", allow: a.allow } : defaults.egress,
   };
 }

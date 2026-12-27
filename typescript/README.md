@@ -302,9 +302,11 @@ if (job) {
   `sbx.setTimeout(sec)`, `sbx.setEgress({...})`, `sbx.metrics(hours)`,
   `sbx.executions()`, `sbx.audit()`, `sbx.destroy()`.
 - Create options: `template`, `region`, `cpus`, `memoryMb`, `diskGb` (8, 16 or 32), `timeoutSec`,
-  `cpuClass`, `autoPauseSec`, `egress`, `secrets`, `secretBudgets`, `channels`, `env`, `snapshotId`, `name`, `ephemeral`,
+  `cpuClass`, `autoPauseSec`, `keepMachineSec`, `egress`, `secrets`, `secretBudgets`, `channels`, `env`, `snapshotId`, `name`, `ephemeral`,
   `durable`, `ifExists`, `volumes`. `timeoutSec: 0` (or `sbx.setTimeout(0)`) is no time limit: it runs until
   you destroy or pause it. It needs a card on file; Free allows sessions up to an hour.
+- A paused persistent sandbox keeps its whole machine (memory, running programs, everything on its disk) for a day on a paid
+  plan, then its home folder. `sbx.keepMachine(30 * 86400)` keeps it 30 days, `sbx.keepMachine(0)` until you delete it.
 - Key rules and budgets: `qr.secrets.set(name, value, hosts, { rules, budget })`
   or `qr.secrets.update(name, { rules, budget })` limits which calls a key may
   make (`[{ methods: ["POST"], paths: ["/v1/chat/completions"] }]`) and how

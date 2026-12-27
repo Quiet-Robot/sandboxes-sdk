@@ -904,6 +904,13 @@ class AsyncSandbox(_Twin):
         """Makes a running ephemeral sandbox persistent in place (same id, same VM, no restart): its home folder is saved first. A name also works as its id."""
         return _wrap(await _threads.run(self._sync.persist, name))
 
+    async def keep_machine(self, keep_machine_sec: Optional[int]) -> Json:
+        """Sets how long a pause keeps this persistent sandbox's whole machine: 3600 (an hour) to 31536000
+        (a year) seconds, 0 until you delete it, or None for your plan's default. Works in any state and
+        counts from the pause. A longer time than the default counts the disk space it uses and its memory toward your
+        paused storage."""
+        return _wrap(await _threads.run(self._sync.keep_machine, keep_machine_sec))
+
     async def release(self, confirm: bool=False) -> Json:
         """Makes a running persistent sandbox ephemeral in place. Its stored copy is deleted and a stop deletes its files, so confirm=True is required."""
         return _wrap(await _threads.run(self._sync.release, confirm))
@@ -1141,7 +1148,7 @@ class AsyncSandboxes(_Twin):
         idempotency_key is sent as the Idempotency-Key header."""
         return _wrap(await _threads.run(self._sync.request, method, path, body, raw, keep_none, timeout, content_type, idempotency_key))
 
-    async def create(self, *, name: Optional[str]=None, template: Optional[str]=None, cpu_class: Optional[str]=None, cpus: Optional[int]=None, memory_mb: Optional[int]=None, disk_gb: Optional[int]=None, timeout_sec: Optional[int]=None, region: Optional[str]=None, reservation_id: Optional[str]=None, snapshot_id: Optional[str]=None, pool: Optional[bool]=None, egress: Optional[Json]=None, env: Optional[Dict[str, str]]=None, metadata: Optional[Dict[str, str]]=None, run: Optional[Union[str, Json]]=None, secrets: Optional[List[str]]=None, secret_budgets: Optional[Dict[str, Json]]=None, identity_hosts: Optional[List[str]]=None, channels: Optional[List[str]]=None, wallets: Optional[List[str]]=None, auto_pause_sec: Optional[int]=None, durable: Optional[bool]=None, ephemeral: Optional[bool]=None, mode: Optional[str]=None, if_exists: Optional[str]=None, volumes: Optional[List[Json]]=None, browser_login: Optional[str]=None, browser: Optional[Json]=None, idempotency_key: Optional[str]=None) -> AsyncSandbox:
+    async def create(self, *, name: Optional[str]=None, template: Optional[str]=None, cpu_class: Optional[str]=None, cpus: Optional[int]=None, memory_mb: Optional[int]=None, disk_gb: Optional[int]=None, timeout_sec: Optional[int]=None, region: Optional[str]=None, reservation_id: Optional[str]=None, snapshot_id: Optional[str]=None, pool: Optional[bool]=None, egress: Optional[Json]=None, env: Optional[Dict[str, str]]=None, metadata: Optional[Dict[str, str]]=None, run: Optional[Union[str, Json]]=None, secrets: Optional[List[str]]=None, secret_budgets: Optional[Dict[str, Json]]=None, identity_hosts: Optional[List[str]]=None, channels: Optional[List[str]]=None, wallets: Optional[List[str]]=None, auto_pause_sec: Optional[int]=None, keep_machine_sec: Optional[int]=None, durable: Optional[bool]=None, ephemeral: Optional[bool]=None, mode: Optional[str]=None, if_exists: Optional[str]=None, volumes: Optional[List[Json]]=None, browser_login: Optional[str]=None, browser: Optional[Json]=None, idempotency_key: Optional[str]=None) -> AsyncSandbox:
         """Starts a sandbox. idempotency_key is a key you make up (a UUID is good) so a retry after a
         timeout is safe: if the first call succeeded, the same key gets that answer back instead of a
         second sandbox. Kept 24 hours. It is sent as a header, not in the body. egress is {"mode": "deny"|"allowlist"|"open", "allow": [...], "deny": [...],
@@ -1160,24 +1167,22 @@ class AsyncSandboxes(_Twin):
         run is a first command (a string, or {"cmd", "cwd", "env", "timeoutMs"})
         run in the same request; its result is in sandbox.info["run"].
 
-        secrets names secrets (see set_secret) the sandbox may use without
-        holding them. Each arrives as an env var with a stand-in value; send
-        calls to $QR_GATEWAY_URL/<host>/<path> with the stand-in where the key
-        goes. Needs egress mode allowlist or open. secret_budgets sets tighter
-        per-run limits for them by name, e.g. {"OPENAI_KEY": {"requests": 200}};
-        they can only lower a secret's own budget.
-
-        identity_hosts gives the sandbox QR_IDENTITY_TOKEN, which the gateway
-        swaps for a signed five-minute token those hosts can check.
-        channels names channels (or ["*"] for all) programs in the sandbox may
-        send to and read from with Channels.in_sandbox(), at $QR_CHANNELS_URL,
-        with no key. Needs egress mode allowlist or open.
-        wallets names wallets (made on the dashboard's Wallets page) the sandbox
-        may ask to sign transactions with Wallet.in_sandbox(), at
-        $QR_WALLET_URL. The private key never enters the sandbox. Needs egress
-        mode allowlist or open.
-        auto_pause_sec pauses the sandbox after that many idle seconds; any
-        command or file call wakes it again.
+        secrets names secrets (see set_secret) the sandbox may use without holding them. Each arrives as an env var
+        with a stand-in value; send calls to $QR_GATEWAY_URL/<host>/<path> with the stand-in where the key goes.
+        Needs egress mode allowlist or open. secret_budgets sets tighter per-run limits for them by name, e.g.
+        {"OPENAI_KEY": {"requests": 200}}; they can only lower a secret's own budget.
+        identity_hosts gives the sandbox QR_IDENTITY_TOKEN, which the gateway swaps for a signed five-minute token
+        those hosts can check.
+        channels names channels (or ["*"] for all) programs in the sandbox may send to and read from with
+        Channels.in_sandbox(), at $QR_CHANNELS_URL, with no key. Needs egress mode allowlist or open.
+        wallets names wallets (made on the dashboard's Wallets page) the sandbox may ask to sign transactions with
+        Wallet.in_sandbox(), at $QR_WALLET_URL. The private key never enters the sandbox. Needs egress mode
+        allowlist or open.
+        auto_pause_sec pauses the sandbox after that many idle seconds; any command or file call wakes it again.
+        keep_machine_sec (saved sandboxes) is how long a pause keeps the whole machine: memory, running programs and
+        everything on its disk, so it wakes exactly where it was. 3600 (an hour) to 31536000 (a year), or 0 until
+        you delete it. Left out: a day on a paid plan, an hour on Free, which can't have more. After that its home
+        folder is kept.
 
         Sandboxes are saved by default: the files are kept through pauses,
         the time limit and a lost host. On a paid plan the sandbox is kept until
@@ -1201,7 +1206,7 @@ class AsyncSandboxes(_Twin):
         {"mode": "light"} starts fastest.
         {"signed": True} signs its https requests with Quiet Robot's agent identity
         (Web Bot Auth), so sites that check can tell it's a known agent."""
-        return _wrap(await _threads.run(self._sync.create, name=name, template=template, cpu_class=cpu_class, cpus=cpus, memory_mb=memory_mb, disk_gb=disk_gb, timeout_sec=timeout_sec, region=region, reservation_id=reservation_id, snapshot_id=snapshot_id, pool=pool, egress=egress, env=env, metadata=metadata, run=run, secrets=secrets, secret_budgets=secret_budgets, identity_hosts=identity_hosts, channels=channels, wallets=wallets, auto_pause_sec=auto_pause_sec, durable=durable, ephemeral=ephemeral, mode=mode, if_exists=if_exists, volumes=volumes, browser_login=browser_login, browser=browser, idempotency_key=idempotency_key))
+        return _wrap(await _threads.run(self._sync.create, name=name, template=template, cpu_class=cpu_class, cpus=cpus, memory_mb=memory_mb, disk_gb=disk_gb, timeout_sec=timeout_sec, region=region, reservation_id=reservation_id, snapshot_id=snapshot_id, pool=pool, egress=egress, env=env, metadata=metadata, run=run, secrets=secrets, secret_budgets=secret_budgets, identity_hosts=identity_hosts, channels=channels, wallets=wallets, auto_pause_sec=auto_pause_sec, keep_machine_sec=keep_machine_sec, durable=durable, ephemeral=ephemeral, mode=mode, if_exists=if_exists, volumes=volumes, browser_login=browser_login, browser=browser, idempotency_key=idempotency_key))
 
     async def get(self, sandbox_id: str) -> AsyncSandbox:
         """A sandbox by id, or by name for a saved one."""

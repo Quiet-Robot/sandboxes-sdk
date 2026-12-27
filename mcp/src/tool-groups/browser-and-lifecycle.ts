@@ -472,6 +472,21 @@ function registerModeTools(ctx: McpToolContext) {
     },
   );
   server.registerTool(
+    "keep_machine",
+    {
+      title: "Keep the whole machine longer when paused",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      description:
+        "Sets how long a pause keeps a persistent sandbox's whole machine: memory, running programs and everything on its disk, so it wakes exactly where it was. After that only its home folder is kept. keepMachineSec is 3600 (an hour) to 31536000 (a year) seconds, 0 until the sandbox is deleted, or null for the plan's default (a day on a paid plan, an hour on Free, which can't have more). Works while it runs or is paused, and counts from the pause, so a shorter time can end the machine of a paused one now. Longer than the default counts the disk space it uses and its memory toward paused storage, and its disk is billed while the machine is kept. An ephemeral sandbox keeps its whole machine already.",
+      inputSchema: { sandboxId: sid, keepMachineSec: z.number().int().min(0).max(31_536_000).nullable().describe("Seconds, 0 until it is deleted, or null for the plan's default") },
+    },
+    async (a) => {
+      if (!a.sandboxId && !(await load())) return text("No current sandbox.", true);
+      const info = await (await sandbox(a.sandboxId)).keepMachine(a.keepMachineSec);
+      return json({ id: info.id, status: info.status, keepMachineSec: info.keepMachineSec ?? null, machineUntil: info.storage?.machineUntil ?? null });
+    },
+  );
+  server.registerTool(
     "release_sandbox",
     {
       title: "Make a sandbox ephemeral",

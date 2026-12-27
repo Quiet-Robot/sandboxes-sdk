@@ -6,7 +6,7 @@ import argparse
 import sys
 from typing import Any
 
-from ._cli_common import _create, _create_options, _kv, _print, _row, create_args
+from ._cli_common import _create, _create_options, _kv, _print, _row, create_args, keep_machine_time
 from .client import Sandboxes
 
 
@@ -48,6 +48,19 @@ def cmd_simple(method: str):
 def cmd_persist(qr: Sandboxes, a: argparse.Namespace) -> int:
     info = qr.get(a.id).persist(name=a.name)
     _print(a, info, f"{info['id']} {info.get('mode', 'persistent')}")
+    return 0
+
+
+def _time_label(sec: int) -> str:
+    n, unit = (sec // 86400, "day") if sec % 86400 == 0 else (sec // 3600, "hour") if sec % 3600 == 0 else (sec, "second")
+    return f"{n} {unit}{'' if n == 1 else 's'}"
+
+
+def cmd_keep_machine(qr: Sandboxes, a: argparse.Namespace) -> int:
+    info = qr.get(a.id).keep_machine(a.time)
+    until = (info.get("storage") or {}).get("machineUntil")
+    kept = "until you delete it" if a.time == 0 else "for your plan's default time" if a.time is None else f"for {_time_label(a.time)}"
+    _print(a, info, f"{info['id']}: a pause keeps the whole machine {kept}" + (f" (this one until {until})" if until else ""))
     return 0
 
 
@@ -252,6 +265,9 @@ def add_lifecycle_and_snapshot_parsers(add: Any) -> None:
     pe = add("persist", cmd_persist, "make a running ephemeral sandbox persistent, in place (no restart)")
     pe.add_argument("id")
     pe.add_argument("--name", help="give it a name (a persistent sandbox's name also works as its id)")
+    km = add("keep-machine", cmd_keep_machine, "how long a pause keeps a persistent sandbox's whole machine (memory, running programs, everything on its disk)")
+    km.add_argument("id")
+    km.add_argument("time", type=keep_machine_time, help="12h, 30d (an hour to a year), forever for until you delete it, or default for your plan's own")
     rl = add("release", cmd_release, "make a running persistent sandbox ephemeral, in place; deletes its stored copy")
     rl.add_argument("id")
     rl.add_argument("--yes", action="store_true", help="confirm that its stored copy is deleted")

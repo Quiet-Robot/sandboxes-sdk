@@ -1009,6 +1009,7 @@ def _create_body(o: Dict[str, Any]) -> Json:
         "channels": o.get("channels"),
         "wallets": o.get("wallets"),
         "autoPauseSec": o.get("auto_pause_sec"),
+        "keepMachineSec": o.get("keep_machine_sec"),
         "durable": o.get("durable"),
         "ephemeral": o.get("ephemeral"),
         "mode": o.get("mode"),
@@ -1262,6 +1263,7 @@ class Sandboxes:
         channels: Optional[List[str]] = None,
         wallets: Optional[List[str]] = None,
         auto_pause_sec: Optional[int] = None,
+        keep_machine_sec: Optional[int] = None,
         durable: Optional[bool] = None,
         ephemeral: Optional[bool] = None,
         mode: Optional[str] = None,
@@ -1289,24 +1291,22 @@ class Sandboxes:
         run is a first command (a string, or {"cmd", "cwd", "env", "timeoutMs"})
         run in the same request; its result is in sandbox.info["run"].
 
-        secrets names secrets (see set_secret) the sandbox may use without
-        holding them. Each arrives as an env var with a stand-in value; send
-        calls to $QR_GATEWAY_URL/<host>/<path> with the stand-in where the key
-        goes. Needs egress mode allowlist or open. secret_budgets sets tighter
-        per-run limits for them by name, e.g. {"OPENAI_KEY": {"requests": 200}};
-        they can only lower a secret's own budget.
-
-        identity_hosts gives the sandbox QR_IDENTITY_TOKEN, which the gateway
-        swaps for a signed five-minute token those hosts can check.
-        channels names channels (or ["*"] for all) programs in the sandbox may
-        send to and read from with Channels.in_sandbox(), at $QR_CHANNELS_URL,
-        with no key. Needs egress mode allowlist or open.
-        wallets names wallets (made on the dashboard's Wallets page) the sandbox
-        may ask to sign transactions with Wallet.in_sandbox(), at
-        $QR_WALLET_URL. The private key never enters the sandbox. Needs egress
-        mode allowlist or open.
-        auto_pause_sec pauses the sandbox after that many idle seconds; any
-        command or file call wakes it again.
+        secrets names secrets (see set_secret) the sandbox may use without holding them. Each arrives as an env var
+        with a stand-in value; send calls to $QR_GATEWAY_URL/<host>/<path> with the stand-in where the key goes.
+        Needs egress mode allowlist or open. secret_budgets sets tighter per-run limits for them by name, e.g.
+        {"OPENAI_KEY": {"requests": 200}}; they can only lower a secret's own budget.
+        identity_hosts gives the sandbox QR_IDENTITY_TOKEN, which the gateway swaps for a signed five-minute token
+        those hosts can check.
+        channels names channels (or ["*"] for all) programs in the sandbox may send to and read from with
+        Channels.in_sandbox(), at $QR_CHANNELS_URL, with no key. Needs egress mode allowlist or open.
+        wallets names wallets (made on the dashboard's Wallets page) the sandbox may ask to sign transactions with
+        Wallet.in_sandbox(), at $QR_WALLET_URL. The private key never enters the sandbox. Needs egress mode
+        allowlist or open.
+        auto_pause_sec pauses the sandbox after that many idle seconds; any command or file call wakes it again.
+        keep_machine_sec (saved sandboxes) is how long a pause keeps the whole machine: memory, running programs and
+        everything on its disk, so it wakes exactly where it was. 3600 (an hour) to 31536000 (a year), or 0 until
+        you delete it. Left out: a day on a paid plan, an hour on Free, which can't have more. After that its home
+        folder is kept.
 
         Sandboxes are saved by default: the files are kept through pauses,
         the time limit and a lost host. On a paid plan the sandbox is kept until
@@ -2697,6 +2697,14 @@ class Sandbox:
     def persist(self, name: Optional[str] = None) -> Json:
         """Makes a running ephemeral sandbox persistent in place (same id, same VM, no restart): its home folder is saved first. A name also works as its id."""
         return self._set("/persist", "POST", {"name": name} if name else {})
+
+    def keep_machine(self, keep_machine_sec: Optional[int]) -> Json:
+        """Sets how long a pause keeps this persistent sandbox's whole machine: 3600 (an hour) to 31536000
+        (a year) seconds, 0 until you delete it, or None for your plan's default. Works in any state and
+        counts from the pause. A longer time than the default counts the disk space it uses and its memory toward your
+        paused storage."""
+        self.info = self._client.request("PUT", f"/sandboxes/{_q(self.id)}/keep-machine", {"keepMachineSec": keep_machine_sec}, keep_none=True)
+        return self.info
 
     def release(self, confirm: bool = False) -> Json:
         """Makes a running persistent sandbox ephemeral in place. Its stored copy is deleted and a stop deletes its files, so confirm=True is required."""

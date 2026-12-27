@@ -161,8 +161,13 @@ export interface SandboxInfo {
   durable?: boolean;
   /** The same flag in words: "persistent" is durable, "ephemeral" is deleted when it stops. Switch with persist() and release(). */
   mode?: "ephemeral" | "persistent";
-  /** Saved sandboxes only, while stopped: when it is deleted if nothing wakes it (ISO time). */
-  storage?: { tier: "hot" | "warm" | "cold" | null; sizeBytes: number | null; archivedAt: string | null; deletesAt?: string | null } | null;
+  /**
+   * Saved sandboxes only: how long a pause keeps the whole machine (memory, running programs, everything on its disk)
+   * before only its files are kept. Seconds; 0: until you delete it; null: your plan's default. Change it with keepMachine().
+   */
+  keepMachineSec?: number | null;
+  /** Saved sandboxes only. machineUntil: while paused, when only its files are kept from. deletesAt: when it is deleted if nothing wakes it (ISO times). */
+  storage?: { tier: "hot" | "warm" | "cold" | null; sizeBytes: number | null; archivedAt: string | null; machineUntil?: string | null; deletesAt?: string | null } | null;
   metadata: Record<string, string>;
   error: string | null;
   createdAt: string;
@@ -1014,6 +1019,12 @@ export interface CreateOptions {
   wallets?: string[];
   /** Pause after this many seconds (60 to 86400) with no calls. Any command or file call wakes it again. */
   autoPauseSec?: number;
+  /**
+   * Saved sandboxes only: how long a pause keeps the whole machine (memory, running programs, everything on its disk),
+   * so it wakes exactly where it was. 3600 (an hour) to 31536000 (a year) seconds, or 0 until you delete it. Left out: a
+   * day on a paid plan, an hour on Free, which can't have more. After that its home folder is kept.
+   */
+  keepMachineSec?: number;
   metadata?: Record<string, string>;
   /** Folders kept between sandboxes: a volume id or name, and a folder in /home/sandbox. */
   volumes?: { id?: string; name?: string; path: string }[];
@@ -3970,6 +3981,17 @@ export class Sandbox {
    */
   async persist(opts: { name?: string } = {}) {
     this.info = await this.client.request<SandboxInfo>("POST", this.path("/persist"), opts.name ? { name: opts.name } : {});
+    return this.info;
+  }
+
+  /**
+   * Sets how long a pause keeps this persistent sandbox's whole machine: 3600 (an hour) to 31536000 (a year) seconds, 0
+   * until you delete it, or null for your plan's default. Works in any state and counts from the pause. A longer time than
+   * the default counts the disk space it uses and its memory toward your paused storage.
+   * Fails with 403 plan_limit, or 409 not_persistent, paused_storage_full or machine_time_set (resume it, then pause again).
+   */
+  async keepMachine(keepMachineSec: number | null): Promise<SandboxInfo> {
+    this.info = await this.client.request<SandboxInfo>("PUT", this.path("/keep-machine"), { keepMachineSec });
     return this.info;
   }
 

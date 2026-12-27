@@ -206,6 +206,11 @@ After the fact: `sbx.report()` /
 `sbx.report_pdf()`, `qr.undo(execution_id)`, `sbx.image()`,
 `sbx.set_spend_cap(dollars)`.
 
+A paused persistent sandbox keeps its whole machine (memory, running programs,
+everything on its disk) for a day on a paid plan, then its home folder.
+`sbx.keep_machine(30 * 86400)` keeps it 30 days, `sbx.keep_machine(0)` until you
+delete it.
+
 Each client keeps one connection open per thread and reuses it, so only the
 first call pays for connecting. `qr.close()` closes it. Requests honor
 `HTTPS_PROXY` and `NO_PROXY`.
@@ -443,6 +448,7 @@ qr build my-app e2b.Dockerfile --e2b          # a Dockerfile written for E2B
 qr report sbx_123 --pdf report.pdf            # what the agent did
 qr undo exe_456                               # files back to before that command
 qr spend-cap sbx_123 5
+qr keep-machine sbx_123 30d                   # a pause keeps memory and programs for 30 days (or: forever)
 qr create --channel jobs --channel results     # programs inside use $QR_CHANNELS_URL, no key
 qr channels send jobs '{"file": "a.py"}' --json-body
 qr channels read results -f                    # print messages as they arrive

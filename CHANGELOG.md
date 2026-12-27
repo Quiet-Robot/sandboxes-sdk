@@ -7,6 +7,10 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+- New: choose how long a pause keeps a persistent sandbox's whole machine (memory, running programs, everything on its disk) before
+  only its files are kept: up to a year, or until you delete it, on a paid plan. `keepMachineSec` when you create one,
+  `sandbox.keepMachine(sec)` later, `qr create --keep-machine 30d`, `qr keep-machine` and the MCP tool `keep_machine`.
+  `storage.machineUntil` says when a paused one keeps only its files. The default stays a day (an hour on Free).
 - **Changed:** a Playground run that reaches a limit (budget, time or loops) pauses with its work kept, instead of ending. Its status
   is `paused` and `paused` says why. `runs.continue()` (`runs.continue_()` in Python), `qr run continue` and the MCP tool
   `continue_run` let it go on where it was, with a higher limit. `runs.wait()` returns a paused run. For the old behavior set

@@ -158,6 +158,7 @@ def _create_options(a: argparse.Namespace) -> dict:
         ephemeral=a.ephemeral or None,
         mode=getattr(a, "mode", None),
         auto_pause_sec=a.auto_pause,
+        keep_machine_sec=getattr(a, "keep_machine", None),
         browser_login=a.login,
         browser=_browser(a),
     )
@@ -174,6 +175,19 @@ def make_adder(sub: Any, common: argparse.ArgumentParser) -> Callable[..., argpa
         return sp
 
     return add
+
+
+def keep_machine_time(text: str) -> Optional[int]:
+    """'12h', '30d' or plain seconds as seconds; 'forever' is 0 (until it is deleted), 'default' None."""
+    t = text.strip().lower()
+    if t == "forever":
+        return 0
+    if t == "default":
+        return None
+    n, unit = (t[:-1], t[-1]) if t[-1:] in ("h", "d") else (t, "")
+    if not (n.isascii() and n.isdigit()) or int(n) == 0:
+        raise argparse.ArgumentTypeError(f"{text!r} isn't a time: use 12h, 30d, a number of seconds, forever or default")
+    return int(n) * {"h": 3600, "d": 86400, "": 1}[unit]
 
 
 def create_args(c: argparse.ArgumentParser) -> None:
@@ -220,6 +234,12 @@ def create_args(c: argparse.ArgumentParser) -> None:
     # Saved is the default now; the old flag still works and changes nothing.
     c.add_argument("--durable", action="store_true", help=argparse.SUPPRESS)
     c.add_argument("--auto-pause", type=int, metavar="SECONDS", help="pause after this many idle seconds")
+    c.add_argument(
+        "--keep-machine",
+        type=keep_machine_time,
+        metavar="TIME",
+        help="how long a pause keeps the whole machine (memory, running programs, everything on its disk) before only the files: 12h, 30d, or forever for until you delete it. Default: a day on a paid plan, an hour on Free. Change it later with qr keep-machine",
+    )
     c.add_argument(
         "--chrome",
         action="store_true",
