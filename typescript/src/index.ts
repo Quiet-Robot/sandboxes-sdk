@@ -88,6 +88,18 @@ export interface TemplateStartInfo {
 /** The files a template's Dockerfile copies: a folder's path, a gzipped tar, or the id sendTemplateFiles() gave. */
 export type TemplateFiles = string | Uint8Array;
 
+/** A saved login to a private registry. Its password is never returned. */
+export interface RegistryLogin {
+  id: string;
+  /** What it covers: a registry (ghcr.io) or part of one (ghcr.io/acme). */
+  address: string;
+  username: string;
+  createdAt: string;
+  updatedAt: string;
+  /** When a build last used it. */
+  lastUsedAt: string | null;
+}
+
 export interface TemplateBuild {
   id: string;
   templateId: string | null;
@@ -2709,6 +2721,22 @@ export class Sandboxes {
       (await this.request<{ holds: SpendHold[] }>("GET", `/spend-holds${status ? `?status=${status}` : ""}`)).holds,
   };
 
+  /** Logins to private registries, for templates that start from an image which isn't public. */
+  readonly registries = {
+    list: async (): Promise<RegistryLogin[]> => (await this.request<{ registries: RegistryLogin[] }>("GET", "/registries")).registries,
+    /**
+     * Saves a login once the registry has accepted it. address is a registry
+     * (ghcr.io) or part of one (ghcr.io/acme); the longest match is used. For
+     * Amazon ECR, username is an access key id and password its secret key.
+     * With an API key, only adds: an owner or admin replaces and deletes logins
+     * on the dashboard.
+     */
+    add: (login: { address: string; username: string; password: string }): Promise<RegistryLogin> =>
+      this.request<RegistryLogin>("POST", "/registries", login),
+    /** Deletes a login. Owners and admins only: an API key can't. */
+    delete: (id: string): Promise<RegistryLogin> => this.request<RegistryLogin>("DELETE", `/registries/${enc(id)}`),
+  };
+
   readonly secrets = {
     list: async (): Promise<SecretInfo[]> => (await this.request<{ secrets: SecretInfo[] }>("GET", "/secrets")).secrets,
     /**
@@ -3312,13 +3340,14 @@ export class Sandboxes {
   /**
    * Builds your own template from a Dockerfile that starts FROM one of ours
    * (quietrobot/base, quietrobot/browser, ...) or any public Linux image
-   * (node:24). files is the folder COPY and ADD take from, start is what every
+   * (node:24), or a private image a saved login covers (registries.add). image
+   * alone, without a dockerfile, makes a template of that image as it is. files is the folder COPY and ADD take from, start is what every
    * new sandbox runs, and cpus and memoryMb are the size of a sandbox that
    * names none. Builds are billed at Eco rates. wait: true (the default) waits
    * until the build is ready or fails, and onLog gets the build's output as it
    * comes.
    */
-  async createTemplate(opts: { name: string; dockerfile: string; files?: TemplateFiles; start?: TemplateStart; cpus?: number; memoryMb?: number; description?: string; warmPool?: number; wait?: boolean; timeoutMs?: number; onLog?: (text: string) => void }): Promise<TemplateInfo> {
+  async createTemplate(opts: { name: string; dockerfile?: string; image?: string; files?: TemplateFiles; start?: TemplateStart; cpus?: number; memoryMb?: number; description?: string; warmPool?: number; wait?: boolean; timeoutMs?: number; onLog?: (text: string) => void }): Promise<TemplateInfo> {
     const { wait = true, timeoutMs, onLog, files, ...body } = opts;
     const t = await this.request<TemplateInfo>("POST", "/templates", { ...body, files: files === undefined ? undefined : await this.sendTemplateFiles(files) });
     return wait ? this.waitForTemplate(t.id, timeoutMs, onLog) : t;
@@ -3337,7 +3366,7 @@ export class Sandboxes {
   }
 
   /** Builds a template again. What you leave out is the last build's; files or start as null means none. */
-  async rebuildTemplate(idOrName: string, changes: string | { dockerfile?: string; files?: TemplateFiles | null; start?: TemplateStart | null } = {}): Promise<TemplateBuild> {
+  async rebuildTemplate(idOrName: string, changes: string | { dockerfile?: string; image?: string; files?: TemplateFiles | null; start?: TemplateStart | null } = {}): Promise<TemplateBuild> {
     const { files, ...body } = typeof changes === "string" ? { dockerfile: changes, files: undefined } : changes;
     // The API answers { build, warnings }.
     const r = await this.request<{ build?: TemplateBuild } & Partial<TemplateBuild>>("POST", `/templates/${enc(idOrName)}/builds`, { ...body, files: files ? await this.sendTemplateFiles(files) : files });

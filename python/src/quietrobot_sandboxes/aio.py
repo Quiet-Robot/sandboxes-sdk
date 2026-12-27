@@ -1445,16 +1445,18 @@ class AsyncSandboxes(_Twin):
         """One of your templates by id or name, with its recent builds."""
         return _wrap(await _threads.run(self._sync.template, id_or_name))
 
-    async def create_template(self, name: str, dockerfile: str, description: Optional[str]=None, warm_pool: Optional[int]=None, wait: bool=True, timeout_sec: float=1800, on_log: Optional[Callable[[str], Any]]=None, files: Optional[Union[str, bytes, 'os.PathLike[str]']]=None, start: Optional[Json]=None, cpus: Optional[int]=None, memory_mb: Optional[int]=None) -> Json:
+    async def create_template(self, name: str, dockerfile: Optional[str]=None, description: Optional[str]=None, warm_pool: Optional[int]=None, wait: bool=True, timeout_sec: float=1800, on_log: Optional[Callable[[str], Any]]=None, files: Optional[Union[str, bytes, 'os.PathLike[str]']]=None, start: Optional[Json]=None, cpus: Optional[int]=None, memory_mb: Optional[int]=None, image: Optional[str]=None) -> Json:
         """Builds your own template from a Dockerfile that starts FROM one of ours
-        (quietrobot/base, quietrobot/browser, ...) or any public Linux image (node:24).
+        (quietrobot/base, quietrobot/browser, ...) or any public Linux image (node:24),
+        or a private image a saved login covers (add_registry). image alone, without a
+        dockerfile, makes a template of that image as it is.
         files is the folder COPY and ADD take from (see send_template_files). start is what
         every new sandbox runs: {"cmd": "npm start", "cwd": "/app", "port": 3000}; a create
         waits until something listens on port, or readyCmd exits 0. cpus and memory_mb are the
         size of a sandbox that names none. Builds are billed at Eco rates. wait=True (the default)
         waits until the build is ready, or raises with the build's error. on_log gets the
         build's output as it comes while it waits."""
-        return _wrap(await _threads.run(self._sync.create_template, name, dockerfile, description, warm_pool, wait, timeout_sec, _threads.callback(on_log), files, start, cpus, memory_mb))
+        return _wrap(await _threads.run(self._sync.create_template, name, dockerfile, description, warm_pool, wait, timeout_sec, _threads.callback(on_log), files, start, cpus, memory_mb, image))
 
     async def send_template_files(self, files: Union[str, bytes, 'os.PathLike[str]']) -> str:
         """Sends the folder a template's Dockerfile copies from, and returns its id for create_template
@@ -1462,10 +1464,10 @@ class AsyncSandboxes(_Twin):
         one, .git and node_modules stay out. bytes are sent as they are: a gzipped tar, at most 100 MB."""
         return _wrap(await _threads.run(self._sync.send_template_files, files))
 
-    async def rebuild_template(self, id_or_name: str, dockerfile: Optional[str]=None, files: Optional[Union[str, bytes, 'os.PathLike[str]', bool]]=None, start: Optional[Union[Json, bool]]=None) -> Json:
+    async def rebuild_template(self, id_or_name: str, dockerfile: Optional[str]=None, files: Optional[Union[str, bytes, 'os.PathLike[str]', bool]]=None, start: Optional[Union[Json, bool]]=None, image: Optional[str]=None) -> Json:
         """Builds a template again. What you leave out (dockerfile, files, start) is the last build's;
-        False for files or start means none. Returns the build."""
-        return _wrap(await _threads.run(self._sync.rebuild_template, id_or_name, dockerfile, files, start))
+        False for files or start means none. image takes the place of a dockerfile. Returns the build."""
+        return _wrap(await _threads.run(self._sync.rebuild_template, id_or_name, dockerfile, files, start, image))
 
     async def update_template(self, id_or_name: str, **fields: Any) -> Json:
         """Changes description, warmPool, start, or cpus and memoryMb, without a build. None takes one away."""
@@ -1473,6 +1475,21 @@ class AsyncSandboxes(_Twin):
 
     async def delete_template(self, id_or_name: str) -> Json:
         return _wrap(await _threads.run(self._sync.delete_template, id_or_name))
+
+    async def registries(self) -> List[Json]:
+        """Saved logins to private registries: address, username and last use. Passwords never come back."""
+        return _wrap(await _threads.run(self._sync.registries))
+
+    async def add_registry(self, address: str, username: str, password: str) -> Json:
+        """Saves a login to a private registry, once the registry has accepted it, so templates can start
+        from its images. address is a registry (ghcr.io) or part of one (ghcr.io/acme); the longest match
+        is used. For Amazon ECR, username is an access key id and password its secret key. An API key only
+        adds logins: an owner or admin replaces and deletes them on the dashboard."""
+        return _wrap(await _threads.run(self._sync.add_registry, address, username, password))
+
+    async def delete_registry(self, registry_id: str) -> Json:
+        """Deletes a login. Owners and admins only: an API key can't."""
+        return _wrap(await _threads.run(self._sync.delete_registry, registry_id))
 
     async def template_build(self, build_id: str) -> Json:
         """A build and the end of its log."""

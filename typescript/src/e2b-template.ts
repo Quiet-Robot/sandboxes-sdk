@@ -27,6 +27,10 @@ const SIZES = [[1, 2048], [2, 4096], [4, 8192], [8, 16384]] as const;
 /** The longest a create waits for a start command. */
 const MAX_WAIT_SEC = 75;
 
+/** Said to code that hands over a registry's password with the image: here it is saved once, apart from the code. */
+const LOGIN_FIRST =
+  "Save the registry's login once with qr registries add ADDRESS --username NAME, or on the dashboard (Templates, Registry logins). Then call fromImage(image) with the image alone";
+
 /** The folders npm -g and pip write to. E2B lets its user write there while building. */
 const local = (mode: string) => `find /usr/local -xdev -type d ! -path '/usr/local/lib/qr*' -exec chmod ${mode} {} + 2>/dev/null || true`;
 
@@ -360,9 +364,9 @@ export class TemplateBuilder {
     return this;
   }
 
-  /** Starts from any public Linux image that has a shell. */
+  /** Starts from any Linux image that has a shell: a public one, or a private one whose registry login you saved. */
   fromImage(image: string, credentials?: { username: string; password: string }): this {
-    if (credentials) throw new InvalidArgumentError("Images behind a login aren't supported here: templates start from public images");
+    if (credentials) throw new InvalidArgumentError(LOGIN_FIRST);
     if (!image || /\s/.test(image)) throw new InvalidArgumentError("fromImage() takes an image's name, such as node:24");
     if (!image.startsWith("e2bdev/")) return this.image(image);
     const ours = OURS[image.replace(/:latest$/, "")];
@@ -389,7 +393,7 @@ export class TemplateBuilder {
   }
 
   fromAWSRegistry(_image: string, _credentials: unknown): this {
-    throw new InvalidArgumentError("Images behind a login aren't supported here: templates start from public images");
+    throw new InvalidArgumentError(LOGIN_FIRST);
   }
 
   fromGCPRegistry(image: string, credentials: unknown): this {

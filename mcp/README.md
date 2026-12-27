@@ -84,7 +84,7 @@ and run the tests".
 | `create_sandboxes` | Starts up to 100 alike sandboxes in one call, with `create_sandbox`'s options and `metadata` to label them; answers the ones started and a `failed` entry for each that wasn't. Doesn't change the current sandbox. Can take up to three minutes |
 | `list_sandboxes` | Lists your running and paused sandboxes, newest first (`status: "all"` or `"stopped"` for the rest), as `{ sandboxes, shown, total }` |
 | `list_templates` | Lists the templates a sandbox can start from: ours (code-interpreter, browser, desktop, coding-agent, postgres, github-runner, github-runner-full, browser-agent, ubuntu, base, minimal) and your own |
-| `build_template` / `check_template` | Builds your own template from a Dockerfile (on one of ours or any public Linux image), with a start command and a size if you like; says when it is ready, or why it failed |
+| `build_template` / `check_template` | Builds your own template from a Dockerfile (on one of ours, any public Linux image, or a private one from a registry you saved a login for), with a start command and a size if you like; says when it is ready, or why it failed |
 | `run_command` | Runs a shell command and returns exit code and output; `background: true` starts a server or long job |
 | `get_command` / `stop_command` | Reads a background command's new output, or stops it and everything it started; `stop_command` waits up to 10 s and returns the final exit code, or `stopping` if it hasn't ended yet |
 | `preview_command` | Tries a command on a copy of the sandbox and reports which files it created, changed and deleted there. The command itself waits for a person. On Pro |

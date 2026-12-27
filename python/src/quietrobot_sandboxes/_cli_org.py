@@ -10,6 +10,7 @@ from typing import Any, Dict, Optional
 
 from . import _cli_account
 from ._cli_common import _describe_limit, _limit, _print, _rules, _write
+from ._cli_account import read_value
 from .client import Sandboxes, SandboxesError
 from .docs import search_docs
 
@@ -330,7 +331,11 @@ def cmd_templates(qr: Sandboxes, a: argparse.Namespace) -> int:
 
 
 def cmd_template_build(qr: Sandboxes, a: argparse.Namespace) -> int:
-    dockerfile = sys.stdin.read() if a.dockerfile == "-" else Path(a.dockerfile).read_text()
+    if bool(a.dockerfile) == bool(a.image):
+        raise SystemExit("Give a Dockerfile, or --image for an image as it is")
+    if a.image and (a.files or a.e2b):
+        raise SystemExit("--files and --e2b go with a Dockerfile")
+    dockerfile = None if a.image else sys.stdin.read() if a.dockerfile == "-" else Path(a.dockerfile).read_text()
     if a.start is None and (a.port or a.ready or a.start_in):
         raise SystemExit("--port, --ready and --start-in go with --start")
     if a.port and a.ready:
@@ -361,13 +366,25 @@ def cmd_template_build(qr: Sandboxes, a: argparse.Namespace) -> int:
         if changes:
             qr.update_template(a.name, **changes)
         # What isn't given stays as it is, as in the API. --e2b says it all: a Dockerfile without a CMD has no start command.
-        qr.rebuild_template(a.name, dockerfile, files=files or (False if a.e2b else None), start=start or (False if a.e2b else None))
+        qr.rebuild_template(a.name, dockerfile, files=files or (False if a.e2b else None), start=start or (False if a.e2b else None), image=a.image)
         t = qr.wait_for_template(a.name, on_log=_write(sys.stderr)) if not a.no_wait else qr.template(a.name)
     else:
-        t = qr.create_template(a.name, dockerfile, a.description, wait=not a.no_wait, on_log=_write(sys.stderr), files=files, start=start, **size)
+        t = qr.create_template(a.name, dockerfile, a.description, wait=not a.no_wait, on_log=_write(sys.stderr), files=files, start=start, image=a.image, **size)
     for w in t.get("warnings") or []:
         print(f"warning: {w}", file=sys.stderr)
     _print(a, t, f"{t['name']} {t['status']}" + ("" if t["status"] == "ready" else f" (check with: qr template {t['name']})"))
+    return 0
+
+
+def cmd_registries(qr: Sandboxes, a: argparse.Namespace) -> int:
+    if a.action == "add":
+        password = read_value(f"Password or token for {a.address} (hidden): ", a.stdin)
+        r = qr.add_registry(a.address, a.username, password)
+        _print(a, r, f"{r['address']} saved. Templates can now start from its private images.")
+        return 0
+    rows = qr.registries()
+    text = "\n".join(f"{r['address']:<40} {r['username']:<24} last used {r.get('lastUsedAt') or 'never'}" for r in rows)
+    _print(a, rows, text or "no registry logins yet (qr registries add ADDRESS --username NAME)")
     return 0
 
 
@@ -466,7 +483,7 @@ def add_governance_and_wallet_parsers(sub: Any, add: Any, common: argparse.Argum
     wd.add_argument("name")
 
 
-def add_org_and_template_parsers(add: Any) -> None:
+def add_org_and_template_parsers(add: Any, common: argparse.ArgumentParser) -> None:
     sl = add("search-logs", cmd_search_logs, "search what happened in every sandbox: commands, their output, connections and errors")
     sl.add_argument("words", nargs="*", help="words in a command, its output or a host; leave out for everything")
     sl.add_argument("--in", dest="source", choices=["all", "sandboxes", "runs", "jobs"], help="all: sandboxes, Playground runs and GitHub jobs at once; or only one of them")
@@ -505,7 +522,8 @@ def add_org_and_template_parsers(add: Any) -> None:
     add("templates", cmd_templates, "list our templates and yours")
     tb = add("template-build", cmd_template_build, "build (or rebuild) your own template from a Dockerfile", ["build"])
     tb.add_argument("name")
-    tb.add_argument("dockerfile", help="path to the Dockerfile, or - for stdin")
+    tb.add_argument("dockerfile", nargs="?", help="path to the Dockerfile, or - for stdin")
+    tb.add_argument("--image", help="instead of a Dockerfile: an image as it is, such as node:24 or a private one (see qr registries)")
     tb.add_argument("--description")
     tb.add_argument("--files", metavar="FOLDER", help="the folder COPY and ADD take from; its .dockerignore is followed")
     tb.add_argument("--start", metavar="COMMAND", help="what every new sandbox runs, such as 'npm start'")
@@ -516,6 +534,13 @@ def add_org_and_template_parsers(add: Any) -> None:
     tb.add_argument("--memory", type=int, metavar="MB", help="memory of a sandbox that names no size; with --cpus")
     tb.add_argument("--e2b", action="store_true", help="the Dockerfile was written for E2B: add its user and home folder, copy from the Dockerfile's folder, and start its CMD")
     tb.add_argument("--no-wait", action="store_true", help="return once the build has started")
+    rg = add("registries", cmd_registries, "logins to private registries, so your templates can start from their images")
+    acts = rg.add_subparsers(dest="action")
+    acts.add_parser("list", parents=[common], help="your saved logins (never passwords)")
+    ra = acts.add_parser("add", parents=[common], help="save a login once the registry accepts it; prompts for the password (or reads stdin)")
+    ra.add_argument("address", help="a registry or part of one, such as ghcr.io/acme or 123456789012.dkr.ecr.us-east-1.amazonaws.com")
+    ra.add_argument("--username", required=True, help="for Amazon ECR, an access key id (its secret key is the password)")
+    ra.add_argument("--stdin", action="store_true", help="read the password from stdin even in a terminal")
     tg = add("template", cmd_template, "show one of your templates")
     tg.add_argument("name")
     tg.add_argument("--log", action="store_true", help="print the latest build's log")

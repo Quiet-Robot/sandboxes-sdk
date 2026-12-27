@@ -198,7 +198,8 @@ Templates: `qr.create(template="code-interpreter")` (or `browser`, `desktop`,
 `coding-agent`, `postgres`, `github-runner`, `browser-agent`, `ubuntu`) starts from one of ours. `ubuntu` is Ubuntu
 24.04 LTS with what `base` has (`ubuntu:24.04` also works); the rest are Debian. `go`, `mcp-toolbox`, `reverse-engineering`,
 `fullstack-js`, `rust`, `agent-frameworks` and `documents` are archived (December 2026) and answer with an error that names what to use instead. `qr.create_template("my-agent", dockerfile)` builds your own and waits
-for it, on one of ours or any public Linux image (`FROM node:24`). `files="./app"` is the folder `COPY` takes from,
+for it, on one of ours or any public Linux image (`FROM node:24`). For a private image, save its registry's login first:
+`qr.add_registry("ghcr.io/acme", username, password)`. `image="ghcr.io/acme/app:1"` in place of the Dockerfile uses an image as it is. `files="./app"` is the folder `COPY` takes from,
 `start={"cmd": "npm start", "port": 3000}` is what every new sandbox runs, and `cpus` and `memory_mb` are the size of a
 sandbox that names none; also `qr.templates()`, `qr.template()`, `qr.rebuild_template()`,
 `qr.update_template()`, `qr.delete_template()`, `qr.template_build()`.
@@ -447,6 +448,8 @@ qr usage --days 7
 qr ai-usage --days 30                         # what your own Claude/OpenAI keys paid for
 qr templates                                  # ours and yours
 qr build my-agent ./Dockerfile                # build your own template (waits)
+qr registries add ghcr.io/acme --username me  # a login for private images (asks for the password)
+qr build my-app --image ghcr.io/acme/app:1    # a template of an image as it is
 qr build my-app Dockerfile --files . --start "npm start" --port 3000
 qr build my-app e2b.Dockerfile --e2b          # a Dockerfile written for E2B
 qr report sbx_123 --pdf report.pdf            # what the agent did

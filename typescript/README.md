@@ -359,6 +359,9 @@ if (job) {
   `fullstack-js`, `rust`, `agent-frameworks` and `documents` are archived (December 2026) and answer with an error that names what to use instead. Build your own:
   `await qr.createTemplate({ name: "my-agent", dockerfile })` waits for the
   build, on one of ours or any public Linux image (`FROM node:24`).
+  For a private image, save its registry's login first:
+  `await qr.registries.add({ address: "ghcr.io/acme", username, password })`.
+  `image: "ghcr.io/acme/app:1"` in place of `dockerfile` uses an image as it is.
   `files: "./app"` is the folder `COPY` takes from (Node.js 20.16 or later),
   `start: { cmd: "npm start", port: 3000 }` is what every new sandbox runs,
   and `cpus` and `memoryMb` are the size of a sandbox that names none; also `qr.templates()`, `qr.template(name)`, `qr.rebuildTemplate()`,

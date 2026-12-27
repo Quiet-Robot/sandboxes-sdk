@@ -32,6 +32,11 @@ _SIZES = ((1, 2048), (2, 4096), (4, 8192), (8, 16384))
 
 #: The longest a create waits for a start command.
 _MAX_WAIT_SEC = 75
+# Said to code that hands over a registry's password with the image: here it is saved once, apart from the code.
+_LOGIN_FIRST = (
+    "Save the registry's login once with qr registries add ADDRESS --username NAME, or on the dashboard "
+    "(Templates, Registry logins). Then call from_image(image) with the image alone"
+)
 
 #: The folders npm -g and pip write to. E2B lets its user write there while building.
 _LOCAL = "find /usr/local -xdev -type d ! -path '/usr/local/lib/qr*' -exec chmod {} {{}} + 2>/dev/null || true"
@@ -376,9 +381,9 @@ class TemplateBase:
         return self
 
     def from_image(self, image: str, username: Optional[str] = None, password: Optional[str] = None) -> "TemplateBase":
-        """Starts from any public Linux image that has a shell."""
+        """Starts from any Linux image that has a shell: a public one, or a private one whose registry login you saved."""
         if username or password:
-            raise InvalidArgumentException("Images behind a login aren't supported here: templates start from public images")
+            raise InvalidArgumentException(_LOGIN_FIRST)
         if not image or re.search(r"\s", image):
             raise InvalidArgumentException("image must be an image's name, such as node:24")
         ours = _OURS.get(re.sub(r":latest$", "", image)) if image.startswith("e2bdev/") else None
@@ -422,7 +427,7 @@ class TemplateBase:
         return self._image(f"quietrobot/{_OURS.get(template, template.replace('quietrobot/', '', 1))}")
 
     def from_aws_registry(self, *args: Any, **kwargs: Any) -> "TemplateBase":
-        raise InvalidArgumentException("Images behind a login aren't supported here: templates start from public images")
+        raise InvalidArgumentException(_LOGIN_FIRST)
 
     from_gcp_registry = from_aws_registry
 

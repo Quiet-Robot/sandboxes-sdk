@@ -7,6 +7,10 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+- New: templates from private images. Save a login with `registries.add({ address, username, password })` (in Python
+  `add_registry()`) or `qr registries add`, then name the image in a Dockerfile, or pass `image` to `createTemplate()` or
+  `qr build NAME --image` to use it as it is. It works with GitHub, Docker Hub, GitLab, Google and Amazon ECR, and any registry
+  that takes a username and a password over HTTPS. The password never enters the build.
 - New: disk snapshots. `sbx.snapshot("tools", { disk: true })`, `qr snapshot ID --disk` or `disk` on the MCP tool `snapshot_sandbox`
   saves a sandbox's whole disk (system packages, `/opt` and every folder), without its memory. `create({ snapshotId })` starts new
   sandboxes from it, at any size; leave out `template` and `region`. It is kept until you delete it, at most 20 per organization.

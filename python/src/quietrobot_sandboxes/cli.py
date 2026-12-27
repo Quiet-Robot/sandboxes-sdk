@@ -89,7 +89,7 @@ def parser() -> argparse.ArgumentParser:
     _cli_account.add_account_parsers(sub, common)
     _cli_sandboxes.add_lifecycle_and_snapshot_parsers(add)
     _cli_workspace.add_editor_and_file_parsers(add)
-    _cli_org.add_org_and_template_parsers(add)
+    _cli_org.add_org_and_template_parsers(add, common)
     _cli_sandboxes.add_undo_parser(add)
     _cli_org.add_docs_parser(add)
     _cli_sandboxes.add_spend_cap_parser(add)

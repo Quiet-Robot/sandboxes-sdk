@@ -91,9 +91,9 @@ export const INTENTS: Intent[] = [
   {
     id: "custom-template",
     title: "Start sandboxes from your own image",
-    words: ["custom image", "custom template", "dockerfile", "own image", "own template", "preinstalled", "build a template", "base image"],
+    words: ["custom image", "custom template", "dockerfile", "own image", "own template", "preinstalled", "build a template", "base image", "private image", "private registry", "registry login"],
     tools: ["build_template", "check_template", "snapshot_sandbox", "create_sandbox"],
-    steps: ["Quickest: install what you need in a sandbox, snapshot_sandbox, then create_sandbox with that snapshotId. That keeps the home folder; with disk true it keeps the whole disk, system packages included, once disk snapshots are on for your organization.", "From a Dockerfile: build_template takes its text, check_template says when it is ready, then create_sandbox takes its name as template.", "When the Dockerfile copies files from a folder: qr template-build NAME Dockerfile --files FOLDER on the command line."],
+    steps: ["Quickest: install what you need in a sandbox, snapshot_sandbox, then create_sandbox with that snapshotId. That keeps the home folder; with disk true it keeps the whole disk, system packages included, once disk snapshots are on for your organization.", "From a Dockerfile: build_template takes its text, check_template says when it is ready, then create_sandbox takes its name as template.", "A private image: a person saves the registry's login once, on the dashboard (Templates, Registry logins) or with qr registries add ADDRESS --username NAME. Then build_template can name the image.", "When the Dockerfile copies files from a folder: qr template-build NAME Dockerfile --files FOLDER on the command line."],
     example: { tool: "create_sandbox", arguments: { snapshotId: "snp_..." } },
     docs: [D("sandboxes/templates"), D("sandboxes/snapshots")],
   },

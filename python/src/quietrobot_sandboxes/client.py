@@ -1681,7 +1681,7 @@ class Sandboxes:
     def create_template(
         self,
         name: str,
-        dockerfile: str,
+        dockerfile: Optional[str] = None,
         description: Optional[str] = None,
         warm_pool: Optional[int] = None,
         wait: bool = True,
@@ -1691,9 +1691,12 @@ class Sandboxes:
         start: Optional[Json] = None,
         cpus: Optional[int] = None,
         memory_mb: Optional[int] = None,
+        image: Optional[str] = None,
     ) -> Json:
         """Builds your own template from a Dockerfile that starts FROM one of ours
-        (quietrobot/base, quietrobot/browser, ...) or any public Linux image (node:24).
+        (quietrobot/base, quietrobot/browser, ...) or any public Linux image (node:24),
+        or a private image a saved login covers (add_registry). image alone, without a
+        dockerfile, makes a template of that image as it is.
         files is the folder COPY and ADD take from (see send_template_files). start is what
         every new sandbox runs: {"cmd": "npm start", "cwd": "/app", "port": 3000}; a create
         waits until something listens on port, or readyCmd exits 0. cpus and memory_mb are the
@@ -1701,7 +1704,7 @@ class Sandboxes:
         waits until the build is ready, or raises with the build's error. on_log gets the
         build's output as it comes while it waits."""
         body = {
-            "name": name, "dockerfile": dockerfile, "description": description, "warmPool": warm_pool,
+            "name": name, "dockerfile": dockerfile, "image": image, "description": description, "warmPool": warm_pool,
             "files": self.send_template_files(files) if files else None, "start": start, "cpus": cpus, "memoryMb": memory_mb,
         }  # fmt: skip
         t = self.request("POST", "/templates", body)
@@ -1722,10 +1725,13 @@ class Sandboxes:
         dockerfile: Optional[str] = None,
         files: Optional[Union[str, bytes, "os.PathLike[str]", bool]] = None,
         start: Optional[Union[Json, bool]] = None,
+        image: Optional[str] = None,
     ) -> Json:
         """Builds a template again. What you leave out (dockerfile, files, start) is the last build's;
-        False for files or start means none. Returns the build."""
+        False for files or start means none. image takes the place of a dockerfile. Returns the build."""
         body: Json = {} if dockerfile is None else {"dockerfile": dockerfile}
+        if image is not None:
+            body["image"] = image
         if files is not None:
             body["files"] = self.send_template_files(files) if not isinstance(files, bool) else None
         if start is not None:
@@ -1740,6 +1746,21 @@ class Sandboxes:
 
     def delete_template(self, id_or_name: str) -> Json:
         return self.request("DELETE", f"/templates/{_q(id_or_name)}")
+
+    def registries(self) -> List[Json]:
+        """Saved logins to private registries: address, username and last use. Passwords never come back."""
+        return self.request("GET", "/registries")["registries"]
+
+    def add_registry(self, address: str, username: str, password: str) -> Json:
+        """Saves a login to a private registry, once the registry has accepted it, so templates can start
+        from its images. address is a registry (ghcr.io) or part of one (ghcr.io/acme); the longest match
+        is used. For Amazon ECR, username is an access key id and password its secret key. An API key only
+        adds logins: an owner or admin replaces and deletes them on the dashboard."""
+        return self.request("POST", "/registries", {"address": address, "username": username, "password": password})
+
+    def delete_registry(self, registry_id: str) -> Json:
+        """Deletes a login. Owners and admins only: an API key can't."""
+        return self.request("DELETE", f"/registries/{_q(registry_id)}")
 
     def template_build(self, build_id: str) -> Json:
         """A build and the end of its log."""

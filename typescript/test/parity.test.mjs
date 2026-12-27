@@ -147,3 +147,19 @@ test("the audit log by time, and whole", async () => {
     "/audit/export?sandboxId=my+box&to=2027-01-16T00%3A00%3A00Z",
   ]);
 });
+
+test("registry logins, and a template of an image as it is", async () => {
+  const { calls, client } = fake();
+  await client.registries.add({ address: "ghcr.io/acme", username: "me", password: "p" });
+  await client.registries.list();
+  await client.registries.delete("rgl_1");
+  await client.createTemplate({ name: "app", image: "ghcr.io/acme/app:1", wait: false });
+  await client.rebuildTemplate("app", { image: "ghcr.io/acme/app:2" });
+  assert.deepEqual(calls.map((c) => [c.method, c.path, c.body]), [
+    ["POST", "/registries", { address: "ghcr.io/acme", username: "me", password: "p" }],
+    ["GET", "/registries", undefined],
+    ["DELETE", "/registries/rgl_1", undefined],
+    ["POST", "/templates", { name: "app", image: "ghcr.io/acme/app:1" }],
+    ["POST", "/templates/app/builds", { image: "ghcr.io/acme/app:2" }],
+  ]);
+});

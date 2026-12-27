@@ -5,10 +5,14 @@ goes to the API route the OpenAPI spec names, with only the fields given.
     pip install -e python pytest && pytest python/tests
 """
 
+import io
 from datetime import datetime, timezone
 from typing import Any, List, Tuple
 
+import pytest
+
 from quietrobot_sandboxes import Sandboxes
+from quietrobot_sandboxes.cli import main
 from quietrobot_sandboxes.client import Sandbox
 
 
@@ -395,3 +399,39 @@ def test_logs() -> None:
         "/traces/my%20box",
         "/traces/run_1?before=2027-01-15T09%3A00%3A00.000Z",
     ]
+
+
+def test_registry_logins_and_a_template_of_an_image() -> None:
+    qr, calls = client()
+    send = qr.request
+    qr.request = lambda *a, **kw: {**send(*a, **kw), "registries": [{"id": "rgl_1"}]}  # type: ignore[method-assign]
+    qr.add_registry("ghcr.io/acme", "me", "p")
+    assert qr.registries() == [{"id": "rgl_1"}]
+    qr.delete_registry("rgl_1")
+    qr.create_template("app", image="ghcr.io/acme/app:1", wait=False)
+    qr.rebuild_template("app", image="ghcr.io/acme/app:2")
+    assert calls == [
+        ("POST", "/registries", {"address": "ghcr.io/acme", "username": "me", "password": "p"}),
+        ("GET", "/registries", {}),
+        ("DELETE", "/registries/rgl_1", {}),
+        ("POST", "/templates", {"name": "app", "image": "ghcr.io/acme/app:1"}),
+        ("POST", "/templates/app/builds", {"image": "ghcr.io/acme/app:2"}),
+    ]
+
+
+def test_cli_registries_reads_the_password_from_stdin(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    sent: List[Any] = []
+
+    def request(_: Any, method: str, path: str, body: Any = None, **__: Any) -> Any:
+        sent.append((method, path, body))
+        return {"address": "ghcr.io/acme"} if method == "POST" else {"registries": []}
+
+    monkeypatch.setattr(Sandboxes, "request", request)
+    monkeypatch.setattr("sys.stdin", io.StringIO("s3cret\n"))
+    assert main(["registries", "add", "ghcr.io/acme", "--username", "me", "--stdin", "--api-key", "qr_live_x"]) == 0
+    assert sent == [("POST", "/registries", {"address": "ghcr.io/acme", "username": "me", "password": "s3cret"})]
+    assert main(["registries", "--api-key", "qr_live_x"]) == 0
+    out = capsys.readouterr().out
+    assert "ghcr.io/acme saved" in out and "no registry logins yet" in out and "s3cret" not in out
+    with pytest.raises(SystemExit):
+        main(["build", "app", "--api-key", "qr_live_x"])
