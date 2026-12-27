@@ -143,7 +143,7 @@ def _dispatch_command(a: argparse.Namespace) -> int:
 
 def main(argv: Optional[List[str]] = None) -> int:
     a = parser().parse_args(argv)
-    if a.command == "exec":
+    if a.command in ("exec", "shell", "terminal", "ssh"):
         read_options_after_id(a, _common_options())
     if _is_graph_run_invocation(a):
         a = _reparse_graph_run(a)

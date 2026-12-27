@@ -790,7 +790,10 @@ class AsyncSandbox(_Twin):
 
         sudo="auto": what the command starts may use sudo although the command itself doesn't say so, such as an
         install script that calls sudo. When an approval rule would hold `sudo <command>`, it runs without root
-        instead of waiting."""
+        instead of waiting.
+        sudo="keep": the same, and what the command leaves running goes on using sudo after it ends, also in a session
+        of its own, until that program ends or the sandbox stops. For a coding agent, a terminal server or a setup
+        script."""
         return _wrap(await _threads.run(self._sync.exec, cmd, cwd=cwd, env=env, timeout_ms=timeout_ms, stdin=stdin, on_stdout=_threads.callback(on_stdout), on_stderr=_threads.callback(on_stderr), wait_for_approval=wait_for_approval, approval_timeout=approval_timeout, on_pending=_threads.callback(on_pending), idempotency_key=idempotency_key, sudo=sudo))
 
     async def preview_command(self, cmd: str, *, cwd: Optional[str]=None, env: Optional[Dict[str, str]]=None, timeout_ms: Optional[int]=None, stdin: Optional[str]=None, wait: float=180) -> Json:

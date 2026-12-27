@@ -2455,6 +2455,9 @@ class Sandbox:
         sudo="auto": what the command starts may use sudo although the command itself doesn't say so, such as an
         install script that calls sudo. When an approval rule would hold `sudo <command>`, it runs without root
         instead of waiting.
+        sudo="keep": the same, and what the command leaves running goes on using sudo after it ends, also in a session
+        of its own, until that program ends or the sandbox stops. For a coding agent, a terminal server or a setup
+        script.
         """
         approval = dict(wait_for_approval=wait_for_approval, approval_timeout=approval_timeout, on_pending=on_pending)
         if on_stdout or on_stderr or (timeout_ms or 0) > 300_000:

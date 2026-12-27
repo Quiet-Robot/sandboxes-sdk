@@ -1279,8 +1279,10 @@ export interface ExecOptions extends ApprovalOptions {
   /**
    * "auto": what the command starts may use sudo although the command itself doesn't say so, such as an install script
    * that calls sudo. When an approval rule would hold `sudo <command>`, it runs without root instead of waiting.
+   * "keep": the same, and what the command leaves running goes on using sudo after it ends, also in a session of its
+   * own, until that program ends or the sandbox stops. For a coding agent, a terminal server or a setup script.
    */
-  sudo?: "auto";
+  sudo?: "auto" | "keep";
 }
 
 export interface PreviewCommandOptions {
@@ -1303,7 +1305,7 @@ export interface SpawnOptions extends ApprovalOptions {
   /** Keep stdin open for sendStdin(). An API key's interactive command needs approval when the organization has any approval rule. */
   interactive?: boolean;
   /** See ExecOptions.sudo. */
-  sudo?: "auto";
+  sudo?: "auto" | "keep";
 }
 
 export interface TerminalOptions extends ApprovalOptions {
@@ -1314,7 +1316,7 @@ export interface TerminalOptions extends ApprovalOptions {
   cwd?: string;
   env?: Record<string, string>;
   /** See ExecOptions.sudo: here, for what is typed into the terminal. */
-  sudo?: "auto";
+  sudo?: "auto" | "keep";
 }
 
 // -- loops and graphs ---------------------------------------------------------

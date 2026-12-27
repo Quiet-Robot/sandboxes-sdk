@@ -393,7 +393,7 @@ function registerRunCommandTool(ctx: McpToolContext) {
         cwd: z.string().optional(),
         timeoutSeconds: z.number().int().min(1).max(3600).optional().describe("Default 60; over 300 streams the output"),
         background: z.boolean().optional().describe("Start it and return at once with an executionId"),
-        sudo: z.enum(["auto"]).optional().describe("\"auto\" lets what the command starts use sudo although the command itself doesn't say so, such as an install script that calls it. Runs without root when an approval rule would hold sudo"),
+        sudo: z.enum(["auto", "keep"]).optional().describe("\"auto\" lets what the command starts use sudo although the command itself doesn't say so, such as an install script that calls it. Runs without root when an approval rule would hold sudo. \"keep\" also lets what the command leaves running, such as a server or an agent, go on using sudo after it ends"),
         stdin: z.string().optional().describe("Text sent to the command's stdin"),
         idempotencyKey: z.string().max(255).optional().describe("A key you make up so a retry after a timeout returns the first answer instead of running the command again (not for background commands). Kept 24 hours"),
       },

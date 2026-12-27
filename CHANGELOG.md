@@ -44,6 +44,9 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 - New: alerts in a Slack channel, on Pro and up: `updateSettings({ slack: { url } })` with a Slack incoming webhook,
   `qr alerts --slack on`, or `slack` in the MCP tool `alert_settings`. `events` picks what goes there: `problem`, `paused`,
   `answer` and `finished`.
+- New: `sudo: "keep"` on commands and terminals. Like `"auto"`, and what the command leaves running goes on using `sudo` after it ends,
+  also in a session of its own, until the sandbox stops: for a coding agent, a terminal server or a setup script. In the CLI:
+  `qr exec --sudo-keep` and `qr shell --sudo-keep`. Your approval rules on `sudo` still decide.
 - New: a Playground run's timeline (`trace()`, `qr trace`, the MCP tool `get_trace`) has its AI calls with their model, tokens and
   cost, its tool calls, and the time it waited for a person or to try again. `run` adds how long it worked and waited, and what it cost.
   A long timeline comes in parts: pass its `next` back as `before` (`qr trace --before`) for what came earlier.

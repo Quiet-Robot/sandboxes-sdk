@@ -65,7 +65,7 @@ def _format_exec_exit(a: argparse.Namespace, e: dict) -> int:
 def _run(sbx: Sandbox, cmd: str, a: argparse.Namespace, pending=_pending) -> int:
     """Runs cmd, streaming its output unless --json. Returns its exit code."""
     stdin = _read_optional_stdin(a)
-    sudo = "auto" if getattr(a, "sudo", False) else None
+    sudo = "keep" if getattr(a, "sudo_keep", False) else "auto" if getattr(a, "sudo", False) else None
     if getattr(a, "background", False):
         p = sbx.spawn(cmd, cwd=a.cwd, env=_kv(a.env, "--env"), timeout_ms=a.timeout_ms, stdin=stdin, on_pending=pending, sudo=sudo)
         _print(a, p.execution, p.id)
@@ -183,7 +183,8 @@ def cmd_shell(qr: Sandboxes, a: argparse.Namespace) -> int:
     """An interactive terminal: raw keyboard in, screen out, resized with the window."""
     sbx = qr.get(a.id)
     cols, rows = os.get_terminal_size() if sys.stdout.isatty() else (100, 30)
-    t = sbx.terminal(cols=cols, rows=rows, cmd=_command(a.cmd) if a.cmd else None, on_pending=_pending)
+    cmd = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd
+    t = sbx.terminal(cols=cols, rows=rows, cmd=_command(cmd) if cmd else None, on_pending=_pending, sudo="keep" if a.sudo_keep else None)
     if t.execution["status"] != "running":
         print(f"qr: terminal {t.execution['status']}", file=sys.stderr)
         return 1
@@ -509,6 +510,9 @@ def cmd_run(qr: Sandboxes, a: argparse.Namespace) -> int:
     return code
 
 
+SUDO_KEEP_HELP = "like --sudo, and what the command leaves running goes on using sudo after it ends, until the sandbox stops"
+
+
 def _exec_options(e: argparse.ArgumentParser) -> None:
     e.add_argument("--cwd")
     e.add_argument("--env", action="append", metavar="KEY=VALUE")
@@ -518,15 +522,21 @@ def _exec_options(e: argparse.ArgumentParser) -> None:
     e.add_argument("--preview", action="store_true", help="don't run it: try it on a copy of the sandbox, show what it would change, and leave it waiting for a person (Pro)")
     e.add_argument("--background", action="store_true", help="start it and print its execution id; read it with qr logs")
     e.add_argument("--sudo", action="store_true", help="let what the command starts use sudo, such as an install script that calls it (runs without root when an approval rule would hold sudo)")
+    e.add_argument("--sudo-keep", action="store_true", help=SUDO_KEEP_HELP)
+
+
+def _shell_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--sudo-keep", action="store_true", help="let what is typed use sudo, and what is left running keep it, unless an approval rule would hold sudo")
 
 
 def read_options_after_id(a: argparse.Namespace, common: argparse.ArgumentParser) -> None:
-    """`qr exec ID --no-wait -- cmd`: argparse leaves everything after the id in a.cmd, so qr's
-    own options there are read into `a` here. A command never starts with a dash."""
+    """`qr exec ID --no-wait -- cmd`, `qr shell ID --sudo-keep`: argparse leaves everything after the id in a.cmd,
+    so qr's own options there are read into `a` here. A command never starts with a dash."""
     if not a.cmd or a.cmd[0] == "--" or not a.cmd[0].startswith("-"):
         return
-    p = argparse.ArgumentParser(prog="qr exec ID", parents=[common], allow_abbrev=False)
-    _exec_options(p)
+    shell = a.fn is cmd_shell
+    p = argparse.ArgumentParser(prog="qr shell ID" if shell else "qr exec ID", parents=[common], allow_abbrev=False)
+    (_shell_options if shell else _exec_options)(p)
     p.add_argument("cmd", nargs=argparse.REMAINDER)
     p.parse_args(a.cmd, namespace=a)
 
@@ -556,6 +566,7 @@ def add_exec_and_run_parsers(add: Any, cmd_run_fn: Any) -> None:
 
 def add_interactive_and_port_parsers(add: Any, common: argparse.ArgumentParser) -> None:
     sh = add("shell", cmd_shell, "open an interactive terminal in a sandbox", ["terminal", "ssh"])
+    _shell_options(sh)
     sh.add_argument("id")
     sh.add_argument("cmd", nargs=argparse.REMAINDER, help="a program to run instead of a login shell")
 
