@@ -19,6 +19,8 @@ const json = (p) => {
   }
 };
 
+// Names a skill must never carry. In pieces, so this public file does not spell them out itself.
+const HOSTING_VENDOR = new RegExp(`\\b(${["fl" + "y\\.io", "supa" + "base"].join("|")})\\b`, "i");
 const NAME = "quietrobot-sandboxes";
 const URL_ = "https://api.quietrobot.ai/mcp";
 
@@ -81,7 +83,7 @@ for (const dir of skills) {
   if (name !== dir) fail(`plugin/skills/${dir}/SKILL.md: name "${name}" must match its folder`);
   if (!name || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name) || name.length > 64) fail(`plugin/skills/${dir}/SKILL.md: name "${name}" isn't lowercase letters, digits and single hyphens (max 64)`);
   if (!description || description.length > 1024) fail(`plugin/skills/${dir}/SKILL.md: description must be 1 to 1024 characters`);
-  if (/\b(fly\.io|supabase)\b/i.test(text)) fail(`plugin/skills/${dir}/SKILL.md: names a hosting vendor`);
+  if (HOSTING_VENDOR.test(text)) fail(`plugin/skills/${dir}/SKILL.md: names a hosting vendor`);
 }
 
 if (errors.length) {

@@ -110,7 +110,7 @@ def _write(stream: Any) -> Callable[[str], None]:
 def _browser(a: argparse.Namespace) -> Optional[dict]:
     """--chrome or --light and --timezone/--locale/--screen/--proxy/--signed, as the create option browser.
     Left out, browser-agent starts as Chrome and browser light (the server decides)."""
-    b = {k: v for k, v in (("timezone", a.browser_timezone), ("locale", a.browser_locale), ("screen", a.browser_screen), ("proxy", a.browser_proxy), ("signed", a.browser_signed or None), ("residential", a.browser_residential)) if v}
+    b = {k: v for k, v in (("timezone", a.browser_timezone), ("locale", a.browser_locale), ("screen", a.browser_screen), ("proxy", a.browser_proxy), ("signed", a.browser_signed or None)) if v}
     if getattr(a, "browser_no_raw_cdp", False):
         b["rawCdp"] = False
     if getattr(a, "light", False):
@@ -269,7 +269,6 @@ def create_args(c: argparse.ArgumentParser) -> None:
     c.add_argument("--locale", dest="browser_locale", metavar="LANG", help="with --chrome: a language, like de-DE")
     c.add_argument("--screen", dest="browser_screen", metavar="WxH", help="with --chrome: a screen size, like 1920x1080")
     c.add_argument("--proxy", dest="browser_proxy", metavar="NAME", help="send the browser's traffic through one of your browser proxies (see qr proxies)")
-    c.add_argument("--residential", dest="browser_residential", metavar="COUNTRY", help=argparse.SUPPRESS)
     c.add_argument("--no-raw-cdp", dest="browser_no_raw_cdp", action="store_true", help="close the browser's DevTools port, so it is driven only with qr browser-look and browser-act. Raw DevTools access (Playwright, Puppeteer, browser-use) can reveal passwords, secrets and card details on the page")
     c.add_argument("--signed", dest="browser_signed", action="store_true", help="sign the browser's https requests with Quiet Robot's agent identity, so sites that check can tell it's a known agent")
     c.add_argument(
