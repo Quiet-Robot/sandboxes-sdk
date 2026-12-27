@@ -5,18 +5,13 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 **Changed** and **Removed** say what may need a change in your code. Names are TypeScript's; Python uses the same names in
 `snake_case`. How to use each feature is in the [docs](https://quietrobot.ai/docs/sandboxes).
 
-## Unreleased
+## 0.12.0
 
-- New: `sandbox.openT3Code()` opens T3 Code, with Claude Code and Codex, in a `coding-agent` sandbox and returns a private link that
-  is already paired. The pairing works once, within an hour. Treat the link as a secret. In the CLI `qr t3`, and the MCP tool `open_t3_code`.
 - New: a private network between your sandboxes. Start them with the same `privateNetwork: { name: "shop", host: "db", ports: [5432] }`
-  and they connect to each other by name, at `db.internal:5432`, with nothing open to the internet. `setPrivateNetwork()` changes it,
-  `privateNetworks()` lists yours. In the CLI: `qr create --private-network`, `qr private-network` and `qr private-networks`. The MCP
-  tool `create_sandbox` takes `privateNetwork`.
-- New: a fixed outbound address. `egress: { fixedAddress: true }` at a sandbox's start, or in `setEgress` (`set_egress(fixed_address=True)`
-  in Python), sends its connections out from the one address your organization has, so a database or an API that lets in only known
-  addresses can let them in. `fixedAddress()` says which it is. Also `qr create --fixed-address` and `fixedAddress` in the MCP tool `create_sandbox`.
-  Not open yet: until your organization has an address, a call is refused.
+  and they connect to each other by name, at `db.internal:5432`. Also `setPrivateNetwork()`, `privateNetworks()`, `qr private-network`,
+  and `privateNetwork` in the MCP tool `create_sandbox`.
+- New: `sandbox.openT3Code()`, `qr t3` and the MCP tool `open_t3_code` open T3 Code, with Claude Code and Codex, in a `coding-agent`
+  sandbox. The link pairs once, within an hour. Treat it as a secret.
 
 ## 0.11.0
 
