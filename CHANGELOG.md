@@ -7,13 +7,17 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+## 0.11.0
+
 - New: SSH into a sandbox, with `scp`, `sftp`, `rsync`, port forwarding and editors that connect over SSH: `sandbox.ssh.create()`,
-  `list()` and `revoke()`, and `qr ssh-access`. Needs a card on file, and a sandbox started after this release.
+  `list()` and `revoke()`, and `qr ssh-access`. Needs a card on file, and a sandbox started after this release. Not open yet:
+  until it is, a call answers `not_available`.
 - **Changed:** `qr ssh` runs your own `ssh`, so its options work (`qr ssh sbx_123 -L 3000:localhost:3000`). It was another name
   for `qr shell`, which it still opens where SSH isn't available.
 - New: open a shared port on your own domain: `domains.add("demo.example.com", { sandboxId, port })`, then `verify()` once its DNS
   record is set. `domains.point()` moves it to another sandbox at once, with no DNS change. In Python `add_domain()`,
   `verify_domain()` and `point_domain()`; in the CLI `qr domains`; the MCP tools `list_domains` and `connect_domain`.
+  Not open yet: until it is, a call is refused.
 - New: templates from private images. Save a login with `registries.add({ address, username, password })` (in Python
   `add_registry()`) or `qr registries add`, then name the image in a Dockerfile, or pass `image` to `createTemplate()` or
   `qr build NAME --image` to use it as it is. It works with GitHub, Docker Hub, GitLab, Google and Amazon ECR, and any registry
@@ -42,9 +46,9 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
   a copy of the sandbox, says which files it created, changed and deleted there, and leaves the command waiting. `previewExecution()`
   does it for one that already waits. In Python `preview_command()` and `preview_execution()`, `qr exec ID --preview -- CMD`,
   `qr approvals preview`, and the MCP tool `preview_command`.
-- New: what an agent did inside a command shows on the timeline, on Pro and up: turn on **Traces from your agents** on the
-  dashboard's OpenTelemetry page, and Claude Code and any program that uses OpenTelemetry in a new sandbox send their AI calls, tool
-  calls and other spans. `trace()`, `qr trace` and `get_trace` have them, with `kind: "span"` for the rest and `attributes`.
+- New: `trace()`, `qr trace` and `get_trace` can carry what an agent did inside a command, from Claude Code and any program that uses
+  OpenTelemetry: its AI calls, its tool calls, and `kind: "span"` with `attributes` for the rest. Still being tested, so don't build
+  on it yet: we'll add it to the docs when it's ready.
 - New: alerts in a Slack channel, on Pro and up: `updateSettings({ slack: { url } })` with a Slack incoming webhook,
   `qr alerts --slack on`, or `slack` in the MCP tool `alert_settings`. `events` picks what goes there: `problem`, `paused`,
   `answer` and `finished`.
