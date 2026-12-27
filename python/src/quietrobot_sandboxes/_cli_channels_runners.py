@@ -240,7 +240,7 @@ def _runners_app(gr: Any, a: argparse.Namespace) -> int:
         _print(a, r, "The GitHub App isn't offered yet. Connect with a token on the dashboard's GitHub runners page.")
         return 0
     inst = ", ".join(i["account"] for i in r.get("installations", [])) or "none yet"
-    _print(a, r, f"Install the GitHub App (opens GitHub in your browser): {r['installUrl']}\nConnected: {inst}")
+    _print(a, r, f"Connect GitHub (open this in your browser): {r['installUrl']}\nConnected: {inst}")
     return 0
 
 
