@@ -538,12 +538,12 @@ def preview_text(p: Optional[Dict[str, Any]]) -> str:
     if not p:
         return "The preview hasn't started yet."
     if p["status"] != "ready":
-        return p.get("error") or "The preview is still running."
+        return _visible(p.get("error") or "The preview is still running.")
     r = p["report"]
-    lines = [f"{'UNCLEAR: ' if p['verdict'] == 'unclear' else ''}{p['headline']}"]
+    lines = [f"{'UNCLEAR: ' if p['verdict'] == 'unclear' else ''}{_visible(p['headline'])}"]
     if p.get("outOfDate"):
         lines.append("  Something ran in the sandbox since. Preview it again before you decide.")
-    lines += [f"  ? {x}" for x in r["unclear"]] + [f"  ! {x}" for x in r["notes"]]
+    lines += [f"  ? {_visible(x)}" for x in r["unclear"]] + [f"  ! {_visible(x)}" for x in r["notes"]]
     mark = {"created": "+", "modified": "~", "deleted": "-"}
     for i in r["files"]["items"][:40]:
         counts = f"  +{i['linesAdded']} -{i['linesRemoved']}" if "linesAdded" in i else f"  ({i['files']} files)" if i.get("files") else ""

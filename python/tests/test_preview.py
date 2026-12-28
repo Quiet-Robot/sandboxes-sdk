@@ -18,7 +18,7 @@ def _preview(status: str) -> dict:
         "verdict": "unclear",
         "headline": "Deletes 1 file and changes 1 file, and maybe more.",
         "outOfDate": True,
-        "report": {"unclear": ["It tried to reach the network."], "notes": ["It used root on the copy."], "files": {"items": items}},
+        "report": {"unclear": ["It tried to reach the network.", "No file \x1b]0;x\x07"], "notes": ["It used root on the copy.", "Changes .git/hooks/\x1b[1A"], "files": {"items": items}},
     }
     return {"preview": {"executionId": "exe_1", "status": status, "error": None, **(ready if status == "ready" else {})}}
 
@@ -63,5 +63,6 @@ def test_the_text_says_why_it_is_unclear_and_shows_odd_names_safely() -> None:
     assert "Preview it again before you decide" in text
     assert "? It tried to reach the network." in text
     assert "- /w/a" in text and "+1 -2" in text
-    assert "\x1b" not in text
+    assert "\x1b" not in text and "\x07" not in text
+    assert "! Changes .git/hooks/\\x1b[1A" in text
     assert preview_text(None) == "The preview hasn't started yet."

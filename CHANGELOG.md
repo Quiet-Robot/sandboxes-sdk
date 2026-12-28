@@ -5,6 +5,10 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 **Changed** and **Removed** say what may need a change in your code. Names are TypeScript's; Python uses the same names in
 `snake_case`. How to use each feature is in the [docs](https://quietrobot.ai/docs/sandboxes).
 
+## Unreleased
+
+- Fixed: `qr approvals preview` and `qr exec --preview` show control characters in a preview's notes as text, as they do in file names.
+
 ## 0.12.0
 
 - New: a private network between your sandboxes. Start them with the same `privateNetwork: { name: "shop", host: "db", ports: [5432] }`
