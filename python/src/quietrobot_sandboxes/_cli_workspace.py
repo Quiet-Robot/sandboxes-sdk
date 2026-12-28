@@ -527,8 +527,18 @@ def _print_code_output(r: dict) -> None:
         sys.stderr.write(r["error"]["traceback"] or r["error"]["value"])
 
 
+def _read_code(path: str) -> str:
+    if path == "-":
+        return sys.stdin.read()
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError as err:
+        raise ValueError(f"can't read {path}: {err.strerror}") from err
+
+
 def cmd_code(qr: Sandboxes, a: argparse.Namespace) -> int:
-    code = sys.stdin.read() if a.file == "-" else open(a.file).read()
+    code = _read_code(a.file)
     r = qr.get(a.id).run_code(code, context=a.context, on_pending=_pending)
     if a.json:
         r.pop("execution", None)

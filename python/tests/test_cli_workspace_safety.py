@@ -1,3 +1,4 @@
+import contextlib
 import io
 import os
 import tarfile
@@ -5,6 +6,7 @@ import tempfile
 import unittest
 
 from quietrobot_sandboxes._cli_workspace import _extract_tar, _tar_local_dir
+from quietrobot_sandboxes.cli import main
 from quietrobot_sandboxes.client import SandboxesError
 
 
@@ -86,6 +88,16 @@ class PackTests(unittest.TestCase):
             everything = _tar_local_dir(d, None, include_secrets=True)
             with tarfile.open(fileobj=io.BytesIO(everything), mode="r:gz") as tar:
                 self.assertIn(".env", tar.getnames())
+
+
+class CodeFileTests(unittest.TestCase):
+    def test_a_file_that_is_not_there_is_one_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "nope.py")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(main(["code", "sbx_1", path, "--api-key", "qr_test"]), 2)
+            self.assertEqual(err.getvalue().splitlines()[-1], f"qr: can't read {path}: No such file or directory")
 
 
 if __name__ == "__main__":

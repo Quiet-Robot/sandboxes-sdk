@@ -8,6 +8,7 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 ## Unreleased
 
 - Fixed: `qr approvals preview` and `qr exec --preview` show control characters in a preview's notes as text, as they do in file names.
+- Fixed: `qr code` with a file it can't read says so in one line, not a Python traceback.
 
 ## 0.12.0
 
