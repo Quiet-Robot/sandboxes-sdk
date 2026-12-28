@@ -42,7 +42,7 @@ const client = (c: QuietRobotConfig) => {
  * every provider alike) is left to `create.template`, which is also where a template you built goes.
  */
 const OURS: ReadonlySet<unknown> = new Set<OfficialTemplate | "docker">([
-  "base", "minimal", "code-interpreter", "browser", "desktop", "coding-agent", "postgres",
+  "base", "minimal", "code-interpreter", "browser", "desktop", "coding-agent", "t3-code", "postgres",
   "github-runner", "browser-agent", "ubuntu", "docker",
 ]);
 

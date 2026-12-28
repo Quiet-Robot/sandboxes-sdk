@@ -3077,7 +3077,7 @@ class Sandbox:
         return self._client.request("POST", f"/sandboxes/{_q(self.id)}/editor", body)
 
     def open_t3_code(self, execution_id: Optional[str] = None) -> Json:
-        """Opens T3 Code in a coding-agent sandbox: Claude Code and Codex in a browser tab.
+        """Opens T3 Code in a t3-code or coding-agent sandbox: Claude Code and Codex in a browser tab.
 
         Returns {"status": "ready", "url": ...}: a private link that signs a browser in and
         pairs it with T3 Code. The pairing works once, within an hour; call again for
@@ -3088,6 +3088,16 @@ class Sandbox:
         """
         body: Json = {"executionId": execution_id} if execution_id else {}
         return self._client.request("POST", f"/sandboxes/{_q(self.id)}/t3-code", body)
+
+    def open_screens(self, execution_id: Optional[str] = None) -> Json:
+        """Opens the page with every agent's screen, in a t3-code sandbox.
+
+        Returns {"status": "ready", "url": ...}: a private link that signs a browser in. From
+        the page a person can watch the agents' browsers and take one over, so give the link
+        only to people who may use the sandbox. Approvals work as for open_editor.
+        """
+        body: Json = {"executionId": execution_id} if execution_id else {}
+        return self._client.request("POST", f"/sandboxes/{_q(self.id)}/screens", body)
 
     def snapshot(self, name: Optional[str] = None, *, memory: Optional[bool] = None, disk: Optional[bool] = None) -> Json:
         """Saves a copy of the sandbox's home folder. Start new sandboxes from it with create(snapshot_id=...).

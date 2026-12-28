@@ -38,7 +38,7 @@ export type EgressMode = "deny" | "allowlist" | "open";
 
 /** Our templates. Any name you gave one of your own templates works too. */
 export type OfficialTemplate =
-  | "base" | "minimal" | "code-interpreter" | "browser" | "desktop" | "coding-agent"
+  | "base" | "minimal" | "code-interpreter" | "browser" | "desktop" | "coding-agent" | "t3-code"
   | "postgres" | "github-runner" | "github-runner-full"
   | "browser-agent" | "docker" | "ubuntu";
 
@@ -4480,7 +4480,7 @@ export class Sandbox {
   }
 
   /**
-   * Opens T3 Code in a coding-agent sandbox: Claude Code and Codex in a browser tab.
+   * Opens T3 Code in a t3-code or coding-agent sandbox: Claude Code and Codex in a browser tab.
    * Answers { status: "ready", url }: a private link that signs a browser in and pairs
    * it with T3 Code. The pairing works once, within an hour; call again for another. T3 Code
    * includes a terminal, so treat the link as a secret and give it only to people who may use the sandbox. Approvals work as for
@@ -4488,6 +4488,15 @@ export class Sandbox {
    */
   async openT3Code(opts: { executionId?: string } = {}): Promise<T3CodeLink> {
     return this.client.request<T3CodeLink>("POST", this.path("/t3-code"), opts);
+  }
+
+  /**
+   * Opens the page with every agent's screen, in a t3-code sandbox. Answers { status: "ready", url }: a
+   * private link that signs a browser in. From the page a person can watch the agents' browsers and take one over, so
+   * give the link only to people who may use the sandbox. Approvals work as for openEditor.
+   */
+  async openScreens(opts: { executionId?: string } = {}): Promise<EditorLink> {
+    return this.client.request<EditorLink>("POST", this.path("/screens"), opts);
   }
 
   /**

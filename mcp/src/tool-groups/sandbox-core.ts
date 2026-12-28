@@ -12,7 +12,7 @@ const createShape = {
     .max(255)
     .optional()
     .describe("A key you make up (a UUID is good) to make a retry safe: if the first call worked, the same key returns that answer instead of starting a second sandbox. Kept 24 hours. Use it when a call timed out and you are trying again"),
-  template: z.string().optional().describe("base (default), or one of ours: minimal, code-interpreter, browser, desktop, coding-agent, postgres, github-runner (Ubuntu 26.04), github-runner-full, browser-agent, docker (Docker Engine and Compose, already running), ubuntu (Ubuntu 24.04; the rest are Debian). coding-agent has Claude Code, Codex, T3 Code, git, GitHub CLI and a code editor. Or one of your own by name or id (see list_templates). go, mcp-toolbox, reverse-engineering, fullstack-js, rust, agent-frameworks and documents are archived: asking for one returns an error that names what to use instead"),
+  template: z.string().optional().describe("base (default), or one of ours: minimal, code-interpreter, browser, desktop, coding-agent, t3-code, postgres, github-runner (Ubuntu 26.04), github-runner-full, browser-agent, docker (Docker Engine and Compose, already running), ubuntu (Ubuntu 24.04; the rest are Debian). coding-agent has Claude Code, Codex, T3 Code, git, GitHub CLI and a code editor; t3-code is coding-agent plus a browser screen for each agent. Or one of your own by name or id (see list_templates). go, mcp-toolbox, reverse-engineering, fullstack-js, rust, agent-frameworks and documents are archived: asking for one returns an error that names what to use instead"),
   cpus: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8), z.literal(16)]).optional().describe("vCPUs; the plan sets the maximum"),
   memoryMb: z.number().int().optional().describe("Memory in MB, a multiple of 256 from 1024 (default 2048; less is raised to 1024)"),
   diskGb: z.union([z.literal(8), z.literal(16), z.literal(32)]).optional().describe("Disk in GB: 8 (default), 16 or 32. Ask for 16 or more for CI jobs, Docker images or big datasets (a CI runner has 14 GB free). Bigger disks can start a few seconds slower. Standard and performance only"),
@@ -609,11 +609,25 @@ function registerWorkspaceTools(ctx: McpToolContext) {
       title: "Open T3 Code",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       description:
-        "Opens T3 Code for a coding-agent sandbox in the browser: Claude Code and Codex in one tab, on the sandbox's files. Give the url to the person you work for. The link signs a browser in and pairs it. The pairing works once, within an hour; call again for another. T3 Code includes a terminal, so treat the link as a secret and give it only to that person. If the answer is pending_approval, a person must approve it first; then call again with executionId.",
+        "Opens T3 Code for a t3-code or coding-agent sandbox in the browser: Claude Code and Codex in one tab, on the sandbox's files. Give the url to the person you work for. The link signs a browser in and pairs it. The pairing works once, within an hour; call again for another. T3 Code includes a terminal, so treat the link as a secret and give it only to that person. If the answer is pending_approval, a person must approve it first; then call again with executionId.",
       inputSchema: { sandboxId: sid, executionId: z.string().optional().describe("The approved start's execution id, from an earlier pending_approval answer") },
     },
     async (a) => {
       return json(await (await sandbox(a.sandboxId)).openT3Code(a.executionId ? { executionId: a.executionId } : {}));
+    },
+  );
+
+  server.registerTool(
+    "open_screens",
+    {
+      title: "Open the agents' screens",
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+      description:
+        "Opens a page with every agent's screen in a t3-code sandbox: the browser each agent there works in, live. Give the url to the person you work for so they can watch, and take one over when an agent needs them, such as to sign in to a site. The link signs a browser in and lets them use those browsers, so give it only to that person. If the answer is pending_approval, a person must approve it first; then call again with executionId.",
+      inputSchema: { sandboxId: sid, executionId: z.string().optional().describe("The approved start's execution id, from an earlier pending_approval answer") },
+    },
+    async (a) => {
+      return json(await (await sandbox(a.sandboxId)).openScreens(a.executionId ? { executionId: a.executionId } : {}));
     },
   );
 

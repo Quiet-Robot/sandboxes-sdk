@@ -95,7 +95,7 @@ def _run(sbx: Sandbox, cmd: str, a: argparse.Namespace, pending=_pending) -> int
 
 
 def _print_app_link(a: argparse.Namespace, r: Any, command: str) -> int:
-    """Prints the link `qr editor` or `qr t3` got, or how to get it once someone approves."""
+    """Prints the link `qr editor`, `qr t3` or `qr screens` got, or how to get it once someone approves."""
     if r.get("status") == "ready":
         _print(a, r, r["url"])
         return 0
@@ -109,6 +109,10 @@ def cmd_editor(qr: Sandboxes, a: argparse.Namespace) -> int:
 
 def cmd_t3(qr: Sandboxes, a: argparse.Namespace) -> int:
     return _print_app_link(a, qr.get(a.id).open_t3_code(a.execution), "t3")
+
+
+def cmd_screens(qr: Sandboxes, a: argparse.Namespace) -> int:
+    return _print_app_link(a, qr.get(a.id).open_screens(a.execution), "screens")
 
 
 def cmd_cat(qr: Sandboxes, a: argparse.Namespace) -> int:
@@ -746,9 +750,13 @@ def add_editor_and_file_parsers(add: Any) -> None:
     ed.add_argument("id")
     ed.add_argument("--execution", help="the executionId from an approval, to get the link once it's approved")
 
-    t3 = add("t3", cmd_t3, "open T3 Code in a coding-agent sandbox and print its private link (the pairing works once, within an hour; treat the link as a secret)")
+    t3 = add("t3", cmd_t3, "open T3 Code in a t3-code or coding-agent sandbox and print its private link (the pairing works once, within an hour; treat the link as a secret)")
     t3.add_argument("id")
     t3.add_argument("--execution", help="the executionId from an approval, to get the link once it's approved")
+
+    screens = add("screens", cmd_screens, "open the page with every agent's screen in a t3-code sandbox and print its private link")
+    screens.add_argument("id")
+    screens.add_argument("--execution", help="the executionId from an approval, to get the link once it's approved")
 
     fl = add("file-link", cmd_file_link, "make a link that downloads or uploads one file with no key")
     fl.add_argument("id")
