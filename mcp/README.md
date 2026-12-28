@@ -93,6 +93,7 @@ and run the tests".
 | `share_file` | A link that downloads (or uploads) one file with no account, until it expires |
 | `open_t3_code` | Opens T3 Code (Claude Code and Codex in a browser tab) in a t3-code or coding-agent sandbox and returns a private link that is already paired. The pairing works once, within an hour. Treat the link as a secret. Approvals work as for `open_editor` |
 | `open_screens` | Opens a page with every agent's screen in a t3-code sandbox and returns a private link. A person can watch the agents' browsers and take one over. Approvals work as for `open_editor` |
+| `try_ways` / `check_try` / `finish_try` | Tries one task several ways: copies the project in a t3-code or coding-agent sandbox into 2 to 5 new sandboxes with an agent in each, shows what each one made (its site, its changes, its cost), then keeps one and deletes the copies |
 | `open_editor` | Opens the sandbox's code editor (files, terminals, Run, a live preview) and returns a private link, so the person you work for can watch and step in. Answers `pending_approval` first when commands need approval; call again with `executionId` once approved |
 | `expose_port` | Returns a preview URL for a web server in the sandbox, optionally one that stops working after `expiresIn` ("1h", "24h", "7d") or at `expiresAt` |
 | `snapshot_sandbox` / `rewind_sandbox` | Saves the sandbox's files (`disk: true`: its whole disk, system packages included, to start sandboxes of any size from; `disk_snapshots_unavailable` until that is on for your organization), or puts the files back as a snapshot had them |
@@ -142,7 +143,7 @@ and run the tests".
 | `run_link` / `open_run_preview` | A shareable result link for a run's files, or starts what a run built and shares its port for an hour |
 | `pin_run` | Keeps a run's step outputs past your plan's run history (or unpins it) |
 
-That's 54 tools. Every result carries `_meta["quietrobot/serverMs"]`, the time
+That's 57 tools. Every result carries `_meta["quietrobot/serverMs"]`, the time
 the server spent on the call, so you can tell it apart from time your client
 spends (approval prompts, the model thinking).
 

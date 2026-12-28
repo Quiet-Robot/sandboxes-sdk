@@ -433,6 +433,67 @@ class Agents:
         return self._c.request("POST", "/flows", {"name": name or a.get("name"), "graph": a.get("graph"), "guards": a.get("guards")})
 
 
+class Tries:
+    """Try it several ways: an agent tries one task in each of several copies of a project, and you keep the best.
+
+    t = qr.tries.start("sbx_123", "Redesign the home page", ["Bold and dark", "Light and quiet"])
+    t = qr.tries.wait(t["id"])           # each way has files, said, siteUrl and costUsd
+    qr.tries.keep(t["id"], way=2)        # into the project; the copies are deleted
+    """
+
+    def __init__(self, client: "Sandboxes"):
+        self._c = client
+
+    def start(
+        self,
+        sandbox_id: str,
+        task: str,
+        ways: Sequence[Union[str, Json]],
+        *,
+        folder: Optional[str] = None,
+        max_minutes: Optional[int] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> Json:
+        """Copies the project in a t3-code or coding-agent sandbox into a new sandbox for each way (2 to 5) and starts an agent in each.
+        A way is a direction, or {"direction", "agent": "claude-code" | "codex", "model"}. folder is needed only when the
+        sandbox has several projects. An agent is stopped after max_minutes (30). Answers once every agent has started."""
+        body = {"task": task, "ways": list(ways), "folder": folder, "maxMinutes": max_minutes}
+        return self._c.request("POST", f"/sandboxes/{_q(sandbox_id)}/tries", body, timeout=300, idempotency_key=idempotency_key)["try"]
+
+    def list(self, sandbox_id: str) -> List[Json]:
+        """A sandbox's tries, the newest first."""
+        return self._c.request("GET", f"/sandboxes/{_q(sandbox_id)}/tries")["tries"]
+
+    def get(self, try_id: str, diff: bool = False) -> Json:
+        """How each way is doing. diff=True adds the changes line by line."""
+        return self._c.request("GET", f"/tries/{_q(try_id)}{'?diff=true' if diff else ''}", timeout=300)["try"]
+
+    def wait(self, try_id: str, timeout: float = 4500, poll: float = 10) -> Json:
+        """Waits until no agent is working. One that waits for a person's approval doesn't hold it up."""
+        end = time.time() + timeout
+        while True:
+            t = self.get(try_id)
+            if t["status"] != "starting" and not any(w["status"] == "working" for w in t["ways"]):
+                return t
+            if time.time() > end:
+                raise SandboxesError(408, "try_timeout", f"Try {try_id} is still going")
+            time.sleep(poll)
+
+    def stop(self, try_id: str, way: Optional[int] = None) -> Json:
+        """Stops one way's agent, or all of them. What they changed so far stays to compare."""
+        return self._c.request("POST", f"/tries/{_q(try_id)}/stop", {"way": way}, timeout=300)["try"]
+
+    def keep(self, try_id: str, way: int, beside: bool = False) -> Json:
+        """Brings one way's changes into the project, after a snapshot of it, and deletes the copies: {"folder", "snapshotId",
+        "try"}. When the project has changed in the same places nothing is kept and it raises project_changed; beside=True
+        puts the way in a folder of its own next to the project instead."""
+        return self._c.request("POST", f"/tries/{_q(try_id)}/keep", {"way": way, "beside": beside or None}, timeout=300)
+
+    def close(self, try_id: str, keep_sandboxes: bool = False) -> Json:
+        """Ends it with nothing kept. The copies are deleted, or with keep_sandboxes=True left as sandboxes of their own."""
+        return self._c.request("DELETE", f"/tries/{_q(try_id)}{'?keepSandboxes=true' if keep_sandboxes else ''}", timeout=300)["try"]
+
+
 class Flows:
     """Flows: graphs saved from the playground's builder or sent here, with
     their guards, layout and versions. A flow is {"id", "name", "graph",
@@ -1080,6 +1141,8 @@ class Sandboxes:
         self.recipes = Recipes(self)
         #: Saved flows, their versions and runs.
         self.flows = Flows(self)
+        #: One project tried several ways: start, list, get, wait, stop, keep, close.
+        self.tries = Tries(self)
         #: Agents: your flows with an agent step, and the Library to copy from.
         self.agents = Agents(self)
         #: Runs of a graph: create, list, get, cancel, wait, report_step, finish.

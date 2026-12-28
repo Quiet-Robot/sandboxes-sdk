@@ -146,6 +146,16 @@ export const INTENTS: Intent[] = [
     docs: [D("sandboxes/commands-and-files"), D("sandboxes/code-editor")],
   },
   {
+    id: "several-ways",
+    title: "Try a project several ways and keep the best",
+    words: ["several ways", "variations", "alternatives", "options", "compare", "best of", "different designs", "side by side", "parallel agents", "try it", "a/b"],
+    tools: ["try_ways", "check_try", "finish_try"],
+    steps: ["try_ways copies the project into a new sandbox for each way and starts an agent in each. It needs a coding-agent sandbox and a model key saved in Secrets.", "check_try says how each is doing, with a link to its running site and what it changed.", "finish_try with action keep brings the chosen way into the project, after a snapshot, and deletes the copies."],
+    example: { tool: "try_ways", arguments: { sandboxId: "sbx_...", task: "Redesign the home page", ways: [{ direction: "Bold and dark" }, { direction: "Light and quiet" }] } },
+    cli: 'qr try start sbx_... "Redesign the home page" --way "Bold and dark" --way "Light and quiet"',
+    docs: [D("sandboxes/several-ways")],
+  },
+  {
     id: "network",
     title: "Control what a sandbox can reach on the internet",
     words: ["network", "internet", "firewall", "allowlist", "block domain", "outbound", "egress", "lock down", "offline", "restrict"],

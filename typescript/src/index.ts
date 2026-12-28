@@ -2738,6 +2738,142 @@ export interface AgUiEndpoint {
   headers: Record<string, string>;
 }
 
+/** One way to try the task: a direction, and who tries it. */
+export interface TryWayInput {
+  /** What makes this way different, such as "Bold and dark, with large type". Up to 1,000 characters. */
+  direction: string;
+  /** claude-code (the default) or codex. */
+  agent?: "claude-code" | "codex";
+  /** One of the agent's models. Left out: the agent's cheapest. */
+  model?: string;
+}
+
+export interface TryInput {
+  /** What every agent is asked to do. Up to 8,000 characters. */
+  task: string;
+  /** 2 to 5 ways, each a direction or a TryWayInput. */
+  ways: (string | TryWayInput)[];
+  /** The project's folder, inside the home folder. Needed only when the sandbox has several projects. */
+  folder?: string;
+  /** When an agent is stopped: 5 to 60, 30 when left out. */
+  maxMinutes?: number;
+  /** A key you make up so a retry after a timeout gets the first answer back instead of starting the copies twice. */
+  idempotencyKey?: string;
+}
+
+/** How one way is doing. */
+export interface TryWay {
+  way: number;
+  direction: string;
+  agent: string;
+  agentName: string;
+  model: string;
+  /** waiting: its command needs a person's approval first. */
+  status: "waiting" | "working" | "done" | "stopped" | "failed";
+  sandboxId: string | null;
+  executionId: string | null;
+  /** What it changed. added and removed are null for a file that isn't text. */
+  files: { path: string; added: number | null; removed: number | null }[];
+  /** Changed files beyond those listed. */
+  moreFiles: number;
+  /** The agent's last words. */
+  said: string;
+  /** The changes line by line, when asked for with { diff: true }. */
+  diff?: string;
+  diffCut?: boolean;
+  /** A private link to its running site, when it has one. */
+  siteUrl: string | null;
+  /** Whether its sandbox is running now. Opening the site wakes it. */
+  awake: boolean;
+  error: string | null;
+  /** Its sandbox time so far. What the agent's model costs is on your own key. */
+  costUsd: number;
+  startedAt: string;
+  finishedAt: string | null;
+  deleted: boolean;
+}
+
+/** One task, tried several ways, each in its own copy of the project. */
+export interface TryInfo {
+  id: string;
+  sandboxId: string;
+  folder: string;
+  task: string;
+  maxMinutes: number;
+  /** open: compare and decide. split: closed with its sandboxes left running on their own. */
+  status: "starting" | "open" | "keeping" | "kept" | "closed" | "split";
+  keptWay: number | null;
+  /** The project as it was before a way was kept. */
+  snapshotId: string | null;
+  /** Files that weren't copied, such as .env, because they may hold keys. */
+  leftOut: string[];
+  costUsd: number;
+  createdAt: string;
+  closedAt: string | null;
+  ways: TryWay[];
+}
+
+/** Where a kept way went, and the snapshot that undoes it. */
+export interface TryKept {
+  folder: string;
+  snapshotId: string | null;
+  try: TryInfo;
+}
+
+const tryGoing = (t: TryInfo) => t.status === "starting" || t.ways.some((w) => w.status === "working");
+
+/** Try it several ways: an agent tries one task in each of several copies of a project, and you keep the best. */
+export class Tries {
+  constructor(private readonly client: Sandboxes) {}
+
+  /** Copies the project and starts an agent on each way. Answers once every agent has started, which can take a minute. */
+  async start(sandboxId: string, input: TryInput): Promise<TryInfo> {
+    const { idempotencyKey, ...body } = input;
+    const r = await this.client.request<{ try: TryInfo }>("POST", `/sandboxes/${enc(sandboxId)}/tries`, body, false, undefined, idemHeader(idempotencyKey));
+    return r.try;
+  }
+
+  /** A sandbox's tries, the newest first. */
+  async list(sandboxId: string): Promise<TryInfo[]> {
+    return (await this.client.request<{ tries: TryInfo[] }>("GET", `/sandboxes/${enc(sandboxId)}/tries`)).tries;
+  }
+
+  /** How each way is doing. { diff: true } adds the changes line by line. */
+  async get(id: string, opts: { diff?: boolean } = {}): Promise<TryInfo> {
+    return (await this.client.request<{ try: TryInfo }>("GET", `/tries/${enc(id)}${opts.diff ? "?diff=true" : ""}`)).try;
+  }
+
+  /** Waits until no agent is working. One that waits for a person's approval doesn't hold it up. */
+  async wait(id: string, opts: { timeoutMs?: number; pollMs?: number } = {}): Promise<TryInfo> {
+    const until = Date.now() + (opts.timeoutMs ?? 75 * 60_000);
+    for (;;) {
+      const t = await this.get(id);
+      if (!tryGoing(t)) return t;
+      if (Date.now() > until) throw new SandboxesError(408, "try_timeout", `Try ${id} is still going`);
+      await sleep(opts.pollMs ?? 10_000);
+    }
+  }
+
+  /** Stops one way's agent, or all of them. What they changed so far stays to compare. */
+  async stop(id: string, way?: number): Promise<TryInfo> {
+    return (await this.client.request<{ try: TryInfo }>("POST", `/tries/${enc(id)}/stop`, { way })).try;
+  }
+
+  /**
+   * Brings one way's changes into the project, after a snapshot of it, and deletes the copies. When the project has
+   * changed in the same places nothing is kept and it throws `project_changed`; { beside: true } puts the way in a
+   * folder of its own next to the project instead.
+   */
+  async keep(id: string, way: number, opts: { beside?: boolean } = {}): Promise<TryKept> {
+    return this.client.request<TryKept>("POST", `/tries/${enc(id)}/keep`, { way, ...opts });
+  }
+
+  /** Ends it with nothing kept. The copies are deleted, or with { keepSandboxes: true } left as sandboxes of their own. */
+  async close(id: string, opts: { keepSandboxes?: boolean } = {}): Promise<TryInfo> {
+    return (await this.client.request<{ try: TryInfo }>("DELETE", `/tries/${enc(id)}${opts.keepSandboxes ? "?keepSandboxes=true" : ""}`)).try;
+  }
+}
+
 export class Sandboxes {
   private apiKey: string;
   private base: string;
@@ -2885,6 +3021,9 @@ export class Sandboxes {
   readonly approvals = {
     list: async (): Promise<Execution[]> => (await this.request<{ approvals: Execution[] }>("GET", "/approvals")).approvals,
   };
+
+  /** Try one project several ways, each in its own copy, and keep the best. */
+  readonly tries = new Tries(this);
 
   /** Messages between your sandboxes and your code. Inside a sandbox, use Channels.inSandbox() instead. */
   readonly channels: Channels & { delete(name: string): Promise<{ deleted: boolean }> } = Object.assign(

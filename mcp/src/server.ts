@@ -16,6 +16,7 @@ import { z } from "zod";
 import { type McpToolContext, failure, heartbeat, namesNewSandbox, noteStarted, timed } from "./tool-groups/shared.js";
 import { registerOrgAndRunnerTools } from "./tool-groups/org-and-runners.js";
 import { registerSandboxCoreTools } from "./tool-groups/sandbox-core.js";
+import { registerTryTools } from "./tool-groups/tries.js";
 import { registerLogTools } from "./tool-groups/logs.js";
 import { registerBrowserAndLifecycleTools } from "./tool-groups/browser-and-lifecycle.js";
 import { registerPlaygroundFlowTools } from "./tool-groups/playground-flows.js";
@@ -131,6 +132,7 @@ export function createServer(opts: ServerOptions = {}) {
 
   registerOrgAndRunnerTools(ctx);
   registerSandboxCoreTools(ctx);
+  registerTryTools(ctx);
   registerLogTools(ctx);
   registerBrowserAndLifecycleTools(ctx);
   registerPlaygroundFlowTools(ctx);

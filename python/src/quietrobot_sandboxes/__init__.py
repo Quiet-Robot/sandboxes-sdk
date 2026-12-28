@@ -20,6 +20,7 @@ from .client import (
     Sandboxes,
     SandboxesError,
     Terminal,
+    Tries,
     verify_webhook,
 )
 
@@ -44,6 +45,7 @@ __all__ = [
     "Ports",
     "Process",
     "Terminal",
+    "Tries",
     "SandboxesError",
     "CommandDeniedError",
     "verify_webhook",

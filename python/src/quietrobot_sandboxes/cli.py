@@ -9,6 +9,7 @@
     qr expose sbx_123 3000                # a preview URL for a web server
     qr link sbx_123 3000 --expires 1h     # a private link that stops working in an hour
     qr token create sbx_123 --allow terminal --origin https://app.example.com   # a terminal in your own web page
+    qr try start sbx_123 "Redesign the home page" --way "Bold and dark" --way "Light and quiet"   # keep the best
     qr run --upload . -- npm test         # start, upload, run, clean up
     qr graph simulate fix.json            # what a graph will cost before it runs
     qr run start fix.json --wait          # run a graph, print its steps as they happen
@@ -45,6 +46,7 @@ from . import (
     _cli_org,
     _cli_runs,
     _cli_sandboxes,
+    _cli_tries,
     _cli_workspace,
 )
 from ._cli_channels_runners import cmd_channels
@@ -90,6 +92,7 @@ def parser() -> argparse.ArgumentParser:
     _cli_account.add_account_parsers(sub, common)
     _cli_sandboxes.add_lifecycle_and_snapshot_parsers(add)
     _cli_workspace.add_editor_and_file_parsers(add)
+    _cli_tries.add_try_parser(sub, common)
     _cli_org.add_org_and_template_parsers(add, common)
     _cli_sandboxes.add_undo_parser(add)
     _cli_org.add_docs_parser(add)

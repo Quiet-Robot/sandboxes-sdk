@@ -7,6 +7,10 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 
 ## Unreleased
 
+- New: try one project several ways and keep the best. `tries.start(sandboxId, { task, ways })` copies the project in a `t3-code` or
+  `coding-agent` sandbox into 2 to 5 new sandboxes with Claude Code or Codex at work in each; `tries.wait()` and `tries.get()` show what each one made;
+  `tries.keep(id, way)` brings one into the project and deletes the copies. Also `qr try` and the MCP tools `try_ways`, `check_try` and
+  `finish_try`.
 - New: the `t3-code` template: T3 Code with Claude Code and Codex, where each agent gets a screen of its own. `sandbox.openScreens()`,
   `qr screens` and the MCP tool `open_screens` open a page that shows them all, where you can take one over.
 - Fixed: `qr approvals preview` and `qr exec --preview` show control characters in a preview's notes as text, as they do in file names.

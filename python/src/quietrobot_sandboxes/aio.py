@@ -35,6 +35,7 @@ from .client import (
     Ssh,
     Terminal,
     Tokens,
+    Tries,
     Wallet,
     Json,
     SandboxesError,
@@ -56,6 +57,7 @@ __all__ = [
     "AsyncSsh",
     "AsyncTerminal",
     "AsyncTokens",
+    "AsyncTries",
     "AsyncWallet",
 ]
 
@@ -227,6 +229,44 @@ class AsyncAgents(_Twin):
         from its graph and guards. name: the flow's name (default the
         agent's)."""
         return _wrap(await _threads.run(self._sync.use, agent_id, name=name))
+
+
+class AsyncTries(_Twin):
+    """Tries, to await."""
+
+    _sync: Tries
+
+    async def start(self, sandbox_id: str, task: str, ways: Sequence[Union[str, Json]], *, folder: Optional[str]=None, max_minutes: Optional[int]=None, idempotency_key: Optional[str]=None) -> Json:
+        """Copies the project in a t3-code or coding-agent sandbox into a new sandbox for each way (2 to 5) and starts an agent in each.
+        A way is a direction, or {"direction", "agent": "claude-code" | "codex", "model"}. folder is needed only when the
+        sandbox has several projects. An agent is stopped after max_minutes (30). Answers once every agent has started."""
+        return _wrap(await _threads.run(self._sync.start, sandbox_id, task, ways, folder=folder, max_minutes=max_minutes, idempotency_key=idempotency_key))
+
+    async def list(self, sandbox_id: str) -> List[Json]:
+        """A sandbox's tries, the newest first."""
+        return _wrap(await _threads.run(self._sync.list, sandbox_id))
+
+    async def get(self, try_id: str, diff: bool=False) -> Json:
+        """How each way is doing. diff=True adds the changes line by line."""
+        return _wrap(await _threads.run(self._sync.get, try_id, diff))
+
+    async def wait(self, try_id: str, timeout: float=4500, poll: float=10) -> Json:
+        """Waits until no agent is working. One that waits for a person's approval doesn't hold it up."""
+        return _wrap(await _threads.run(self._sync.wait, try_id, timeout, poll))
+
+    async def stop(self, try_id: str, way: Optional[int]=None) -> Json:
+        """Stops one way's agent, or all of them. What they changed so far stays to compare."""
+        return _wrap(await _threads.run(self._sync.stop, try_id, way))
+
+    async def keep(self, try_id: str, way: int, beside: bool=False) -> Json:
+        """Brings one way's changes into the project, after a snapshot of it, and deletes the copies: {"folder", "snapshotId",
+        "try"}. When the project has changed in the same places nothing is kept and it raises project_changed; beside=True
+        puts the way in a folder of its own next to the project instead."""
+        return _wrap(await _threads.run(self._sync.keep, try_id, way, beside))
+
+    async def close(self, try_id: str, keep_sandboxes: bool=False) -> Json:
+        """Ends it with nothing kept. The copies are deleted, or with keep_sandboxes=True left as sandboxes of their own."""
+        return _wrap(await _threads.run(self._sync.close, try_id, keep_sandboxes))
 
 
 class AsyncFlows(_Twin):
@@ -1201,6 +1241,10 @@ class AsyncSandboxes(_Twin):
         return AsyncFlows._of(self._sync.flows)
 
     @property
+    def tries(self) -> AsyncTries:
+        return AsyncTries._of(self._sync.tries)
+
+    @property
     def agents(self) -> AsyncAgents:
         return AsyncAgents._of(self._sync.agents)
 
@@ -1797,6 +1841,7 @@ _TWINS: Dict[type, Any] = {
     Graphs: AsyncGraphs,
     Recipes: AsyncRecipes,
     Agents: AsyncAgents,
+    Tries: AsyncTries,
     Flows: AsyncFlows,
     GitHubRunners: AsyncGitHubRunners,
     Runs: AsyncRuns,
