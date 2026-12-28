@@ -261,7 +261,7 @@ export const INTENTS: Intent[] = [
     title: "Give a sandbox more or less CPU and memory",
     words: ["resize", "more memory", "more cpu", "bigger", "smaller", "out of memory", "scale up", "faster"],
     tools: ["resize_sandbox"],
-    steps: ["resize_sandbox changes vCPUs and memory and keeps the files."],
+    steps: ["resize_sandbox changes vCPUs and memory and keeps the files and the shared ports' addresses. Start servers again after it."],
     example: { tool: "resize_sandbox", arguments: { sandboxId: "sbx_...", cpus: 4, memoryMb: 8192 } },
     cli: "qr resize sbx_... --cpus 4",
     docs: [D("sandboxes/sizes-and-regions")],

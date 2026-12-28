@@ -392,7 +392,7 @@ function registerResizeSandboxTool(ctx: McpToolContext) {
     {
       title: "Resize a sandbox",
       description:
-        "Gives a sandbox more or fewer vCPUs, memory or disk, running or paused. It is copied at the new size and the original destroyed: the copy has a new id and the same files, but running processes stop. The copy becomes the current sandbox. A sandbox started from a disk snapshot is refused: save its disk (snapshot_sandbox with disk true) and start one from that at the new size.",
+        "Gives a sandbox more or fewer vCPUs, memory or disk, running or paused. It is copied at the new size and the original destroyed: the copy has a new id and the same files, but running processes stop. Shared ports keep their addresses, but the server behind one must be started again. The copy becomes the current sandbox. A sandbox started from a disk snapshot is refused: save its disk (snapshot_sandbox with disk true) and start one from that at the new size.",
       inputSchema: {
         sandboxId: sid,
         cpus: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8), z.literal(16)]).optional(),

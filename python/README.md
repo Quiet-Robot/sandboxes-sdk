@@ -108,7 +108,7 @@ sbx.pause()                             # memory and processes kept, not billed
 sbx.resume()
 snap = sbx.snapshot("with-deps")
 copies = sbx.fork(count=3)              # three copies of this machine, as it is now
-big = sbx.resize(cpus=4, memory_mb=8192)  # running or paused: a copy at the new size, original destroyed
+big = sbx.resize(cpus=4, memory_mb=8192)  # running or paused: a copy at the new size, original destroyed; shared ports keep their addresses
 # 409 busy while a command runs; stop_running=True stops a streamed one, such as a dev server, and goes ahead
 sbx.rewind(snapshot_id=snap["id"])      # files back as they were in the snapshot
 fresh = qr.create(snapshot_id=snap["id"])

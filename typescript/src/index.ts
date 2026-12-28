@@ -4558,8 +4558,10 @@ export class Sandbox {
   /**
    * Gives this sandbox a new size. A running or paused sandbox can't change size in
    * place, so this copies it (fork with the new size), destroys the original and
-   * returns the copy: a new id, the same files, name and rules. Processes and memory
-   * aren't carried over. A paused original gives a paused copy. A command still running
+   * returns the copy: a new id, the same files, name and rules, and the shared ports with
+   * their addresses, short links and domains. Processes and memory aren't carried over, so
+   * start a port's server again; `qr_token` links end with the original.
+   * A paused original gives a paused copy. A command still running
    * refuses it (409 busy) unless stopRunning, which stops a streamed one first.
    * One started from a disk snapshot is refused (409): save its disk with
    * snapshot(name, { disk: true }) and create one from that at the size you want.

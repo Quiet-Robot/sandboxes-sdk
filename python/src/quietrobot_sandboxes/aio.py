@@ -909,8 +909,10 @@ class AsyncSandbox(_Twin):
     async def resize(self, *, cpu_class: Optional[str]=None, cpus: Optional[int]=None, memory_mb: Optional[int]=None, disk_gb: Optional[int]=None, stop_running: bool=False) -> AsyncSandbox:
         """Gives this sandbox a new size. A sandbox can't change size in place, so this
         copies it (fork with the new size), destroys the original and returns the copy:
-        a new id, the same files, name and rules. Processes and memory aren't carried
-        over. A paused original gives a paused copy. A command still running refuses it
+        a new id, the same files, name and rules, and the shared ports with their
+        addresses, short links and domains. Processes and memory aren't carried over, so
+        start a port's server again; qr_token links end with the original.
+        A paused original gives a paused copy. A command still running refuses it
         (409 busy) unless stop_running, which stops a streamed one first.
         One started from a disk snapshot is refused (409): save its disk with snapshot(name, disk=True) and
         create one from that at the size you want."""
