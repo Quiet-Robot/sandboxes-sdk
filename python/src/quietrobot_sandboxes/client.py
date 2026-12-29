@@ -3144,7 +3144,9 @@ class Sandbox:
 
         Returns {"status": "ready", "url": ...}: a private link that signs a browser in and
         pairs it with T3 Code. The pairing works once, within an hour; call again for
-        another. T3 Code includes a terminal, so treat the link as a secret and give it only
+        another. The sandbox gets time to work: its time limit goes as far as the plan
+        allows, and it pauses after 15 minutes with no agent working and nobody there.
+        Call set_timeout afterwards to limit it yourself. T3 Code includes a terminal, so treat the link as a secret and give it only
         to people who may use the sandbox. Approvals work as for
         open_editor: {"status": "pending_approval", "executionId": ...} first, then call again
         with that execution_id.

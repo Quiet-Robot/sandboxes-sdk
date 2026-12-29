@@ -609,7 +609,7 @@ function registerWorkspaceTools(ctx: McpToolContext) {
       title: "Open T3 Code",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       description:
-        "Opens T3 Code for a t3-code or coding-agent sandbox in the browser: Claude Code and Codex in one tab, on the sandbox's files. Give the url to the person you work for. The link signs a browser in and pairs it. The pairing works once, within an hour; call again for another. T3 Code includes a terminal, so treat the link as a secret and give it only to that person. If the answer is pending_approval, a person must approve it first; then call again with executionId.",
+        "Opens T3 Code for a t3-code or coding-agent sandbox in the browser: Claude Code and Codex in one tab, on the sandbox's files. Give the url to the person you work for. The link signs a browser in and pairs it. The pairing works once, within an hour; call again for another. It lifts the sandbox's time limit as far as the plan allows, so an agent isn't cut off, and pauses the sandbox after 15 minutes with no agent working and nobody there. T3 Code includes a terminal, so treat the link as a secret and give it only to that person. If the answer is pending_approval, a person must approve it first; then call again with executionId.",
       inputSchema: { sandboxId: sid, executionId: z.string().optional().describe("The approved start's execution id, from an earlier pending_approval answer") },
     },
     async (a) => {

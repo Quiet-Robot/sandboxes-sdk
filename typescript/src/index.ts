@@ -4621,7 +4621,9 @@ export class Sandbox {
   /**
    * Opens T3 Code in a t3-code or coding-agent sandbox: Claude Code and Codex in a browser tab.
    * Answers { status: "ready", url }: a private link that signs a browser in and pairs
-   * it with T3 Code. The pairing works once, within an hour; call again for another. T3 Code
+   * it with T3 Code. The pairing works once, within an hour; call again for another.
+   * The sandbox gets time to work: its time limit goes as far as the plan allows, and it pauses after 15 minutes
+   * with no agent working and nobody there. Call setTimeout afterwards to limit it yourself. T3 Code
    * includes a terminal, so treat the link as a secret and give it only to people who may use the sandbox. Approvals work as for
    * openEditor: { status: "pending_approval", executionId } first, then call again with it.
    */
