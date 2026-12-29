@@ -5,7 +5,7 @@ The TypeScript SDK, MCP server, agent adapters, Python SDK and `qr` CLI ship tog
 **Changed** and **Removed** say what may need a change in your code. Names are TypeScript's; Python uses the same names in
 `snake_case`. How to use each feature is in the [docs](https://quietrobot.ai/docs/sandboxes).
 
-## Unreleased
+## 0.13.0
 
 - New: try one project several ways and keep the best. `tries.start(sandboxId, { task, ways })` copies the project in a `t3-code` or
   `coding-agent` sandbox into 2 to 5 new sandboxes with Claude Code or Codex at work in each; `tries.wait()` and `tries.get()` show what each one made;
